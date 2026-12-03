@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
         - name: door-api
-          image: ghcr.io/stray-gleb-tanakov/door-api:latest
+          image: ghcr.io/stray-gleb-tanakov/door-api:00ac2af6a292e91d3c0785be3ce407f7c75edc94
           imagePullPolicy: Always
           ports:
             - containerPort: 3000
