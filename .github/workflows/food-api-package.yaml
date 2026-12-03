@@ -64,6 +64,11 @@ jobs:
 
           git add k8s/food-api-deployment.yaml
           git commit -m "ci: deploy food-api ${{ github.sha }}"
-          # The website workflow may have pushed a deploy commit in the meantime
-          git pull --rebase origin main
-          git push origin HEAD:main
+          # The four deploy workflows often run at once and race to push here (3 Dec 2026: two lost).
+          # Each only touches its own k8s file, so rebasing onto the winner and trying again always works.
+          for attempt in 1 2 3 4 5; do
+            git pull --rebase origin main && git push origin HEAD:main && exit 0
+            echo "Push lost a race (attempt $attempt), retrying..."
+            sleep $((attempt * 5))
+          done
+          exit 1

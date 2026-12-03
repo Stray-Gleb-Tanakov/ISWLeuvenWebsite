@@ -1,7 +1,9 @@
 # Same setup as food-api: Node runs the .ts sources directly, no build step.
 
 # Install stage
-FROM node:24-slim AS deps
+# Pinned: node:24-slim moved to Node 24.23.0 on 3 Dec 2026 and those images never came up on the cluster
+# (its old CPUs are picky, see the Bun note). 24.22.3 is what runs there fine. Raise it on purpose, and check.
+FROM node:24.22.3-slim AS deps
 
 WORKDIR /app
 
@@ -9,7 +11,7 @@ COPY package.json package-lock.json* ./
 RUN npm ci --omit=dev || npm install --omit=dev
 
 # Runtime stage
-FROM node:24-slim
+FROM node:24.22.3-slim
 
 WORKDIR /app
 ENV NODE_ENV=production
