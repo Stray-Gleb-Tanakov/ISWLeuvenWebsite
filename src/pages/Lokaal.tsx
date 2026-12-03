@@ -57,11 +57,16 @@ const formatSince = (iso: string) => {
   return `${date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })} ${time}`;
 };
 
+// TEMPORARILY OFF (3 Dec 2026): door-api isn't coming up on the cluster. The page shows the static
+// "Maybe." from site-data and never calls /api/door. Set back to true once door-api answers again.
+const DOOR_STATUS_ENABLED = false;
+
 // Live door sensor status (read from Discord by food-api); null keeps the static "Maybe." from site-data.
 const useDoorStatus = () => {
   const [open, setOpen] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!DOOR_STATUS_ENABLED) return;
     const controller = new AbortController();
     const load = () =>
       fetch("/api/door", { signal: controller.signal })
