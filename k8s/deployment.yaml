@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
         - name: website
-          image: ghcr.io/stray-gleb-tanakov/website-isw:18583a239066ad9825471d5ca103a2928f8f3360
+          image: ghcr.io/stray-gleb-tanakov/website-isw:5e2ef8e76b44774c045cdcba065a24892131792d
           imagePullPolicy: Always
           ports:
             - containerPort: 80
