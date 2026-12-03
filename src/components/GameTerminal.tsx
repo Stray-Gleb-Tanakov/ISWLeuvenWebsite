@@ -28,6 +28,8 @@ import { ISW_CHAN_TAG } from "@/game/iswchan";
 import { addStrike, KICKED_BY } from "@/game/chanban";
 import { useCosmetics } from "@/hooks/UseCosmetics";
 import { play, isMuted, setMuted } from "@/lib/sfx";
+import { askChan } from "@/lib/chan";
+import { startRun } from "@/lib/scores";
 
 const VIEWPORT = { wide: { w: 50, h: 22 }, narrow: { w: 34, h: 17 } };
 const FOG_RADIUS = 10;
@@ -334,6 +336,14 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
   const { cosmetics, update: updateCosmetics } = useCosmetics(found);
   const [muted, setMutedState] = useState(isMuted);
 
+  // Leaderboard upload key: asked for the moment a run starts (class picked), so the server knows
+  // when it began. Picking a class again after R asks for a new one.
+  const inRun = state.mode !== "CLASS_SELECT";
+  const [runToken, setRunToken] = useState<Promise<string | null> | null>(null);
+  useEffect(() => {
+    setRunToken(inRun ? startRun() : null);
+  }, [inRun]);
+
   // ISW-Chan remembers every finished run (once per run)
   const [memory, setMemory] = useState(loadMemory);
   const over = state.mode === "GAME_OVER" || state.mode === "WIN";
@@ -365,6 +375,13 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
     if (!change || change.delta === 0) return;
     setMemory((m) => { const next = adjustAffection(m, change.delta); saveMemory(next); return next; });
   }, [state.chanAffection?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // She had only a filler line over the intercom: ask her AI voice (CHAN_AI_REPLY ignores stale answers)
+  useEffect(() => {
+    const ask = state.chanAsk;
+    if (!ask) return;
+    askChan(ask.message, ask.context, ask.history, ask.mode).then((text) => dispatch({ type: "CHAN_AI_REPLY", id: ask.id, text }));
+  }, [state.chanAsk?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     logRef.current?.scrollTo(0, logRef.current.scrollHeight);
@@ -664,6 +681,7 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
         badge={cosmetics.badge}
         deathText={DEATH_TEXTS.find((d) => d.id === cosmetics.death)?.text ?? "RUN TERMINATED"}
         onSubmitted={onScoreSubmitted}
+        runToken={runToken}
       />
     )}
     </div>

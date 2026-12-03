@@ -10,7 +10,7 @@ import { CLASS_QTE, COPYABLE_QTES, createQte, rmEgg, type QteMods } from "./qte"
 import { SHOP_STOCK, SHOPKEEPERS, shopPrice, creditDrop, terminalCredits, createHaggle, greetingLine, line } from "./merchant";
 import { PERKS, applyPerk, hasPerk, rollPerkChoices } from "./perks";
 import { taunt, moodOf, setMood, ISW_CHAN_TAG, type TauntKind } from "./iswchan";
-import { startTalk, talkReducer } from "./talk";
+import { chanAiReply, startTalk, talkReducer } from "./talk";
 import { xorReveal } from "./flags";
 import { DIARY } from "./diary";
 import { openConvo, chanTalk, hangUpLine } from "./chanconvo";
@@ -1567,7 +1567,13 @@ function reduce(state: GameState, action: GameAction): GameState {
     /* === SOCIAL ENGINEER TALK MODE === */
     case "TALK_INPUT": {
       if (state.mode !== "TALK") return state;
-      return talkReducer(state, action.text);
+      // Talking over her while she's still "typing": she settles for her own filler line
+      const settled = state.chanAsk ? chanAiReply(state, state.chanAsk.id, null) : state;
+      return talkReducer(settled, action.text);
+    }
+    case "CHAN_AI_REPLY": {
+      if (state.mode !== "TALK") return state;
+      return chanAiReply(state, action.id, action.text);
     }
 
     /* === DIALOGUE === */

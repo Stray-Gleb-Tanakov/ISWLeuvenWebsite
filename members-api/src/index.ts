@@ -1,9 +1,20 @@
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
+import { secureHeaders } from "hono/secure-headers";
 import { db, dbEnabled, migrate } from "./db.ts";
 import { members } from "./members.ts";
 
 const app = new Hono().basePath("/api");
+
+// JSON only: nothing here may be framed, sniffed or run as a page. HSTS is left to the TLS proxy in front
+// (its default includeSubDomains would force every *.iswleuven.be site onto HTTPS).
+app.use(
+  secureHeaders({
+    strictTransportSecurity: false,
+    contentSecurityPolicy: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
+    xFrameOptions: "DENY",
+  }),
+);
 
 app.onError((err, c) => {
   console.error(err);

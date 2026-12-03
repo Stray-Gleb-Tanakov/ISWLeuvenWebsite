@@ -22,7 +22,7 @@ describe("ScoreSubmit", () => {
       new Response(JSON.stringify({ score: 2600, flagsFound: 1, rank: 3 }), { status: 201 }),
     );
     const onSubmitted = vi.fn();
-    render(<ScoreSubmit state={state} flags={["ISW{C0NS0L3_C0WB0Y}"]} onSubmitted={onSubmitted} />);
+    render(<ScoreSubmit state={state} flags={["ISW{C0NS0L3_C0WB0Y}"]} runToken={Promise.resolve("run-token")} onSubmitted={onSubmitted} />);
 
     expect(screen.getByText(/RUN TERMINATED/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Name for the leaderboard"), { target: { value: "neo" } });
@@ -34,7 +34,7 @@ describe("ScoreSubmit", () => {
     expect(JSON.parse(init!.body as string)).toEqual({
       version: 1,
       name: "neo", className: "Ghost", floor: 1, won: false,
-      gameScore: computeScore(state).total, flags: ["ISW{C0NS0L3_C0WB0Y}"], badge: null,
+      gameScore: computeScore(state).total, flags: ["ISW{C0NS0L3_C0WB0Y}"], badge: null, run: "run-token",
     });
     expect(onSubmitted).toHaveBeenCalled();
   });
@@ -43,11 +43,21 @@ describe("ScoreSubmit", () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ error: "Slow down, runner." }), { status: 429 }),
     );
-    render(<ScoreSubmit state={deadRun()} flags={[]} onSubmitted={() => {}} />);
+    render(<ScoreSubmit state={deadRun()} flags={[]} runToken={Promise.resolve("run-token")} onSubmitted={() => {}} />);
     fireEvent.change(screen.getByLabelText("Name for the leaderboard"), { target: { value: "neo" } });
     fireEvent.click(screen.getByRole("button", { name: "submit score" }));
 
     await waitFor(() => expect(screen.getByText("ERROR: Slow down, runner.")).toBeTruthy());
     expect(screen.getByRole("button", { name: "submit score" })).toBeTruthy();
+  });
+
+  it("won't submit without a run token, and says why", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    render(<ScoreSubmit state={deadRun()} flags={[]} runToken={Promise.resolve(null)} onSubmitted={() => {}} />);
+    fireEvent.change(screen.getByLabelText("Name for the leaderboard"), { target: { value: "neo" } });
+    fireEvent.click(screen.getByRole("button", { name: "submit score" }));
+
+    await waitFor(() => expect(screen.getByText(/Play a new run to submit/)).toBeTruthy());
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

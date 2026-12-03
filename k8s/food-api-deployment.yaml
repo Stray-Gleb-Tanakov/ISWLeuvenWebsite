@@ -42,6 +42,16 @@ spec:
                 secretKeyRef:
                   name: isw-db-secrets
                   key: MARIADB_PASSWORD
+            # ISW-Chan's AI voice (/api/chan): the n8n workflow. The token is optional so a
+            # missing one never stops food-api from starting; n8n then just refuses the call.
+            - name: CHAN_WEBHOOK_URL
+              value: https://n8n.iswleuven.be/webhook/isw-chan
+            - name: CHAN_WEBHOOK_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: food-api-secrets
+                  key: CHAN_WEBHOOK_TOKEN
+                  optional: true
           readinessProbe:
             httpGet:
               path: /api/health

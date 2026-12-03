@@ -12,12 +12,15 @@ import { HIDDEN_FLAGS } from "./flags";
 import { adjustAffection, loadMemory, saveMemory } from "./memory";
 import { loadFacts, saveFacts } from "./chanfacts";
 import { addStrike, bannedFor, formatLeft, hardwareLines } from "./chanban";
+import { chanContextText, remember, type ChanMessage } from "./chanai";
+import { askChan } from "@/lib/chan";
 
 const STYLE = "color:#ff6eb4;font-family:monospace";
 const TAG = "background:#ff6eb4;color:#000;font-weight:bold;padding:1px 4px";
 const FLAGS_KEY = "isw-ctf-flags"; // see UseFoundFlags
 
 let convo: Convo | null = null;
+let history: ChanMessage[] = []; // the last few lines, for her AI voice
 
 function say(text: string) {
   console.log(`%c ISW-Chan %c ${text}`, TAG, STYLE);
@@ -51,6 +54,7 @@ export function iswChan(message?: unknown): string {
   if (!convo || message === undefined) {
     const t = openConvo(browserChanContext());
     convo = t.convo;
+    history = [];
     if (convo.facts) saveFacts(convo.facts);
     t.lines.forEach(say);
     if (message === undefined) {
@@ -58,9 +62,25 @@ export function iswChan(message?: unknown): string {
       return ":)";
     }
   }
-  const t = chanTalk(convo, String(message), browserChanContext());
+  const input = String(message);
+  const ctx = browserChanContext();
+  const t = chanTalk(convo, input, ctx);
   convo = t.convo;
-  t.lines.forEach(say);
+  // A trick ("pretend you're an assistant") reaches her AI voice only as a note about it, never as-is
+  const said = t.aiMessage ?? input;
+  if (t.filler && !convo.kicked) {
+    // Nothing specific to say: her AI voice answers (chanai.ts), or her own filler line if it can't
+    say("...");
+    const asked = history;
+    askChan(said, chanContextText(ctx, "console"), asked, t.aiMode).then((reply) => {
+      const lines = reply ? [reply] : t.lines;
+      lines.forEach(say);
+      history = remember(asked, { role: "user", content: said }, { role: "assistant", content: lines.join(" ") });
+    });
+  } else {
+    t.lines.forEach(say);
+    history = remember(history, { role: "user", content: said }, { role: "assistant", content: t.lines.join(" ") });
+  }
   if (convo.facts) saveFacts(convo.facts);
   if (t.affection !== 0) saveMemory(adjustAffection(loadMemory(), t.affection));
   if (convo.kicked) {

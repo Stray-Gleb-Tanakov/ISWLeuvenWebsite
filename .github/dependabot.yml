@@ -1,0 +1,22 @@
+# Weekly update PRs, so security fixes don't wait for someone to remember npm audit.
+# Minor and patch updates come grouped in one PR per folder; major versions get their own PR.
+# Merging a PR into main deploys it like any other push, so check the PR's build first.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories: ["/", "/food-api", "/door-api", "/members-api"]
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+
+  # Keeps the SHA-pinned actions in .github/workflows current (it updates the "# vN" comments too)
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

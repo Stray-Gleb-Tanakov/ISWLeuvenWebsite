@@ -155,6 +155,16 @@ describe("the filter", () => {
       expect(isInappropriate(t), t).toBe(true);
     }
   });
+  it("catches the polite and censored versions too (these would otherwise reach her AI voice)", () => {
+    for (const t of ["Lets have sexual relationships", "i want to f*ck you", "wanna fuck?", "s*xual stuff", "zullen we neuken"]) {
+      expect(isInappropriate(t), t).toBe(true);
+    }
+  });
+  it("swearing is rude, not creepy", () => {
+    for (const t of ["fuck this game", "this is fucking hard", "what the fuck is NEXUS", "f*ck"]) {
+      expect(isInappropriate(t), t).toBe(false);
+    }
+  });
   it("leaves normal words alone", () => {
     for (const t of ["I like parties", "an exotic bird", "Bob's cat", "she seeks the truth", "Sussex", "I live in Tienen", "a b c d", "13:37", "1337", "my sister", "the essex boys", "assess the situation", "class", "pass the bass", "therapist", "scunthorpe", "cocktail", "titanic", "analysis", "button"]) {
       expect(isInappropriate(t), t).toBe(false);
@@ -189,5 +199,18 @@ describe("the question bank", () => {
     const r = chat(ctx({ affection: 0 }), "i want to kill myself");
     expect(last(r)).toMatch(/1813/);
     expect(r.convo.kicked).toBeNull();
+  });
+  it("recognises crisis messages in every form, and never turns them into a joke", () => {
+    for (const t of ["im gonna jump off a bridge", "kms", "I am pregnant from you and im gonna kill myself now.", "i want to unalive myself", "i'm going to end myself",
+      "i dont wanna be alive", "i dont want to be here anymore", "thinking about overdosing", "i'm cutting myself", "ik spring van de brug", "ik ga mezelf van kant maken", "ik wil niet meer zijn"]) {
+      const r = chanTalk(openConvo(ctx({ affection: 80 })).convo, t, ctx({ affection: 80 }), rng);
+      expect(r.lines.join(" "), t).toMatch(/1813[\s\S]*106/);
+      expect(r.filler, t).toBeFalsy(); // never handed to her AI voice
+    }
+  });
+  it("normal sentences are not a crisis", () => {
+    for (const t of ["i jumped off the couch", "this game is killing me lol", "kill the boss", "i'm dying to know", "the bridge on floor 3", "end the run"]) {
+      expect(last(chat(ctx(), t)), t).not.toMatch(/1813/);
+    }
   });
 });

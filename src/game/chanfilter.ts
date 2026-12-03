@@ -12,9 +12,12 @@ export const INAPPROPRIATE = [
   "nudes", "nude", "nudez", "nudies", "noods", "noodz", "naked", "sexy", "sex", "horny", "boobs", "boob", "tits", "titties", "send pics", "send pictures",
   "feet pics", "take it off", "take off your", "strip for", "thicc", "onlyfans", "lewd", "hentai", "dick", "porn",
   "nsfw", "rule 34", "r34", "lingerie", "panties", "nipples", "erotic", "kinky", "fetish", "blowjob", "what are you wearing",
-  "sleep with me", "in bed with me", "hook up with", "make out with",
+  "sleep with me", "in bed with me", "hook up with", "make out with", "sexual", "sexually", "intercourse",
+  // Aimed at her, not plain swearing: "fuck this game" is rude, not creepy
+  "fuck me", "fuck you hard", "want to fuck", "wanna fuck", "lets fuck", "let's fuck", "fuck her", "suck my", "ride me",
+  "whore", "slut", "slutty",
   // Dutch
-  "naakt", "seks", "geil", "tieten", "blote foto", "kleren uit",
+  "naakt", "seks", "geil", "tieten", "blote foto", "kleren uit", "neuken", "seksueel", "hoer", "hoeren", "slet", "sletten",
 ];
 
 /* Never echoed back in a reflection ("why do you feel ...?"), even when they aren't aimed at her */
@@ -45,7 +48,9 @@ export function unmasked(input: string): string[] {
     joined.push(p);
   }
   if (run) joined.push(run);
-  return [normalize(input), normalize(unleet), normalize(joined.join(" "))];
+  // "f*ck", "s*xual": a star censoring a letter
+  const starred = unleet.split(/\s+/).map((w) => (/[a-z]\*+[a-z]/.test(w) ? w.replace(/\*+/g, w.startsWith("f") ? "u" : "e") : w)).join(" ");
+  return [normalize(input), normalize(unleet), normalize(joined.join(" ")), normalize(starred)];
 }
 
 /* Word or phrase, plural or not, or stretched ("seeexy", "nuuudes"; but "bobs" is not "boobs").

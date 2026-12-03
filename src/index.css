@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap');
+/* JetBrains Mono is self-hosted (main.tsx imports @fontsource/jetbrains-mono): no Google round trips before text shows, and no visitor IPs sent to Google */
 @import './styles/terminal.css';
 @import './styles/game.css';
 

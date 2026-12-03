@@ -2,7 +2,7 @@
 /* The website flag challenges: each one is solved the way a player would. */
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, cleanup, fireEvent } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter } from "react-router";
 import { readFileSync } from "node:fs";
 import Members from "./Members";
 import Board from "./Board";

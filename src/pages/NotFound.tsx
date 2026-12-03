@@ -1,4 +1,4 @@
-import { useLocation } from "react-router-dom";
+import { useLocation } from "react-router";
 import { useEffect } from "react";
 import { LOST_CIPHER } from "@/game/flags";
 import IswChanPortrait from "@/components/IswChanPortrait";

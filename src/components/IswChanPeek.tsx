@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation } from "react-router";
 import { xorReveal } from "@/game/flags";
 import { banStatus } from "@/game/chanban";
 import { useChanBan } from "@/hooks/UseChanBan";

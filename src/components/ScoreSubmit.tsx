@@ -21,6 +21,8 @@ interface ScoreSubmitProps {
   flags: string[];
   badge?: string | null;
   deathText?: string;
+  /* The run's leaderboard upload key, requested when the run started (lib/scores startRun) */
+  runToken?: Promise<string | null> | null;
   onSubmitted: () => void;
 }
 
@@ -40,7 +42,7 @@ function runSummary(state: GameState): string {
 }
 
 /* Shown after death or victory. Rendered outside the game's key handler so typing works. */
-const ScoreSubmit = ({ state, flags, badge = null, deathText = "RUN TERMINATED", onSubmitted }: ScoreSubmitProps) => {
+const ScoreSubmit = ({ state, flags, badge = null, deathText = "RUN TERMINATED", runToken = null, onSubmitted }: ScoreSubmitProps) => {
   const [name, setName] = useState(loadName);
   const [status, setStatus] = useState<"idle" | "sending" | "done">("idle");
   const [result, setResult] = useState<string | null>(null);
@@ -57,6 +59,8 @@ const ScoreSubmit = ({ state, flags, badge = null, deathText = "RUN TERMINATED",
       // not important
     }
     try {
+      const run = await runToken;
+      if (!run) throw new Error("couldn't reach the leaderboard when this run started. Play a new run to submit.");
       const res = await submitScore({
         version: SCORE_VERSION,
         name: name.trim(),
@@ -66,6 +70,7 @@ const ScoreSubmit = ({ state, flags, badge = null, deathText = "RUN TERMINATED",
         gameScore: score.total,
         flags,
         badge,
+        run,
       });
       setResult(`>>> Uploaded: ${res.score.toLocaleString("en-US")} pts (${res.flagsFound} flags) — rank #${res.rank} <<<`);
       setStatus("done");

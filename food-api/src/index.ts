@@ -1,10 +1,22 @@
 import { serve } from "@hono/node-server";
 import { Hono } from "hono";
+import { secureHeaders } from "hono/secure-headers";
 import type { RowDataPacket } from "mysql2";
 import { db } from "./db.ts";
 import { scores } from "./scores.ts";
+// import { chan } from "./chan.ts"; // ISW-Chan AI: switched off for now, see the route below
 
 const app = new Hono().basePath("/api");
+
+// JSON only: nothing here may be framed, sniffed or run as a page. HSTS is left to the TLS proxy in front
+// (its default includeSubDomains would force every *.iswleuven.be site onto HTTPS).
+app.use(
+  secureHeaders({
+    strictTransportSecurity: false,
+    contentSecurityPolicy: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
+    xFrameOptions: "DENY",
+  }),
+);
 
 const inventoryApiUrl = process.env.INVENTORY_API_URL;
 const inventoryApiToken = process.env.INVENTORY_API_TOKEN;
@@ -67,6 +79,9 @@ app.get("/food", async (c) => {
 });
 
 app.route("/scores", scores);
+// ISW-Chan AI (/api/chan): switched off for now, so the route does not exist (404). To bring her back,
+// restore the import above and this line, and set AI_ENABLED in chan.ts and src/lib/chan.ts to true.
+// app.route("/chan", chan);
 
 const port = Number(process.env.PORT ?? 3000);
 serve({ fetch: app.fetch, port }, () => console.log(`food-api listening on :${port}`));

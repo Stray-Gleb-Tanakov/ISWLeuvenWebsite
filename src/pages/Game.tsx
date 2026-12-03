@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation } from "react-router";
 import PageLayout from "@/components/PageLayout";
 import BackButton from "@/components/BackButton";
 import GameTerminal from "@/components/GameTerminal";

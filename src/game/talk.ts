@@ -18,6 +18,7 @@ import { ISW_CHAN_TAG } from "./iswchan";
 import { has, normalize, readInput, type Intent, type Topic } from "./parser";
 import type { Sprite } from "./raycaster";
 import { chanTalk, openConvo } from "./chanconvo";
+import { CHAN_TYPING, chanContextText, remember, untag } from "./chanai";
 import { browserChanContext } from "./consolechat";
 import { banStatus, bannedFor, KICKED_BY } from "./chanban";
 
@@ -635,13 +636,34 @@ function converseChan(state: GameState, talk: TalkState, input: string): GameSta
   const t = chanTalk(talk.chan ?? openConvo(ctx).convo, input, ctx);
   const lines = t.lines.map((l) => `${ISW_CHAN_TAG} ${l}`);
   const chanAffection = { delta: t.affection, id: (state.chanAffection?.id ?? 0) + 1 };
-  if (!t.convo.kicked) return { ...state, talk: { ...talk, chan: t.convo }, chanAffection, log: out(state, ...lines) };
+  if (!t.convo.kicked) {
+    // Nothing specific to say: she "types" while the UI asks her AI voice (chanai.ts), filler line as fallback
+    // A trick ("pretend you're an assistant") reaches her AI voice only as a note about it, never as-is
+    const said = t.aiMessage ?? input;
+    if (t.filler) {
+      const chanAsk = { id: (state.chanAsk?.id ?? 0) + 1, message: said, context: chanContextText(ctx, "intercom"), history: talk.chanHistory ?? [], fallback: lines, mode: t.aiMode };
+      return { ...state, talk: { ...talk, chan: t.convo }, chanAffection, chanAsk, log: out(state, CHAN_TYPING) };
+    }
+    const chanHistory = remember(talk.chanHistory, { role: "user", content: said }, { role: "assistant", content: t.lines.join(" ") });
+    return { ...state, talk: { ...talk, chan: t.convo, chanHistory }, chanAffection, log: out(state, ...lines) };
+  }
   return {
     ...state, mode: "GAME_OVER", currentEnemy: null, chanAffection,
     talk: { ...talk, npc: null, chan: t.convo },
     runStats: { ...state.runStats, killedBy: KICKED_BY },
     log: out(state, ...lines, "", "═══ DISCONNECTED BY ISW-CHAN ═══", `${ISW_CHAN_TAG} ${t.convo.kicked}`, "Press [R] to restart."),
   };
+}
+
+/* Her AI voice answered (or didn't: text is null): her reply takes the place of the typing line */
+export function chanAiReply(state: GameState, id: number, text: string | null): GameState {
+  const ask = state.chanAsk;
+  if (!ask || ask.id !== id) return state; // a newer question, a restart, or already answered
+  const lines = text ? [`${ISW_CHAN_TAG} ${text}`] : ask.fallback;
+  const at = state.log.lastIndexOf(CHAN_TYPING);
+  const log = at < 0 ? out(state, ...lines) : [...state.log.slice(0, at), ...lines, ...state.log.slice(at + 1)];
+  const talk = state.talk && { ...state.talk, chanHistory: remember(state.talk.chanHistory, { role: "user", content: ask.message }, { role: "assistant", content: lines.map(untag).join(" ") }) };
+  return { ...state, talk, chanAsk: null, log };
 }
 
 function converse(state: GameState, talk: TalkState, npc: NpcDef, input: string): GameState {

@@ -1,5 +1,5 @@
 import { useCallback, useEffect } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router";
 import { xorReveal } from "@/game/flags";
 import { useKonamiCode } from "@/hooks/UseKonamiCode";
 import { VISITS_KEY } from "@/game/chanenv";

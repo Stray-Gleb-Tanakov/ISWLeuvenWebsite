@@ -4,6 +4,7 @@
 
 import type { EndingState, EndingId } from "./ending";
 import type { Convo, ChanContext } from "./chanconvo";
+import type { ChanMessage } from "./chanai";
 
 export type GameMode =
   | "CLASS_SELECT"
@@ -198,6 +199,17 @@ export interface TalkState {
   // per NPC: what you claimed, your last intents, how convinced they are, an open question, trust already earned
   memory: Record<string, { claims: string[]; recent: string[]; trust: number; pending: string | null; used: string[] }>;
   chan?: Convo;         // talking to ISW-Chan uses her full conversation (chanconvo.ts)
+  chanHistory?: ChanMessage[]; // the last few lines with her, for her AI voice (chanai.ts)
+}
+
+/* ISW-Chan had only a filler line: the UI asks her AI voice and answers with CHAN_AI_REPLY */
+export interface ChanAsk {
+  id: number;
+  message: string;
+  context: string;
+  history: ChanMessage[];
+  fallback: string[]; // her own filler lines, if the AI doesn't answer
+  mode?: "code";      // a basic coding question: more room and more time
 }
 
 export interface RunStats {
@@ -276,6 +288,7 @@ export interface GameState {
   endingId?: EndingId;             // which secret ending this run got
   diaryFound?: number[];           // ISW-Chan diary pages picked up this run (by floor)
   chanAffection?: { delta: number; id: number }; // her latest change of heart (talk mode), applied to her memory by the UI
+  chanAsk?: ChanAsk | null;       // waiting for her AI voice (talk mode intercom)
 }
 
 
@@ -300,6 +313,7 @@ export type GameAction =
   | { type: "QTE_RESOLVE"; result: QteResult; accuracy: number; text?: string }
   | { type: "PICK_PERK"; index: number }
   | { type: "TALK_INPUT"; text: string }
+  | { type: "CHAN_AI_REPLY"; id: number; text: string | null }
   | { type: "LOCKDOWN_TIMEOUT" }
   | { type: "SHOP_BUY"; index: number }
   | { type: "SHOP_HAGGLE" }

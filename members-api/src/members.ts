@@ -10,6 +10,12 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const lastSubmit = new Map<string, number>();
 
+// Forget old cooldowns now and then, so the map can't grow forever
+setInterval(() => {
+  const cutoff = Date.now() - SUBMIT_COOLDOWN_MS;
+  for (const [ip, t] of lastSubmit) if (t < cutoff) lastSubmit.delete(ip);
+}, 60_000).unref();
+
 export interface MemberRecord {
   firstName: string;
   lastName: string;

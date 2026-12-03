@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import PageLayout from "@/components/PageLayout";
 import BackButton from "@/components/BackButton";
 import { memberIntro } from "@/data/site-data";
