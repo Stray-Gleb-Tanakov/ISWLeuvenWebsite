@@ -231,7 +231,7 @@ export function iswChanFace(eyes: IswEyes, mouth: IswMouth = "neutral"): string[
   const e: string[] | null = EYES[eyes];
   if (e) { paint(rows, e, 20, 18); paint(rows, e.map((l) => [...l].reverse().join("")), 20, 39); } // right eye mirrored
   const m: string[] | null = MOUTHS[mouth];
-  if (m) paint(rows, m, 29, 26);
+  if (m) paint(rows, m, 32, 28); // over her drawn mouth (rows 32-34), not the nose above it
   return rows;
 }
 

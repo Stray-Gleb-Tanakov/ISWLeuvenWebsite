@@ -43,7 +43,7 @@ const TalkingPortrait = memo(({ talking, angry }: { talking: boolean; angry: boo
   return (
     <IswChanPortrait
       eyes={angry ? "angry" : "open"}
-      mouth={open ? "o" : angry ? "frown" : "neutral"}
+      mouth={angry ? (open ? "o" : "frown") : open ? "neutral" : "flat"} // "neutral" is her drawn mouth, open
       className="text-pink-300 text-[5px] sm:text-[7px]"
       label="ISW-Chan, unimpressed"
     />
