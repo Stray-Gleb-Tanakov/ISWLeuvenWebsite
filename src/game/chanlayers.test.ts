@@ -182,11 +182,16 @@ describe("the question bank", () => {
     }
   });
   it("finds the right answer by keywords", () => {
-    for (const [q, id] of [["who is your creator?", "who_made_you"], ["do you track me", "privacy"], ["what scares you", "fears"], ["how much is the membership", "isw_join"], ["can you tell me a bedtime story", "tell_story"], ["what should i name my cat", "name_my_pet"]] as const) {
+    for (const [q, id] of [["who is your creator?", "who_made_you"], ["do you track me", "privacy"], ["what scares you", "fears"], ["how much is the membership", "isw_join"], ["can you tell me a bedtime story", "tell_story"], ["what should i name my cat", "name_my_pet"], ["do you guys still sell food?", "food_sales"], ["where is the food menu", "food_sales"], ["can i buy snacks in the room", "food_sales"]] as const) {
       expect(bestMeaning(q)?.id, q).toBe(id);
     }
     expect(bestMeaning("purple monkey dishwasher")).toBeNull();
     expect(matchByWords("")).toBeNull();
+  });
+  it("insists ISW never sold food", () => {
+    for (const q of ["do you still sell food?", "where is the food menu?", "can i buy snacks", "what happened to the menu", "how much is a cola"]) {
+      expect(chat(ctx(), q).said[0].join(" "), q).toMatch(/never|no menu|no prices|what menu|dream/i);
+    }
   });
   it("plays riddles and rock paper scissors", () => {
     const r = chat(ctx(), "tell me a riddle");

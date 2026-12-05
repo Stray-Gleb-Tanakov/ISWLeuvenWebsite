@@ -6,6 +6,7 @@
 import type { ChanContext, Convo } from "./chanconvo";
 import type { Mood } from "./iswchan";
 import type { IswEyes, IswMouth } from "./portraits";
+import { NEVER_SOLD_FOOD } from "./chandialogue";
 
 type Face = [IswEyes, IswMouth];
 type Say = string | ((ctx: ChanContext, mood: Mood, c: Convo) => string);
@@ -78,7 +79,7 @@ export const ANSWERS: Record<string, Answer> = {
   firewall_more: { say: "Firewall. Grey. Comes through the vents. Sleeps on the warm rack. Ignores me completely. Best friend I've ever had.", face: ["happy", "smile"] },
   coffee_machine: { say: "The coffee machine is on my network. Not smart. Very honest. I fixed it twice. It's the only thing upstairs that never forgot me." },
   isw_what: { say: "ISW: the computer science student association at UCLL. Coffee, game nights, TDs, the examenwiki, help with courses. Upstairs from me. Loud. I like them. Don't tell them." },
-  isw_join: { say: "Membership form on the members page, 10 euros per school year. Discount on food and drinks, the coffee table, PS3 games. Also: you'd be upstairs from me. Think about it.", face: ["happy", "smile"] },
+  isw_join: { say: "Membership form on the members page, 10 euros per school year. The coffee table, PS3 games. Also: you'd be upstairs from me. Think about it.", face: ["happy", "smile"] },
   isw_events: { say: "Game nights, TDs, cantus, info sessions. Check the events page. I'll be there. Through the speakers. Don't look for me." },
   isw_room: { say: "Upstairs. Follow the smell of coffee. If you hear humming, you went too far. That's me." },
   the_board_now: { say: "The current board is on the board page. I'm watching them. Lovingly. They haven't unplugged anything yet. Good start.", face: ["half", "smirk"] },
@@ -125,6 +126,7 @@ export const ANSWERS: Record<string, Answer> = {
   procrastinating: { say: (_, m) => byMood(m, "Then go study. Why are you here.", "Close this tab. Open your notes. I'll be here after. I'm always here after.", "go study. please. i'll wait. i'm good at waiting."), face: ["sad", "frown"] },
   advice_life: { say: "Do what makes you stay up late for the right reasons. Say bye when you leave. Keep backups. And come back sometimes.", face: ["open", "smile"] },
   advice_study: { say: "Informatics? It's hard. Then it's fun. Then it's hard again. Start with Python, learn C to suffer properly, and join ISW for the examenwiki. That's the whole roadmap." },
+  food_sales: { say: NEVER_SOLD_FOOD, face: ["half", "smirk"] },
   what_eat: { say: ["Frietjes. Always frietjes.", "Pizza. Again. I know you. I've seen your order history. I'm joking. I'm mostly joking.", "Anything that isn't the half pizza in the ISW fridge from the last TD."] },
   recommend_game: { say: ["Mario Kart. Then come back and lose to me.", "Mainframe Breach. It's very good. Six floors. Great final boss. Better secret... no. Nothing."], face: ["half", "smirk"] },
   recommend_music: { say: "Lo-fi study beats. Fan noise in B flat. And, for cantus nights, the codex. I know every song. I hate every song." },

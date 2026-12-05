@@ -14,13 +14,13 @@ A React frontend plus three small APIs, all deployed to Kubernetes by ArgoCD.
 ```
 src/                  # Website (React + TypeScript + Tailwind + Vite)
 ├── data/
-│   └── site-data.tsx # ✏️ MOST CONTENT LIVES HERE (events, board, resources, lokaal, menu, sponsors)
+│   └── site-data.tsx # ✏️ MOST CONTENT LIVES HERE (events, board, resources, lokaal, sponsors)
 ├── pages/            # One file per route (see App.tsx)
 ├── components/       # Shared UI (PageLayout, TerminalHero, CommandGrid, ...)
 ├── game/             # The terminal game (engine, maps, NPCs, dialogue)
 └── index.css         # Theme colors + CRT effects
 
-food-api/             # /api/*        food & drinks menu for /lokaal + game leaderboard (MariaDB)
+food-api/             # /api/*        game leaderboard (MariaDB). The name is historical: there is no food.
 members-api/          # /api/members  member sign-up emails (+ members DB later)
 door-api/             # /api/door     live "is the lokaal open" status from the door sensor Pi
 
@@ -39,7 +39,8 @@ nginx.conf            # Serves the built website in production
 | `/resources` | Study links & tools |
 | `/about` | Mission + board members |
 | `/contact` | Contact info |
-| `/lokaal` | The room: live door status, 3D printer, food & drinks prices |
+| `/lokaal` | The room: live door status, 3D printer |
+| `/food` | There was never a food menu. ISW-Chan sees you out. |
 | `/members`, `/member-signup` | Membership info and sign-up form |
 | `/privacypolicy` | Privacy policy |
 
@@ -56,7 +57,6 @@ There are a few more routes that aren't in the menu. They're part of the site's 
 | Add resource link | `src/data/site-data.tsx` → `resources` |
 | Change nav buttons | `src/data/site-data.tsx` → `commands` |
 | Lokaal info (location, printer, ...) | `src/data/site-data.tsx` → `lokaalBlocks` |
-| Food & drinks prices | In the database / inventory app, **not** in the code (see [food-api](#food-api)) |
 | Change colors | `src/index.css` → `:root` variables |
 | Edit game maps | `src/game/data.ts` → `FLOOR_1/2/3` |
 | Add game enemies | `src/game/data.ts` → `ENEMY_TEMPLATES` |
@@ -79,7 +79,7 @@ npm test             # all tests (vitest)
 npm run build        # production build into dist/
 ```
 
-The website works on its own. Pages that use an API fall back to static data when that API isn't running: the menu shows the last known prices and the door shows "Maybe.".
+The website works on its own. Pages that use an API fall back to static data when that API isn't running: the door shows "Maybe.".
 
 To run the APIs too, start each one in its own terminal. The Vite dev server proxies `/api/*` to them:
 
@@ -89,7 +89,7 @@ To run the APIs too, start each one in its own terminal. The Vite dev server pro
 | members-api | `PORT=3001 npm --prefix members-api run dev` | 3001 |
 | door-api | `PORT=3002 DOOR_SENSOR_TOKEN=test npm --prefix door-api run dev` | 3002 |
 
-food-api needs two MariaDBs: the food DB (`DB_HOST`, `DB_USER`, ...) and the game DB (`GAME_DB_HOST`, `GAME_DB_USER`, ...). members-api only emails sign-ups and needs `SMTP_*` vars to actually send them.
+food-api needs the game DB (`GAME_DB_HOST`, `GAME_DB_USER`, ...). members-api only emails sign-ups and needs `SMTP_*` vars to actually send them.
 
 Each API has `npm run typecheck`.
 
@@ -99,7 +99,6 @@ Each API has `npm run typecheck`.
 
 ### food-api
 
-- `GET /api/food`: the menu shown on `/lokaal`. It uses the inventory app when `INVENTORY_API_URL` and `INVENTORY_API_TOKEN` are set, and falls back to the database otherwise.
 - `/api/scores`: the game leaderboard, stored in **isw-db**.
 - It only reads and writes rows. It never creates tables or pushes values, so a deploy can't change what's in a database.
 
@@ -109,12 +108,11 @@ Each API has `npm run typecheck`.
 
 ### Databases
 
-Both are MariaDB in the cluster, deployed by ArgoCD from `k8s/`. Their data lives on a volume that ArgoCD is told never to prune or delete. Each has an `-init.yaml` that creates the tables, but MariaDB only runs it on the very first start, when the volume is empty. After that the database is the source of truth: live data and table changes are done by hand, never through a push.
+The game DB (isw-db) is MariaDB in the cluster, deployed by ArgoCD from `k8s/`. Its data lives on a volume that ArgoCD is told never to prune or delete. It has an `-init.yaml` that creates the tables, but MariaDB only runs it on the very first start, when the volume is empty. After that the database is the source of truth: live data and table changes are done by hand, never through a push.
 
 | DB | Manifests | Holds | Used by |
 |----|-----------|-------|---------|
 | isw-db | `k8s/isw-db.yaml`, `k8s/isw-db-init.yaml` | `game_scores` | food-api (`/api/scores`) |
-| food-db | `k8s/mariadb.yaml`, `k8s/food-db-init.yaml` | `food_categories`, `food_items` | food-api fallback menu |
 
 isw-db's passwords live in one Secret, `isw-db-secrets` (template: `isw-db/k8s-secret.example.yaml`). Apply it **before** isw-db first starts:
 

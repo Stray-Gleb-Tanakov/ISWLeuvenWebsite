@@ -53,7 +53,6 @@ const Members = () => {
         # Benefits of being a member?<br />
         - Access to all services and activities offered by ISW <br/>
         for example: <br/>
-        ...discount on food and drinks in the room,<br/>
         ...free use of the coffie table / microwave,<br/>
         ...playstation3 games,<br/>
         - Networking with other students and professionals in the field of computer science

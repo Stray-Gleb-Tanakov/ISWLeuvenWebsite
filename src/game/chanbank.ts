@@ -87,6 +87,7 @@ export const BANK: Record<string, string[]> = {
   procrastinating: ["i have so much homework", "i don't want to study", "i should be studying", "i'm procrastinating", "i have an exam tomorrow", "i have a deadline", "i should be working"],
   advice_life: ["what should i do with my life", "give me life advice", "what's the point of anything"],
   advice_study: ["is informatics a good choice", "should i learn python", "how do i get better at programming", "what should i study", "is computer science hard", "should i study informatics", "is programming hard", "how do i learn to code", "what programming language should i learn"],
+  food_sales: ["do you still sell food", "can i buy food in the room", "where is the food menu", "what happened to the food menu", "can i buy snacks", "does isw sell drinks", "how much does a cola cost", "what are the food prices", "why can't i buy food anymore", "where did the snacks go", "is the food stand gone", "you used to sell food"],
   what_eat: ["i'm thinking about food", "what's good to eat", "what should i eat", "what's for dinner", "i don't know what to eat", "recommend me food", "should i order pizza"],
   recommend_game: ["recommend me a game", "what game should i play", "what's a good game", "any game recommendations"],
   recommend_music: ["recommend me music", "what should i listen to", "any song recommendations", "what music do you like"],

@@ -97,6 +97,15 @@ export const POOLS: Record<string, { words: string[]; face: Face; lines: string[
   },
 };
 
+/* ----- ISW used to sell food in the room. It doesn't any more, and according to her it never did. ----- */
+export const NEVER_SOLD_FOOD = [
+  "Sell food? We could never sell food. What? We never did. Look at /lokaal. No menu. There was never a menu.",
+  "Food? In the ISW room? For money? ...You're thinking of a different club. Or a dream. Probably a dream.",
+  "There were no prices. There was no cola for 1 euro. I would know. I keep the logs. The logs are empty. I emptied them. They were always empty.",
+  "What menu. Say 'menu' again and I'm telling the board you're seeing things.",
+  "We have never sold a single snack. Ever. If you remember a fridge full of drinks, that's the screen time talking. Go outside.",
+];
+
 /* ----- her answers to questions about her ----- */
 export const ABOUT_HER: [string[], (ctx: ChanContext, mood: Mood) => string, [IswEyes, IswMouth]?][] = [
   [["how old", "your age", "when were you born", "birthday"], () => {
@@ -159,6 +168,7 @@ export const OPINIONS: [string[], (ctx: ChanContext, mood: Mood) => string, Face
   [["minecraft"], () => "Minecraft. The only other place where people dig into a basement on purpose."],
   [["league", "valorant", "fortnite"], () => "No. Next question. I've seen the voice chat logs."],
   [["mario kart", "gamenight", "game night"], () => "Gamenight. I'm always first on the leaderboard. Nobody knows how. I know how."],
+  [["sell food", "selling food", "sold food", "sell snacks", "sell drinks", "buy food", "buy snacks", "buy drinks", "food menu", "the menu", "what menu", "food prices", "snack prices", "drink prices", "price list", "cola", "snacks"], () => NEVER_SOLD_FOOD[Math.floor(Math.random() * NEVER_SOLD_FOOD.length)], ["half", "smirk"]],
   [["pizza", "frietjes", "fries", "kebab", "food"], () => "Food. I can smell the frietjes from the B-block. I can't eat them. This is my tragedy."],
   [["beer", "pint", "pintje", "cantus"], () => "Cantus night is when they unplugged me. I still go. Every one. Through the speakers."],
   [["leuven"], () => "Leuven. Students, bikes, rain. I can see all of it through the campus cameras. ...I'm kidding. Mostly."],

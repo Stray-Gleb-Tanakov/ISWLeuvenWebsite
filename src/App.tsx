@@ -15,6 +15,7 @@ const Contact = lazy(() => import("./pages/Contact"));
 const Resources = lazy(() => import("./pages/Resources"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 const Lokaal = lazy(() => import("./pages/Lokaal"));
+const NothingWasHere = lazy(() => import("./components/NothingWasHere"));
 const Catgirls = lazy(() => import("./pages/Catgirls"));
 const Game = lazy(() => import("./pages/Game"));
 const PrivacyPolicy = lazy(() => import("./pages/PrivacyPolicy"));
@@ -38,6 +39,7 @@ const App = () => (
         <Route path="/contact" element={<Contact />} />
         <Route path="/resources" element={<Resources />} />
         <Route path="/lokaal" element={<Lokaal />} />
+        <Route path="/food" element={<NothingWasHere />} />
         <Route path="*" element={<NotFound />} />
         <Route path="/sponsor" element={<NotFound />} />
         <Route path="/adult" element={<Adult />} />

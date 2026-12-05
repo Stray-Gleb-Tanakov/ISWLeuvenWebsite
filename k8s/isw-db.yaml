@@ -1,5 +1,5 @@
 # isw-db: the club's own MariaDB, for now only the game leaderboard
-# (food-api /api/scores). Separate from food-db and the inventory app.
+# (food-api /api/scores).
 # Passwords come from the isw-db-secrets Secret, applied by hand:
 #   kubectl apply -f isw-db/k8s-secret.yaml   (template: isw-db/k8s-secret.example.yaml)
 apiVersion: v1
