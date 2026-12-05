@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
         - name: food-api
-          image: ghcr.io/stray-gleb-tanakov/food-api:18583a239066ad9825471d5ca103a2928f8f3360
+          image: ghcr.io/stray-gleb-tanakov/food-api:4887e6da879c310193de58f90a5ea7af9b99db40
           imagePullPolicy: Always
           ports:
             - containerPort: 3000
