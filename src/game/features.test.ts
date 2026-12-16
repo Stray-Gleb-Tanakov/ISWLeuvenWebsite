@@ -352,6 +352,14 @@ describe("talk mode", () => {
     expect(s.talk!.flags).toContain("process_gone");
   });
 
+  it("broke? the leech points you to the terminals (and away from nmap)", () => {
+    const s = say(talkRun(), "south", "server hall", "talk to process", "your parent is gone", "you are a zombie", "0", "archive",
+      "talk to the leech", "here, have some credits");
+    expect(s.player!.credits).toBe(0);
+    expect(s.log.some((l) => l.includes("Terminals pay"))).toBe(true);
+    expect(s.log.some((l) => l.includes("Do NOT nmap random stuff"))).toBe(true);
+  });
+
   it("the leech wants credits and a tip where to find more", () => {
     let s = say(talkRun(), "south", "server hall", "talk to process", "your parent is gone", "you are a zombie", "0", "archive", "take the medkit");
     expect(s.log.at(-1)).toContain("MINE");

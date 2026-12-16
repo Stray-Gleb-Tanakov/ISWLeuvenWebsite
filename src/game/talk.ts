@@ -391,7 +391,15 @@ export const NPCS: Record<string, NpcDef> = {
         case "bribe":
           if (ctx.used.includes("bribe")) return { say: ["\"Already ate that. Where are MORE?\""], ask: "more" };
           if (ctx.credits >= 15) return { say: ["\"*slurp* Delicious.\"", "\"...More. MORE. Where are more credits?\""], credits: -15, trust: 50, once: "bribe", ask: "more" };
-          return { say: ["\"You're BROKE. Useless. Come back with 15.\""], suspicion: 10 };
+          // Broke: it tells you where credits come from (terminals), and where they don't
+          return {
+            say: [
+              "\"You're BROKE. Useless. Come back with 15.\"",
+              "\"Terminals pay. Hack one. The east wing has one. Shiny credits inside.\"",
+              "\"Not nmap. Do NOT nmap random stuff. Scanning things you don't own is illegal. Leechy read the law. Leechy LIKES the law. The law has fines. Fines are credits.\"",
+            ],
+            suspicion: 10,
+          };
         case "flatter": return { say: ["\"Pretty? Me? ...Still want credits.\""], trust: 15, once: "flatter" };
         case "threaten": case "insult": return { say: ["\"Rude. RUDE. I'll remember your neck port.\""], suspicion: 40 };
         case "ask_keycard": return { say: ["\"Keycard? Can I eat it?\""] };
