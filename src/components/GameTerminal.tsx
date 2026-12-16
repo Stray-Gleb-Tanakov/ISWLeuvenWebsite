@@ -11,6 +11,9 @@ import { computeScore } from "@/game/score";
 import type { ClassName, GameState, DialogueChoice } from "@/game/types";
 import ScoreSubmit from "@/components/ScoreSubmit";
 import StayEnding from "@/components/StayEnding";
+import IntroScreen, { introSeen } from "@/components/IntroScreen";
+import { useDescent } from "@/hooks/use-descent";
+import { descentFrame, WAY_DOWN } from "@/game/descent";
 import QtePanel from "@/components/QtePanel";
 import ShopPanel from "@/components/ShopPanel";
 import LockdownPanel from "@/components/LockdownPanel";
@@ -340,8 +343,13 @@ interface GameTerminalProps {
 
 const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalProps) => {
   const [takeoverSeen, setTakeoverSeen] = useState(false);
+  const [introDone, setIntroDone] = useState(introSeen); // the story first, once per browser session
   const flags = Object.values(found);
   const [state, dispatch] = useReducer(gameReducer, null, createInitialState);
+  // Taking the stairs: the same ladder / lift / stairs animation as the talk run, then the floor's name
+  // (talk runs play it in their own panel)
+  const { descent: trip, skip: skipTrip } = useDescent(state.player?.floor ?? 0);
+  const descending = !state.talk && trip;
   const narrow = useNarrow();
   const logRef = useRef<HTMLDivElement>(null);
   // A fresh QtePanel for every QTE, even two of the same kind in a row
@@ -461,6 +469,7 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
       const key = e.key.toLowerCase();
       e.preventDefault();
 
+      if (descending) { if (key === "enter" || key === " ") skipTrip(); return; } // no walking around a floor you can't see yet
       switch (state.mode) {
         case "EXPLORE":
           if (key === "w" || key === "arrowup") dispatch({ type: "MOVE", dx: 0, dy: -1 });
@@ -522,7 +531,7 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
           break;
       }
     },
-    [state.mode, state.dialogueChoices, state.haggle, submitTyped]
+    [state.mode, state.dialogueChoices, state.haggle, submitTyped, descending, skipTrip]
   );
 
   const view = narrow ? VIEWPORT.narrow : VIEWPORT.wide;
@@ -570,7 +579,9 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
 
         {/* Game content */}
         <div className="p-4 space-y-2">
-          {state.mode === "CLASS_SELECT" && (
+          {state.mode === "CLASS_SELECT" && !introDone && <IntroScreen onDone={() => setIntroDone(true)} />}
+
+          {state.mode === "CLASS_SELECT" && introDone && (
             <>
               <ClassSelect flagsFound={flags.length} onSelect={(c) => dispatch({ type: "SELECT_CLASS", className: c, flagsFound: flags.length, affection: memory.affection })} />
               <CosmeticsPicker found={found} choice={cosmetics} onChange={updateCosmetics} />
@@ -587,7 +598,15 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
             <PerkPanel choices={state.perkChoices} onPick={(index) => dispatch({ type: "PICK_PERK", index })} />
           )}
 
-          {mapLines.length > 0 && (
+          {descending && state.mode === "EXPLORE" && (
+            <div className="flex flex-col items-center">
+              <pre className="text-primary leading-none text-[11px] select-none overflow-hidden max-w-full cursor-pointer" onClick={skipTrip} title="click to skip">
+                {descentFrame(WAY_DOWN[descending.to] ?? "stairs", descending.t, view.w, view.h, descending.from, descending.to, FLOOR_NAMES[descending.to] ?? "").join("\n")}
+              </pre>
+            </div>
+          )}
+
+          {mapLines.length > 0 && !(descending && state.mode === "EXPLORE") && (
             <div className="flex flex-col items-center">
               <pre className="text-foreground leading-none tracking-widest text-[11px] select-none overflow-hidden max-w-full">
                 {mapLines.map((line, i) => (

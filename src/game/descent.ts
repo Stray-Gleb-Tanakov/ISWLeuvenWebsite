@@ -8,8 +8,8 @@
 
 export type DescentWay = "ladder" | "lift" | "stairs";
 
-export const DESCENT_MS = 3000;
-const TITLE_AT = 2350; // the last bit is the new floor's name
+export const TITLE_AT = 2350;   // the climb itself
+export const DESCENT_MS = 4300; // then the new floor's name, typed out and left up for a good while
 
 /* How you get down TO each floor */
 export const WAY_DOWN: Record<number, DescentWay> = { 1: "ladder", 2: "lift", 3: "lift", 4: "stairs", 5: "lift" };

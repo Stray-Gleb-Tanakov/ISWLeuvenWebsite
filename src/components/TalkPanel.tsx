@@ -7,7 +7,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GameState } from "@/game/types";
 import { SCENES, NPCS, presentNpcs, catStep, CAT_TIMEOUT, TALK_FLOOR_TITLES, type Marker } from "@/game/talk";
-import { descentFrame, DESCENT_MS, WAY_DOWN } from "@/game/descent";
+import { descentFrame, WAY_DOWN } from "@/game/descent";
+import { useDescent } from "@/hooks/use-descent";
 import { raycast, type Cell } from "@/game/raycaster";
 import { PORTRAITS } from "@/game/portraits";
 
@@ -109,22 +110,7 @@ const TalkPanel = ({ state, dispatch, narrow }: TalkPanelProps) => {
   const picture = shownItem?.art ?? null;
 
   // Down a floor: a few seconds of ladder / lift / stairs instead of a hard cut (click to skip)
-  const floor = state.player?.floor ?? 0;
-  const lastFloor = useRef(floor);
-  const [descent, setDescent] = useState<{ from: number; to: number; at: number } | null>(null);
-  const [descentNow, setDescentNow] = useState(0);
-  useEffect(() => {
-    const from = lastFloor.current;
-    lastFloor.current = floor;
-    if (floor <= from) return;
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const at = Date.now() - (reduced ? DESCENT_MS - 650 : 0); // reduced motion: just the title card
-    setDescent({ from, to: floor, at });
-    setDescentNow(Date.now());
-    const tick = window.setInterval(() => setDescentNow(Date.now()), 60);
-    const stop = window.setTimeout(() => { window.clearInterval(tick); setDescent(null); }, at + DESCENT_MS - Date.now());
-    return () => { window.clearInterval(tick); window.clearTimeout(stop); };
-  }, [floor]);
+  const { descent, skip: skipDescent } = useDescent(state.player?.floor ?? 0);
 
   // Firewall's clock: redraw a few times a second, and tell the game when it runs out
   const cat = talk.cat;
@@ -189,7 +175,7 @@ const TalkPanel = ({ state, dispatch, narrow }: TalkPanelProps) => {
   return (
     <div className="border border-border bg-card p-3 font-mono text-xs space-y-2">
       <div className="flex justify-between gap-2">
-        <span className="text-primary text-glow font-bold">▣ {descent && descentNow - descent.at < DESCENT_MS ? "▼ going down..." : scene.title}</span>
+        <span className="text-primary text-glow font-bold">▣ {descent ? "▼ going down..." : scene.title}</span>
         {npc?.convinced && (
           <span className="flex gap-3">
             <span className="text-primary">trust {trust}%</span>
@@ -206,14 +192,14 @@ const TalkPanel = ({ state, dispatch, narrow }: TalkPanelProps) => {
           className={`mx-auto w-fit select-none overflow-hidden ${picture.cls} ${picture.small ? "leading-none text-[6px] sm:text-[10px]" : "leading-tight text-[9px] sm:text-[13px]"}`}
           aria-label="poster"
         >{picture.lines.join("\n")}</pre>
-      ) : descent && descentNow - descent.at < DESCENT_MS ? (
+      ) : descent ? (
         <pre
           className="mx-auto w-fit leading-none text-[10px] sm:text-[13px] select-none overflow-hidden text-primary cursor-pointer"
-          onClick={() => setDescent(null)}
+          onClick={skipDescent}
           title="click to skip"
           aria-label={`Going down to ${TALK_FLOOR_TITLES[descent.to]}`}
         >
-          {descentFrame(WAY_DOWN[descent.to] ?? "lift", descentNow - descent.at, width, height, descent.from, descent.to, TALK_FLOOR_TITLES[descent.to] ?? "").join("\n")}
+          {descentFrame(WAY_DOWN[descent.to] ?? "lift", descent.t, width, height, descent.from, descent.to, TALK_FLOOR_TITLES[descent.to] ?? "").join("\n")}
         </pre>
       ) : npc && portraitKey ? (
         /* Conversation: only their face, centred */
