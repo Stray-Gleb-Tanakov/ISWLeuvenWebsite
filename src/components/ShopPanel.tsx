@@ -7,7 +7,7 @@ interface ShopPanelProps {
   dispatch: React.Dispatch<any>;
 }
 
-/* Merchant screen: stock as buttons (works for touch and mouse), keys 1-6 / H / Esc */
+/* Merchant screen: stock as buttons (works for touch and mouse), keys 1-7 / H / Esc */
 const ShopPanel = ({ state, dispatch }: ShopPanelProps) => {
   const merchant = state.merchants.find((m) => m.id === state.currentMerchant);
   if (!merchant || !state.player) return null;

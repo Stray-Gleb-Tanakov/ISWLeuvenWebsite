@@ -22,6 +22,8 @@ export const SHOP_STOCK: ShopEntry[] = [
   { name: "Antidote Patch", description: "Clears all status effects", basePrice: 40, item: { name: "Antidote Patch", description: "Clears all status effects", type: "antidote", value: 0 } },
   { name: "Blade Mod", description: "+2 ATK, permanent", basePrice: 140, stat: { key: "atk", value: 2 } },
   { name: "Plating Mod", description: "+2 DEF, permanent", basePrice: 120, stat: { key: "def", value: 2 } },
+  // not for you. use it and you leave it out for her (making up with ISW-Chan, see memory.ts)
+  { name: "Éclair", description: "From Ive's kitchen. For her.", basePrice: 50, item: { name: "Éclair", description: "From Ive's kitchen. Leave it out for ISW-Chan.", type: "gift", value: 4 } },
 ];
 
 export const HAGGLE_DISCOUNT = 0.2;

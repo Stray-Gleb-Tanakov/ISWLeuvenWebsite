@@ -64,6 +64,15 @@ export function simulateFight(cls: ClassName, floor: number, enemy: Enemy): Figh
       s = gameReducer(s, { type: "QTE_RESOLVE", result, accuracy: result === "perfect" ? 1 : result === "good" ? 0.7 : 0.2, text });
       continue;
     }
+    // the NEXUS fight is in first person: a decent player dodges his charges and turns to face him
+    if (s.arena) {
+      if (s.arena.charge === 1) { rounds++; s = gameReducer(s, { type: "ARENA_DODGE" }); continue; }
+      let turns = 0;
+      while (s.arena && s.arena.facing !== s.arena.him && turns++ < 8) {
+        const right = (((s.arena.him - s.arena.facing) % 8) + 8) % 8 <= 4;
+        s = gameReducer(s, { type: "ARENA_TURN", by: right ? 1 : -1 });
+      }
+    }
     rounds++;
     const p = s.player!;
     const special = p.skills[0];

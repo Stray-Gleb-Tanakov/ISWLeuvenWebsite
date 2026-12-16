@@ -25,7 +25,11 @@ export interface ChanFacts {
   lastCallHour?: number;
   deaths: Record<string, number>; // what ended your runs, over all runs
   lastRun?: { className: string; floor: number; won: boolean; killedBy: string | null; perfects: number };
+  graves?: Grave[];                // where your last few runs ended: they turn up as scribbles on that floor (walls.ts)
 }
+
+export interface Grave { cls: string; floor: number; by: string }
+const MAX_GRAVES = 12;
 
 export const FACTS_KEY = "isw_chan_facts";
 const MAX_LIST = 12;
@@ -53,7 +57,8 @@ export function noteCall(f: ChanFacts, now: Date): ChanFacts {
 
 export function noteRun(f: ChanFacts, run: NonNullable<ChanFacts["lastRun"]>): ChanFacts {
   const deaths = run.killedBy ? { ...f.deaths, [run.killedBy]: (f.deaths[run.killedBy] ?? 0) + 1 } : f.deaths;
-  return { ...f, deaths, lastRun: run };
+  const graves = run.killedBy && !run.won ? [{ cls: run.className, floor: run.floor, by: run.killedBy }, ...(f.graves ?? [])].slice(0, MAX_GRAVES) : f.graves;
+  return { ...f, deaths, lastRun: run, graves };
 }
 
 /* ----- learning: things you tell her about yourself ----- */

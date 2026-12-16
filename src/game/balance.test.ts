@@ -24,4 +24,11 @@ describe("combat balance", () => {
     expect(avg(final)).toBeLessThan(0.95);
     expect(Math.min(...final)).toBeGreaterThan(0.2); // no class is hopeless
   }, 120000);
+
+  it("no class is far stronger or weaker than the others against NEXUS", () => {
+    // measured after the rebalance: 70-81%. Fights are random, so the band is wider than that.
+    const final = COMBAT_CLASSES.map((cls) => simulateBoss(cls, 5, 150).winRate);
+    expect(Math.max(...final) - Math.min(...final)).toBeLessThan(0.32);
+    expect(Math.min(...final)).toBeGreaterThan(0.5);
+  }, 120000);
 });

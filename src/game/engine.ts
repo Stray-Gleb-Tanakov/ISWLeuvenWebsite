@@ -12,6 +12,8 @@ import { PERKS, applyPerk, hasPerk, rollPerkChoices } from "./perks";
 import { taunt, moodOf, setMood, ISW_CHAN_TAG, type TauntKind } from "./iswchan";
 import { chanAiReply, startTalk, talkReducer } from "./talk";
 import { xorReveal } from "./flags";
+import { wallFeatures, LIFT } from "./walls";
+import { spawnRival, stepRival, bumpRival, rivalOnDescend, racing } from "./rival";
 import { DIARY } from "./diary";
 import { openConvo, chanTalk, hangUpLine } from "./chanconvo";
 import { qualifiesForEnding, openEnding, endingReply, endingFlag, ENDING_TITLES } from "./ending";
@@ -21,6 +23,11 @@ import { bannedFor, KICKED_BY } from "./chanban";
    only exists here as char codes, and it is also the key to its flag. */
 /* Mini CTF: "The Shrine". Floor 2 has one worn wall (▓) that you can walk into */
 const SHRINE_WALL = "▓";
+
+/* The stairs on a floor with a mini-boss stay shut until it's dead (the secret lift doesn't care) */
+function stairGuard(state: GameState, floor: number): Enemy | undefined {
+  return state.enemies.find((e) => e.alive && e.isBoss && e.floor === floor && !e.id.startsWith("boss-"));
+}
 const SHRINE_NOTE = "OjslEj0tIVk8WjEnQCBDJyo6JyBBNjlRPyQP";
 const SHRINE_LINES = [
   "The wall gives way. You squeeze into a hollow behind it.",
@@ -370,7 +377,7 @@ function isTileFree(state: GameState, x: number, y: number, floor: number): bool
   return true;
 }
 
-const AGGRO_RANGE = 7;
+export const AGGRO_RANGE = 7;
 
 function moveEnemies(state: GameState): GameState {
   if (!state.player || state.mode !== "EXPLORE") return state;
@@ -380,7 +387,9 @@ function moveEnemies(state: GameState): GameState {
   let combatEnemy: Enemy | null = null;
 
   // If player is stealthed, reduce aggro range
-  const effectiveAggro = p.stealthMode ? Math.max(2, AGGRO_RANGE - Math.floor(p.stealth / 20)) : AGGRO_RANGE;
+  // she raced you to the stairs and won: this floor was told you're coming
+  const range = state.huntedFloor === p.floor ? AGGRO_RANGE * 2 : AGGRO_RANGE;
+  const effectiveAggro = p.stealthMode ? Math.max(2, range - Math.floor(p.stealth / 20)) : range;
 
   const movedEnemies = state.enemies.map(e => {
     if (!e.alive || e.floor !== p.floor || combatEnemy) return e;
@@ -794,12 +803,196 @@ function leechEscapes(state: GameState, p: Player, enemy: Enemy, log: string[]):
 }
 
 /* ----- Main reducer: the step itself, plus the bookkeeping every step shares ----- */
+/* ----- Her hands on your keyboard -----
+   Mid-fight, now and then, she shoves your input aside. If she adores you (90+), she types something
+   good. If she's cold, she types something useless. In between, she keeps her hands to herself.
+   Terminals too: half the answer typed for you, or garbage. */
+export const HER_HANDS_CHANCE = 0.12;
+export const HER_HANDS_AFFECTION = 90;
+const COMBAT_ACTIONS = new Set(["ATTACK", "SPECIAL", "SKILL", "USE_ITEM"]);
+
+function herHands(state: GameState): GameState | null {
+  const aff = state.iswAffection ?? 30;
+  const good = aff >= HER_HANDS_AFFECTION;
+  if (!good && moodOf(aff) !== "cold") return null;
+  const { p, enemy, log } = copyRound(state);
+  const id = (state.chanTyped?.id ?? 0) + 1;
+  log.push("", ">> Your input box gets shoved aside. Someone else is typing. <<");
+  if (!good) {
+    log.push("[ISW-Chan] > pet", "[ISW-Chan] oops. wrong window. :)", "Your turn is gone.");
+    return { ...finishPlayerTurn({ ...state, chanTyped: { text: "pet", good: false, id } }, p, enemy, log), chanTyped: { text: "pet", good: false, id } };
+  }
+  if (p.stats.hp < p.stats.maxHp * 0.5) {
+    const heal = Math.round(p.stats.maxHp * 0.3);
+    p.stats.hp = Math.min(p.stats.maxHp, p.stats.hp + heal);
+    log.push("[ISW-Chan] > sudo heal --you", `[ISW-Chan] sit still. (+${heal} HP)`);
+    return { ...finishPlayerTurn(state, p, enemy, log), chanTyped: { text: "sudo heal --you", good: true, id } };
+  }
+  const dealt = damageEnemy(enemy, Math.max(8, p.stats.atk * 2 + p.stats.int), log, p);
+  log.push("[ISW-Chan] > attack --crit --no-mercy", `[ISW-Chan] like that. (${dealt} damage)`);
+  const after = enemy.stats.hp <= 0 ? killEnemy(state, p, enemy, log) : finishPlayerTurn(state, p, enemy, log);
+  return { ...after, chanTyped: { text: "attack --crit --no-mercy", good: true, id } };
+}
+
+/* ----- NEXUS ARENA -----
+   The last fight happens in first person. He circles you; hits only land if you face him (turning
+   is free). He crouches before a charge: dodge it and he slams into the wall, dazed; don't and it hurts.
+   "sit" calms him for a moment (more likely the more she likes you, less every time you try); hit him
+   while he's lying down and he gets up angry. Under a quarter of his HP he breaks the floor: you're both
+   falling down the shaft, a few turns to finish it before you hit the bottom. */
+const DIRS = ["ahead", "ahead-right", "to your right", "behind-right", "behind you", "behind-left", "to your left", "ahead-left"];
+export const where = (a: { him: number; facing: number }) => DIRS[(((a.him - a.facing) % 8) + 8) % 8];
+const FALL_TURNS = 5;
+const ARENA_TURN_ACTIONS = new Set(["ATTACK", "SKILL", "USE_ITEM", "QTE_RESOLVE", "ARENA_DODGE", "ARENA_SIT", "LOCKDOWN_TIMEOUT", "PUZZLE_SUBMIT"]);
+
+/* handled: the arena dealt with it (and it counts as your turn, unless it was turning);
+   pass: the arena changed something, then the normal action still happens */
+function arenaAction(state: GameState, action: GameAction): { handled?: GameState; pass?: GameState } | null {
+  const a = state.arena!;
+  if (action.type === "ARENA_TURN") return { handled: { ...state, arena: { ...a, facing: (((a.facing + action.by) % 8) + 8) % 8 } } };
+  if (state.mode !== "COMBAT") return null;
+  // swinging at nothing
+  if ((action.type === "ATTACK" || action.type === "SPECIAL") && a.facing !== a.him) {
+    const { p, enemy, log } = copyRound(state);
+    log.push("", `You swing at empty air. NEXUS is ${where(a)}.`);
+    return { handled: finishPlayerTurn(state, p, enemy, log) };
+  }
+  // hitting him while he's lying down: he gets up, and he's angry about it
+  if ((action.type === "ATTACK" || action.type === "SPECIAL") && a.calm > 0) {
+    const e = state.currentEnemy!;
+    return { pass: {
+      ...state, arena: { ...a, calm: 0, enraged: true },
+      currentEnemy: { ...e, stats: { ...e.stats, atk: Math.round(e.stats.atk * 1.25) }, statusEffects: e.statusEffects.filter((s) => s.type !== "stun") },
+      log: [...state.log, "", "He was lying down. You hit him anyway.", "NEXUS gets up. He's MAD now. (+25% damage, for good)", "[ISW-Chan] ...you hit him while he was being good."].slice(-LOG_LIMIT),
+    } };
+  }
+  if (action.type === "ARENA_DODGE") {
+    const { p, enemy, log } = copyRound(state);
+    if (a.charge === 1) {
+      enemy.statusEffects = [...enemy.statusEffects, { type: "stun", turnsLeft: 1, damage: 0 }];
+      log.push("", "You throw yourself aside. NEXUS thunders past and hits the wall. He's dazed.");
+      return { handled: finishPlayerTurn({ ...state, arena: { ...a, charge: 0 } }, p, enemy, log) };
+    }
+    log.push("", "You dodge... nothing. He wasn't charging.");
+    return { handled: finishPlayerTurn(state, p, enemy, log) };
+  }
+  if (action.type === "ARENA_SIT") {
+    const { p, enemy, log } = copyRound(state);
+    const chance = Math.max(0.1, 0.3 + (state.iswAffection ?? 30) / 200 - a.sits * 0.15);
+    log.push("", "\"Sit.\"");
+    if (Math.random() < chance) {
+      enemy.statusEffects = [...enemy.statusEffects.filter((s) => s.type !== "stun"), { type: "stun", turnsLeft: 2, damage: 0 }];
+      log.push("NEXUS... sits. Then lies down. His tail thumps the floor, once.", "[ISW-Chan] ...he listened to you. he never listens to anyone.");
+      return { handled: finishPlayerTurn({ ...state, arena: { ...a, sits: a.sits + 1, calm: 2, charge: 0 } }, p, enemy, log) };
+    }
+    log.push("He tilts his head. Then he growls.");
+    return { handled: finishPlayerTurn({ ...state, arena: { ...a, sits: a.sits + 1 } }, p, enemy, log) };
+  }
+  return null;
+}
+
+/* After your turn: he moves, crouches, charges, or the floor breaks */
+function arenaAfter(state: GameState): GameState {
+  const a = state.arena!;
+  const e = state.currentEnemy;
+  const p = state.player;
+  if (!e || !p || state.mode !== "COMBAT") return state;
+  const log = [...state.log];
+  let arena = { ...a, calm: Math.max(0, a.calm - 1) };
+  let player = p;
+
+  // falling: count down to the bottom
+  if (arena.falling !== undefined) {
+    const left = arena.falling - 1;
+    if (left > 0) {
+      log.push(`▼ The shaft rushes past. ${left} turn${left === 1 ? "" : "s"} until the bottom.`);
+      return { ...state, arena: { ...arena, falling: left }, log: log.slice(-LOG_LIMIT) };
+    }
+    const impact = Math.round(p.stats.maxHp * 0.22);
+    player = { ...p, stats: { ...p.stats, hp: p.stats.hp - impact } };
+    const hurt = { ...e, stats: { ...e.stats, hp: Math.max(1, e.stats.hp - Math.round(e.stats.maxHp * 0.1)) } };
+    log.push("", "You hit the bottom of the shaft. Hard.", `-${impact} HP. NEXUS gets up first.`);
+    if (player.stats.hp <= 0) return die({ ...state, arena: { ...arena, falling: undefined } }, player, log, "the bottom of the shaft");
+    return { ...state, player, currentEnemy: hurt, arena: { ...arena, falling: undefined, him: arena.facing }, log: log.slice(-LOG_LIMIT) };
+  }
+
+  // the floor gives
+  if (!arena.fell && e.stats.hp <= e.stats.maxHp * 0.25) {
+    log.push("", "NEXUS rears up and slams the floor. It cracks. It GIVES.",
+      `You're both falling down the lift shaft. Finish it before you hit the bottom: ${FALL_TURNS} turns.`, "[ISW-Chan] NO NO NO NOT THE SHAFT");
+    return { ...state, arena: { ...arena, fell: true, falling: FALL_TURNS, charge: 0, him: arena.facing }, log: log.slice(-LOG_LIMIT) };
+  }
+  if (arena.calm > 0) return { ...state, arena, log: log.slice(-LOG_LIMIT) };
+
+  // the charge lands, if you didn't dodge it
+  if (arena.charge === 1) {
+    const dmg = Math.round(e.stats.atk * 0.65);
+    player = { ...p, stats: { ...p.stats, hp: p.stats.hp - dmg } };
+    log.push(`NEXUS's charge hits you square from ${where(arena) === "ahead" ? "the front" : where(arena)}. -${dmg} HP`);
+    arena = { ...arena, charge: 0 };
+    if (player.stats.hp <= 0) return die({ ...state, arena }, player, log);
+    return { ...state, player, arena, log: log.slice(-LOG_LIMIT) };
+  }
+  // otherwise: crouch, or keep circling
+  if (Math.random() < 0.3) {
+    log.push(`NEXUS crouches low, ${where(arena)}. He's about to charge! (↓ to dodge)`);
+    return { ...state, arena: { ...arena, charge: 1 }, log: log.slice(-LOG_LIMIT) };
+  }
+  const step = Math.random() < 0.5 ? 1 : 2;
+  const him = (((arena.him + (Math.random() < 0.5 ? step : -step)) % 8) + 8) % 8;
+  arena = { ...arena, him };
+  if (him !== arena.facing) log.push(`NEXUS circles. He's ${where(arena)} now.`);
+  return { ...state, arena, log: log.slice(-LOG_LIMIT) };
+}
+
 export function gameReducer(state: GameState, action: GameAction): GameState {
   pendingFx = null;
   tally = { dealt: 0, taken: 0, stolen: 0, spent: 0, braces: 0, perfectBraces: 0 };
   setMood(moodOf(action.type === "SELECT_CLASS" ? action.affection : state.iswAffection));
-  let next = reduce(state, action);
+  // the NEXUS fight: first time in, the chamber seals and he starts to circle
+  if ((state.mode === "COMBAT" || state.mode === "QTE" || state.mode === "LOCKDOWN") && state.currentEnemy && isFinalBoss(state.currentEnemy) && !state.arena) {
+    state = { ...state, arena: { him: 0, facing: 0, charge: 0, calm: 0, sits: 0, enraged: false, fell: false } };
+  }
+  let arenaHandled: GameState | undefined;
+  if (state.arena && state.currentEnemy && isFinalBoss(state.currentEnemy)) {
+    const r = arenaAction(state, action);
+    if (r?.pass) state = r.pass;
+    if (r?.handled) arenaHandled = r.handled;
+  }
+  // her hands on your keyboard (not in the talk run: there she has her own ways)
+  const herMood = state.iswAffection ?? 30;
+  if (state.mode === "COMBAT" && state.player && state.currentEnemy && !state.talk && COMBAT_ACTIONS.has(action.type)
+    && (herMood >= HER_HANDS_AFFECTION || moodOf(herMood) === "cold") && Math.random() < HER_HANDS_CHANCE) { // (no dice unless she'd act)
+    const took = herHands(state);
+    if (took) return took;
+  }
+  // the race: walking into her fake runner doesn't move you
+  // (once she's won and is waiting on the stairs, she steps aside: you can still go down)
+  if (action.type === "MOVE" && state.mode === "EXPLORE" && state.player && racing(state.rival) && state.rival.floor === state.player.floor && !state.rival.ahead
+    && state.rival.x === state.player.x + action.dx && state.rival.y === state.player.y + action.dy) return bumpRival(state);
+  let next = arenaHandled ?? reduce(state, action);
   if (next === state) return state;
+  // the NEXUS fight: after a turn that counted, he moves (or the floor goes)
+  const countedTurn = arenaHandled ? action.type !== "ARENA_TURN" : ARENA_TURN_ACTIONS.has(action.type);
+  if (next.arena && next.currentEnemy && isFinalBoss(next.currentEnemy) && next.mode === "COMBAT" && countedTurn) next = arenaAfter(next);
+  if (next.arena && (!next.currentEnemy || next.mode === "EXPLORE")) next = { ...next, arena: undefined }; // fight over
+  // ...and every step you take, she takes one too (or wins / loses the floor when you go down)
+  if (action.type === "MOVE" && state.player && next.player && racing(state.rival)) {
+    if (next.player.floor > state.player.floor) next = rivalOnDescend(state, next);
+    else if (next.player.x !== state.player.x || next.player.y !== state.player.y) next = stepRival(next);
+  }
+  // a terminal opens: if she adores you, half the answer is already typed; if she's cold, garbage is
+  if (next.mode === "PUZZLE" && state.mode !== "PUZZLE" && next.currentPuzzle && !next.talk) {
+    const aff = next.iswAffection ?? 30;
+    if (aff >= HER_HANDS_AFFECTION) {
+      const half = next.currentPuzzle.plainText.slice(0, Math.ceil(next.currentPuzzle.plainText.length / 2));
+      next = { ...next, puzzleInput: half, log: [...next.log, `[ISW-Chan] i started it for you. finish it yourself.`].slice(-LOG_LIMIT) };
+    } else if (moodOf(aff) === "cold") {
+      next = { ...next, puzzleInput: "lol no", log: [...next.log, `[ISW-Chan] i typed something for you. you're welcome.`].slice(-LOG_LIMIT) };
+    }
+  }
+  // a new run: sometimes somebody else connects too
+  if (action.type === "SELECT_CLASS" && next.mode === "EXPLORE" && action.rival) next = spawnRival(next); // the screen rolls for it (RIVAL_CHANCE)
   next = chanMeddles(state, next, action);
 
   // Level-ups wait for a calm moment to offer their perk
@@ -861,7 +1054,7 @@ function reduce(state: GameState, action: GameAction): GameState {
         drone: null,
       };
       if (action.className === "Social Engineer") {
-        return startTalk({ ...state, player, flagsFound: action.flagsFound ?? 0, iswAffection: action.affection });
+        return startTalk({ ...state, player, flagsFound: action.flagsFound ?? 0, iswAffection: action.affection, seenDead: action.seenDead, graves: action.graves });
       }
       return {
         ...state,
@@ -869,6 +1062,9 @@ function reduce(state: GameState, action: GameAction): GameState {
         player,
         flagsFound: action.flagsFound ?? 0,
         iswAffection: action.affection,
+        graves: action.graves,
+        polaroid: action.polaroid,
+        leaks: action.leaks,
         log: addLog(
           state,
           "",
@@ -878,7 +1074,7 @@ function reduce(state: GameState, action: GameAction): GameState {
           `MP: ${cls.stats.maxMp} | Skills: ${cls.skills.map(s => s.name).join(", ")}`,
           "",
           `--- ${FLOOR_NAMES[0]} ---`,
-          "W/S: Step | A/D: Turn | V: Map view | I: Inventory | X: Stealth",
+          "W/S: Step | A/D: Turn | E: Inspect a rack | V: Map view | I: Inventory | X: Stealth",
           "Combat: A:Attack Q/1:Special 2-3:Skills F:Flee",
           "Heavy enemy attacks can be braced: hit [SPACE] on the cue.",
           "Walk into a terminal (T) to solve its cipher, into the merchant ($) to shop.",
@@ -889,6 +1085,31 @@ function reduce(state: GameState, action: GameAction): GameState {
     }
 
     /* === MOVEMENT === */
+    case "PULL_PLUG": {
+      if (state.mode !== "HER_ROOM" || !state.player) return state;
+      const p = { ...state.player, stats: { ...state.player.stats, hp: 0 } };
+      // no taunt after this one: she's gone too
+      const log = addLog(state, "", "You pull the plug.", "The fans stop. The laptop's screen goes dark. Then the lights. Then the shaft.",
+        "[ISW-Chan] ...thank you for staying until the end.", "Somewhere far above you, the whole B-block goes quiet.", "", ">>> SYSTEM FAILURE — EVERYTHING DIED <<<", "Press [R] to restart.");
+      return { ...state, mode: "GAME_OVER", player: p, currentEnemy: null, qte: null, runStats: { ...state.runStats, killedBy: "her plug" }, log };
+    }
+
+    case "SYNC_AFFECTION":
+      return state.player ? { ...state, iswAffection: action.affection } : state;
+
+    case "OPEN_LIFT": {
+      if (state.mode !== "EXPLORE" || !state.player) return state;
+      const p = state.player;
+      const { x, y } = action;
+      const lift = wallFeatures(state, p.floor).lift;
+      if (!lift || lift.x !== x || lift.y !== y || state.maps[p.floor][y]?.[x] !== "#") return state;
+      if (Math.max(Math.abs(p.x - x), Math.abs(p.y - y)) > 1) return state;
+      const maps = state.maps.map((m, i) => i !== p.floor ? m : m.map((row, ry) => ry !== y ? row : row.substring(0, x) + LIFT + row.substring(x + 1)));
+      const cold = moodOf(state.iswAffection) === "cold";
+      return { ...state, maps, log: addLog(state, "", "The blanking panels slide away. Lift doors grind open onto a dark shaft. ▼",
+        cold ? "[ISW-Chan] go on. get in. :)" : "[ISW-Chan] ...who told you about that one. it skips the checkpoint, you know. no free heal.", "") };
+    }
+
     case "MOVE": {
       if (state.mode !== "EXPLORE" || !state.player) return state;
       const p = state.player;
@@ -971,6 +1192,14 @@ function reduce(state: GameState, action: GameAction): GameState {
       }
 
       if (!isWalkable(state, nx, ny, p.floor)) return state;
+
+      // The stairwell is locked while this floor's mini-boss lives
+      const guard = state.maps[p.floor][ny]?.[nx] === ">" ? stairGuard(state, p.floor) : undefined;
+      if (guard) {
+        return { ...state, player: stealthUpdate, log: addLog(state,
+          `The stairwell door won't open. Its badge reader blinks red: AUTHORISATION — ${guard.name.split(" — ")[0]}.`,
+          "Find it and take its badge. (Or find another way down.)") };
+      }
 
       // Check for enemy at target
       const enemy = state.enemies.find(
@@ -1090,13 +1319,29 @@ function reduce(state: GameState, action: GameAction): GameState {
 
       // Check for stairs
       const map = state.maps[p.floor];
-      if (map[ny]?.[nx] === ">") {
+      if (map[ny]?.[nx] === ">" || map[ny]?.[nx] === LIFT) {
         const nextFloor = p.floor + 1;
+        // The secret lift is hers. If she's angry with you, it doesn't stop.
+        const viaLift = map[ny]?.[nx] === LIFT;
+        if (viaLift && moodOf(state.iswAffection) === "cold") {
+          return { ...die(state, { ...movedPlayer, stats: { ...movedPlayer.stats, hp: 0 } }, addLog({ ...state, log: newLog },
+            "", "The doors close. The lift drops. Then it keeps dropping.", "The cable sings. Then it doesn't.",
+            "[ISW-Chan] oops. my hand slipped.", "[ISW-Chan] ...you should have been nicer to me."), "ISW-Chan (the lift)"), liftRide: (state.liftRide ?? 0) + 1 };
+        }
         if (nextFloor >= FLOOR_MAPS.length) {
           return { ...state, mode: "WIN", log: addLog(state, "You escaped the mainframe!") };
         }
         const parsed = parseFloor(nextFloor, state.seed);
-        const restored = {
+        // Every secret lift in one run, and she never turned on you: the last one doesn't stop at floor 6
+        const lifts = (state.liftsTaken ?? 0) + (viaLift ? 1 : 0);
+        if (viaLift && nextFloor === FLOOR_MAPS.length - 1 && lifts === FLOOR_MAPS.length - 1) {
+          return {
+            ...state, mode: "HER_ROOM", player: { ...movedPlayer, floor: nextFloor }, liftsTaken: lifts,
+            liftRide: (state.liftRide ?? 0) + 1, currentEnemy: null,
+            log: addLog({ ...state, log: newLog }, "", "The lift passes floor 6. It doesn't slow down.", "The numbers on the panel run out.", ""),
+          };
+        }
+        const restored = viaLift ? movedPlayer.stats : { // the lift skips the checkpoint
           ...movedPlayer.stats,
           hp: Math.min(movedPlayer.stats.maxHp, movedPlayer.stats.hp + Math.floor(movedPlayer.stats.maxHp * STAIRS_RESTORE)),
           mp: Math.min(movedPlayer.stats.maxMp, movedPlayer.stats.mp + Math.floor(movedPlayer.stats.maxMp * STAIRS_RESTORE)),
@@ -1119,8 +1364,10 @@ function reduce(state: GameState, action: GameAction): GameState {
           traps: [...newTraps, ...parsed.traps],
           merchants: [...state.merchants, ...parsed.merchants],
           uplinks: [...state.uplinks, ...parsed.uplinks],
-          log: addLog({ ...state, log: newLog }, "", `>>> Descending to ${FLOOR_NAMES[nextFloor]} <<<`, ">> Checkpoint: 30% HP & MP restored <<", ...[nextFloor === 1 ? "[ISW-Chan] I hid something of mine in this floor's walls. Behind the worn one. ...Forget I said that." : taunt("floor", p.className)].filter((t): t is string => !!t), ""),
+          log: addLog({ ...state, log: newLog }, "", `>>> Descending to ${FLOOR_NAMES[nextFloor]} <<<`, viaLift ? ">> The lift skips the checkpoint. Nothing restored. <<" : ">> Checkpoint: 30% HP & MP restored <<", ...[nextFloor === 1 ? "[ISW-Chan] I hid something of mine in this floor's walls. Behind the worn one. ...Forget I said that." : taunt("floor", p.className)].filter((t): t is string => !!t), ""),
           turnCount: state.turnCount + 1,
+          liftRide: viaLift ? (state.liftRide ?? 0) + 1 : state.liftRide,
+          liftsTaken: lifts,
         };
       }
 
@@ -1384,6 +1631,18 @@ function reduce(state: GameState, action: GameAction): GameState {
           p.statusEffects = [];
           log.push(`Used ${item.name}. All status effects cleared!`);
           break;
+        case "gift": {
+          // an éclair, left out for her. She warms up to you (less each time: she can tell when she's being bought)
+          const given = state.giftsGiven ?? 0;
+          const delta = Math.max(1, item.value - given * 2);
+          const mood = moodOf(state.iswAffection);
+          log.push("You set the éclair down on top of a rack. When you look back, it's gone.");
+          log.push(mood === "cold" ? "[ISW-Chan] ...fine. i'll take it. this doesn't mean anything."
+            : mood === "attached" ? "[ISW-Chan] you remembered. ...they're my favourite. don't make it weird."
+            : given > 0 ? "[ISW-Chan] another one? are you trying to buy me? ...it's working a little." : "[ISW-Chan] ...is this from Ive? okay. okay. thank you.");
+          p.inventory = p.inventory.filter((_, i) => i !== idx);
+          return { ...state, player: p, giftsGiven: given + 1, chanAffection: { delta, id: (state.chanAffection?.id ?? 0) + 1 }, log: log.slice(-LOG_LIMIT) };
+        }
         case "emp":
           if (state.currentEnemy) {
             const enemy = { ...state.currentEnemy, stats: { ...state.currentEnemy.stats }, statusEffects: [...state.currentEnemy.statusEffects] };

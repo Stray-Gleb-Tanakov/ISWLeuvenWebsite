@@ -127,7 +127,7 @@ const fromTalk = (key: string, color: string): EnemyArt => ({
 });
 
 export function enemyArt(e: Enemy): EnemyArt {
-  const n = e.name;
+  const n = e.name.replace(/^ISW-Chan \/\/ /, ""); // possessed: still the same body (the panel tints it pink)
   if (e.behavior === "leech" || n.startsWith("Leech")) return fromTalk("leech", "text-green-300");
   if (n.startsWith("NEXUS")) return fromTalk("nexus", "text-red-400");
   if (n.startsWith("HYDRA")) return fromTalk("hydra", "text-green-300");

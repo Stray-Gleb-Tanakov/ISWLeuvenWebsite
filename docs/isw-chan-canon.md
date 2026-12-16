@@ -116,3 +116,13 @@ Healing items don't heal; giving one to someone lowers their suspicion.
 - **When it gets to her.** After that, being mean sometimes makes her portrait glitch for a moment into two sad frames
   (`isw_chan_sad_a`, `isw_chan_sad_b`) before snapping back. Her words never change; only the face slips.
   Kept under 3 frame changes a second.
+
+## The regular game, in first person
+
+- **She's in the corridors.** Now and then she stands a few tiles ahead. Walk up and she glitches out at you (one of her three pictures, a screamer) and leaves a whisper. Low on HP, the wall lamps glow her pink. Floor 6 has her writing on the floor.
+- **Her camera box shows her mood**: red and "cold" when she's turned on you, pink with a ♥ when she's attached. It changes mid-run.
+- **The walls are server racks.** E inspects one. A few per floor have scribbles; some are hers and she reacts when you read them (she likes being noticed, not snooped on). Your past deaths get scratched into the racks of the floor where they happened, and a pale ghost of that run stands there until you get close.
+- **Nobody made it.** Unlike the talk run, the board is dead: Jonas in the Research Lab (frozen), Thomas in the Executive Suite (face down after `kubectl delete namespace prod`), Ive on the kitchen floor of the Biotech Lab, next to a tray of still-warm éclairs. She has one line about each.
+- **Éclairs** (any shop, "from Ive's kitchen") are how you make up with her. Each one in a run counts for less: she can tell when she's being bought.
+- **The secret lift.** One rack per floor (all its LEDs amber) is a lift. It skips the checkpoint heal and the floor's mini-boss, who otherwise keeps the stairs locked. If she's cold, the inspect note warns you, and if you get in anyway, it falls: "oops. my hand slipped."
+- **Her room (the other secret).** Take all five secret lifts in one run without her going cold, and the last one doesn't stop at floor 6. It opens on a room that isn't on any floor plan: the open-day laptop, her sticker, the 412-line printout. She wants to let you go. The doors won't open, not even for her: it's the old lock from 2019. The only thing it lets go of is the plug, and the laptop powers the shaft too. Pulling it is the only way out, and it kills you both. Her last line: "...thank you for staying until the end." There is no good version of this ending. That's the point.

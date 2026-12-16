@@ -56,7 +56,7 @@ describe("perks", () => {
 
   it("Glass Cannon: +50% damage, -30% max HP", () => {
     const s = withPerks(run(), "glass_cannon");
-    expect(s.player!.stats.maxHp).toBe(140);
+    expect(s.player!.stats.maxHp).toBe(Math.round(run().player!.stats.maxHp * 0.7)); // whatever the class's HP is
     const base = fight(run(), { hp: 999 });
     const boosted = fight(s, { hp: 999 });
     randomQueue(0.99, 0.5); // d20 = 11 hits AC 1; then no brace
@@ -420,6 +420,19 @@ describe("talk mode", () => {
 
   /* floor 1 done the honest way, down to the lab */
   const toLab = () => say(winGuard(talkRun()), "back", "talk to the drone", "maintenance crew, routine check", "code 404", "go east", "go down the hatch");
+
+  it("floor 2: if you found Jonas dead in the other game, he half remembers it (once)", () => {
+    const meet = (seenDead?: string[]) => {
+      let s = gameReducer(createInitialState(), { type: "SELECT_CLASS", className: "Social Engineer", seenDead });
+      s = say(s, "south", "security", "talk to the guard", "evening, I'm from IT", "Lander sent me", "I'm here to fix the coffee machine",
+        "back", "talk to the drone", "maintenance crew, routine check", "code 404", "go east", "go down the hatch", "east", "north", "talk to jonas");
+      return s;
+    };
+    expect(meet(["Jonas"]).log.join(" ")).toContain("have we met?");
+    expect(meet([]).log.join(" ")).not.toContain("have we met?");
+    const again = say(meet(["Jonas"]), "bye", "talk to jonas");
+    expect(again.log.filter((l) => l.includes("have we met?"))).toHaveLength(1);
+  });
 
   it("floor 2: Jonas trades the Sentinel's passphrase for news from outside and the number she won't say", () => {
     let s = toLab();

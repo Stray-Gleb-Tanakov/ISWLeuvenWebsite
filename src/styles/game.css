@@ -109,6 +109,13 @@
 .rc-wall-2 { color: hsl(var(--primary) / 0.55); }
 .rc-wall-3 { color: hsl(var(--primary) / 0.38); }
 .rc-wall-4 { color: hsl(var(--primary) / 0.25); }
+.rc-wall-lamp { color: hsl(var(--primary)); text-shadow: 0 0 6px hsl(var(--primary) / 0.7); filter: brightness(1.35); transition: color 0.4s; }
+.rc-wall-lamp-amber { color: hsl(40 100% 58%); text-shadow: 0 0 8px hsl(40 100% 50% / 0.8); }
+.rc-wall-lamp-chan { color: hsl(330 100% 72%); text-shadow: 0 0 8px hsl(330 100% 60% / 0.8); }
+.rc-led-green { color: hsl(140 100% 62%); text-shadow: 0 0 4px hsl(140 100% 50% / 0.8); }
+.rc-led-amber { color: hsl(40 100% 60%); text-shadow: 0 0 4px hsl(40 100% 50% / 0.8); }
+.rc-led-red { color: hsl(0 100% 64%); text-shadow: 0 0 4px hsl(0 100% 50% / 0.8); }
+.rc-scribble { color: hsl(0 0% 92%); text-shadow: 0 0 2px hsl(330 100% 70% / 0.6); }
 .rc-wall-edge { color: hsl(var(--primary) / 0.12); }
 .rc-door { color: hsl(45 100% 55% / 0.8); }
 .rc-floor-0 { color: hsl(var(--primary) / 0.35); }
@@ -116,6 +123,9 @@
 .rc-floor-2 { color: hsl(var(--primary) / 0.18); }
 .rc-floor-3 { color: hsl(var(--primary) / 0.12); }
 .rc-ceil { color: hsl(var(--primary) / 0.15); }
+.rc-sprite-ghost { color: hsl(200 60% 88% / 0.55); text-shadow: 0 0 6px hsl(200 80% 80% / 0.6); }
+.rc-sprite-bone { color: hsl(40 15% 75%); }
+.rc-sprite-bg { background: hsl(var(--background)); }
 .rc-sprite-pink { color: hsl(330 100% 72%); text-shadow: 0 0 4px hsl(330 100% 60% / 0.6); }
 .rc-sprite-amber { color: hsl(42 100% 60%); text-shadow: 0 0 4px hsl(42 100% 50% / 0.6); }
 .rc-sprite-cyan { color: hsl(190 100% 65%); text-shadow: 0 0 4px hsl(190 100% 50% / 0.6); }
@@ -174,3 +184,37 @@
 .fp-floor-3 { --primary: 84 75% 50%; }
 .fp-floor-4 { --primary: 262 80% 70%; }
 .fp-floor-5 { --primary: 330 85% 66%; }
+
+/* ISW-Chan glitching out of the corridor: her picture over the view, once, for under half a second */
+@keyframes chan-glitch-out {
+  /* a screamer: there at once, big, shaking, held, then gone. One appearance, no strobing
+     (the shake moves her, it doesn't blink her). */
+  0% { opacity: 1; transform: scale(1.35); }
+  6% { transform: scale(1.12) translate(-6px, 3px); }
+  12% { transform: scale(1.15) translate(5px, -3px); }
+  18% { transform: scale(1.12) translate(-4px, -2px); }
+  24% { transform: scale(1.14) translate(3px, 2px); }
+  30%, 88% { opacity: 1; transform: scale(1.12) translate(0, 0); }
+  100% { opacity: 0; transform: scale(1.12); }
+}
+.chan-glitch-out { animation: chan-glitch-out 1.4s linear forwards; }
+@media (prefers-reduced-motion: reduce) { .chan-glitch-out { animation: none; opacity: 0.85; } }
+
+/* Boss entrance: the name lands */
+@keyframes boss-name { 0% { opacity: 0; transform: scale(1.6); letter-spacing: 1em; } 60% { opacity: 1; transform: scale(0.97); } 100% { transform: scale(1); } }
+.boss-name { animation: boss-name 0.5s ease-out; }
+@keyframes boss-intro-in { from { opacity: 0; } to { opacity: 1; } }
+.boss-intro { animation: boss-intro-in 0.4s ease-out; }
+@media (prefers-reduced-motion: reduce) { .boss-name, .boss-intro { animation: none; } }
+
+/* Inside her lift: brushed steel. When it falls, the emergency lights are on. */
+.lift-car { --primary: 210 12% 68%; }
+.lift-car-crash { --primary: 0 75% 55%; }
+
+/* Her room: no floor, just her colour */
+.her-room { --primary: 330 60% 62%; }
+
+/* her hands on your keyboard: your input box gets shoved out of the way */
+@keyframes her-shove { 0% { transform: translateX(0) rotate(0); opacity: 1; } 30% { transform: translateX(-6px) rotate(-2deg); } 100% { transform: translateX(140%) rotate(6deg); opacity: 0; } }
+.her-shove { animation: her-shove 0.7s ease-in forwards; }
+@media (prefers-reduced-motion: reduce) { .her-shove { animation: none; opacity: 0.3; } }

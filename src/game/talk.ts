@@ -2061,9 +2061,30 @@ export function startTalk(state: GameState): GameState {
       "This run is a text adventure. Type what you do. Type what you say.",
       HELP[0], HELP[1],
       ...describeScene(state, talk),
+      // her memory leaks the other way too: how your last regular run ended
+      ...(state.graves?.[0] ? ["", `${ISW_CHAN_TAG} last time you came in the other way. ${state.graves[0].by} got you on floor ${state.graves[0].floor + 1}.`, `${ISW_CHAN_TAG} i wrote it on a wall. you never read it. ...this way is better. we just talk.`] : []),
     ].slice(-LOG_LIMIT),
   };
 }
+
+/* The same people, in the other game, didn't make it (walls.ts). If you saw them there, they feel it here. */
+const DEJA_VU: Record<string, { who: string; lines: string[] }> = {
+  jonas: { who: "Jonas", lines: [
+    "He stops. Stares at you a second too long.",
+    "\"...have we met? I had this dream. I was cold. Really cold. You were standing over me.\"",
+    "\"Quantum stuff, probably. Superposition. I'm both fine and not fine. Don't ask.\"",
+  ] },
+  thomas: { who: "Thomas", lines: [
+    "Thomas squints at you. His hand drifts away from the keyboard.",
+    "\"Weird. I've got this feeling I deleted prod. Not this prod. A different prod. In another branch.\"",
+    "\"You were there. Weren't you? ...Never mind. Merge conflict in my head.\"",
+  ] },
+  ive: { who: "Ive", lines: [
+    "Ive looks up from the tray. Then at you. Then back at the tray.",
+    "\"I keep baking one éclair too many. For someone who isn't here.\"",
+    "\"...you look like someone who found me somewhere. Is that a weird thing to say? That's a weird thing to say.\"",
+  ] },
+};
 
 /* "whiteboard", "the log", "look at the minutes": a line that only names something readable is reading it */
 const READ_FILLER = new Set(["read", "look", "at", "the", "a", "check", "examine", "inspect", "study", "see", "show", "me", "your", "his", "her"]);
@@ -2469,7 +2490,10 @@ export function talkReducer(state: GameState, raw: string): GameState {
   const target = matchWords(text, present) ?? (present.length === 1 && talkTo ? present[0] : null);
   if (target && talkTo) {
     const next = { ...talk, npc: target.id };
-    return { ...echoed, talk: next, log: out(echoed, "", `═══ TALKING TO ${target.name} ═══`, ...target.intro, "(type anything · 'bye' to stop)") };
+    // You found them dead in the other game. Somewhere in them, they half remember it. (Quantum trallala.)
+    const deja = DEJA_VU[target.id] && state.seenDead?.includes(DEJA_VU[target.id].who) && !talk.flags.includes(`deja_${target.id}`) ? DEJA_VU[target.id].lines : [];
+    const nextTalk = deja.length ? { ...next, flags: [...next.flags, `deja_${target.id}`] } : next;
+    return { ...echoed, talk: nextTalk, log: out(echoed, "", `═══ TALKING TO ${target.name} ═══`, ...target.intro, ...deja, "(type anything · 'bye' to stop)") };
   }
 
   // Moving

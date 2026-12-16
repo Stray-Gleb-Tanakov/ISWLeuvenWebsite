@@ -141,8 +141,9 @@ describe("combat flow", () => {
     vi.spyOn(Math, "random").mockReturnValue(0.99); // no Brace prompt afterwards, enemy d20 = 20
     const missed = gameReducer(s, { type: "QTE_RESOLVE", result: "miss", accuracy: 0 });
     expect(missed.currentEnemy!.stats.hp).toBe(999);
-    expect(missed.log.some((l) => l.includes("OVERCLOCK BACKFIRE") && l.includes("30 damage"))).toBe(true);
-    expect(missed.player!.stats.hp).toBeLessThan(200 - 30 + 1); // backfire, plus the enemy's own hit
+    const backfire = Math.floor(start.player!.stats.atk * 1.5);
+    expect(missed.log.some((l) => l.includes("OVERCLOCK BACKFIRE") && l.includes(`${backfire} damage`))).toBe(true);
+    expect(missed.player!.stats.hp).toBeLessThan(start.player!.stats.maxHp - backfire + 1); // backfire, plus the enemy's own hit
   });
 
   it("key 1 uses the special instead of wasting MP", () => {
@@ -181,6 +182,7 @@ describe("final boss lockdown", () => {
     expect(s.runStats.lockdownsCracked).toBe(1);
 
     const before = s.currentEnemy!.stats.hp;
+    s = { ...s, arena: { ...s.arena!, facing: s.arena!.him } }; // (the NEXUS fight is in first person: face him first)
     s = gameReducer(s, { type: "ATTACK" });
     expect(s.mode).not.toBe("QTE"); // stunned: no enemy attack
     expect(s.log.some((l) => l.includes("EXPOSED! Double damage"))).toBe(true);

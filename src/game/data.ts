@@ -14,7 +14,7 @@ export const CLASS_DATA: Record<ClassName, { desc: string; stats: Stats; special
   Netrunner: {
     desc: "High INT hacker. Weak body, devastating exploits.",
     special: "ICE Breaker — HACK QTE: type the code fast (up to 3x INT, ignores DEF)",
-    stats: { maxHp: 150, hp: 150, maxMp: 200, mp: 200, atk: 5, def: 4, spd: 8, int: 16 },
+    stats: { maxHp: 175, hp: 175, maxMp: 200, mp: 200, atk: 5, def: 7, spd: 8, int: 17 },
     skills: [
       { name: "ICE Breaker", mpCost: 20, cooldown: 0, currentCooldown: 0, description: "2x INT pure damage" },
       { name: "Virus Upload", mpCost: 15, cooldown: 3, currentCooldown: 0, description: "Poisons enemy (3 turns)" },
@@ -24,7 +24,7 @@ export const CLASS_DATA: Record<ClassName, { desc: string; stats: Stats; special
   Cyborg: {
     desc: "Chrome-plated bruiser. Tanks hits, hits harder.",
     special: "Overclock — GAUGE QTE: stop the needle in the green (up to 3.5x ATK, no recoil on perfect; a miss backfires on you)",
-    stats: { maxHp: 200, hp: 200, maxMp: 60, mp: 60, atk: 20, def: 8, spd: 4, int: 3 },
+    stats: { maxHp: 210, hp: 210, maxMp: 60, mp: 60, atk: 19, def: 8, spd: 4, int: 3 },
     skills: [
       { name: "Overclock", mpCost: 15, cooldown: 0, currentCooldown: 0, description: "3x ATK, recoil damage" },
       { name: "Chrome Slam", mpCost: 10, cooldown: 2, currentCooldown: 0, description: "Stuns enemy 1 turn" },
@@ -34,7 +34,7 @@ export const CLASS_DATA: Record<ClassName, { desc: string; stats: Stats; special
   Ghost: {
     desc: "Invisible operative. Fast, lethal, fragile.",
     special: "Shadow Combo — ARROW QTE: repeat the sequence (more hits per arrow, bleed on perfect)",
-    stats: { maxHp: 120, hp: 120, maxMp: 120, mp: 120, atk: 13, def: 4, spd: 18, int: 9 },
+    stats: { maxHp: 110, hp: 110, maxMp: 110, mp: 110, atk: 12, def: 4, spd: 15, int: 9 },
     skills: [
       { name: "Shadow Combo", mpCost: 18, cooldown: 0, currentCooldown: 0, description: "Arrow QTE combo, bleed on perfect" },
       { name: "Smoke Bomb", mpCost: 12, cooldown: 3, currentCooldown: 0, description: "Guaranteed flee + stealth" },
@@ -54,7 +54,7 @@ export const CLASS_DATA: Record<ClassName, { desc: string; stats: Stats; special
   "Script Kiddie": {
     desc: "Never wrote a line of code. Copies everyone else's. Somehow it works.",
     special: "Copy-Paste Exploit — a random other class's QTE every time",
-    stats: { maxHp: 130, hp: 130, maxMp: 130, mp: 130, atk: 11, def: 5, spd: 11, int: 11 },
+    stats: { maxHp: 145, hp: 145, maxMp: 130, mp: 130, atk: 12, def: 6, spd: 11, int: 11 },
     skills: [
       { name: "Copy-Paste Exploit", mpCost: 15, cooldown: 0, currentCooldown: 0, description: "Random class QTE + its effect" },
       { name: "Google It", mpCost: 10, cooldown: 3, currentCooldown: 0, description: "Random: heal, big hit or stun" },

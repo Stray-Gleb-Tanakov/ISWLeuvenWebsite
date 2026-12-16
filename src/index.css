@@ -112,3 +112,13 @@
     @apply w-full max-w-5xl mx-auto px-4 sm:px-6 lg:px-8;
   }
 }
+
+/* ISW-Chan coming back up after her plug was pulled (PageLayout.tsx): the whole site goes her colour
+   for a few seconds, fading in and out (no flashing). A blend layer, so nothing on the page moves. */
+.site-pink-veil {
+  position: fixed; inset: 0; z-index: 9999; pointer-events: none;
+  background: hsl(325 100% 60%); mix-blend-mode: hue;
+  opacity: 0; transition: opacity 0.7s ease-in-out;
+}
+.site-pink-veil.on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .site-pink-veil { transition: none; } }

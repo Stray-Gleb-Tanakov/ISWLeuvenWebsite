@@ -15,7 +15,9 @@ export interface Sprite {
   x: number;
   y: number;
   art: string[];   // ' ' is transparent
-  color: "pink" | "amber" | "cyan" | "red" | "green";
+  mid?: string[];  // bigger drawing for when it's a couple of tiles away
+  near?: string[]; // and bigger still right in front of you
+  color: "pink" | "amber" | "cyan" | "red" | "green" | "ghost" | "bone";
 }
 
 /* Beyond this distance a sprite shrinks to a single marker; scaling ASCII art just mangles it */
@@ -27,6 +29,7 @@ export interface Cell {
 }
 
 const MAX_DIST = 18;
+const RACK_DIST = 1.3; // closer than this (a wall you're standing against): you see the server rack itself
 /* A monospace column is ~0.6em wide and a half-block row ~0.5em high */
 const CELL_ASPECT = 0.6 / 0.5;
 
@@ -35,9 +38,43 @@ function wallShade(dist: number, side: number, edge: boolean): number {
   return Math.min(4, base + side + (edge ? 1 : 0));
 }
 
+/* Optional life: `time` makes the ceiling lights twinkle, `bob` nudges the horizon (a step) */
+export interface RaycastExtras {
+  time?: number; bob?: number;
+  chanLamps?: boolean;   // the lamps glow her pink
+  racks?: boolean;       // walls up close are server racks: rack units, LEDs, vents, drive bays
+  marks?: Set<number>;   // wall tiles (y*1000+x) with something scribbled on them
+  amber?: number;        // the one rack whose LEDs are all amber (the secret lift)
+  shaft?: number;        // inside the lift: lights slide up past the gap in the doors (it's going down)
+  falling?: number;      // the NEXUS fight, floor broken: every wall is the shaft rushing past
+}
+
+/* One cell of a rack face, up close. v: how far down the wall (0 top, 1 bottom); frac: across it. */
+function rackCell(v: number, frac: number, mx: number, my: number, side: number, col: number, r: number, shade: number, extras: RaycastExtras): Cell | null {
+  const tile = my * 1000 + mx;
+  if (extras.marks?.has(tile) && frac > 0.28 && frac < 0.78 && v > 0.36 && v < 0.64) {
+    return { ch: "~/\\_-~,"[(col + r * 3) % 7], cls: "rc-scribble" }; // chalk
+  }
+  const units = 7;
+  const u = Math.floor(v * units), within = v * units - u;
+  if (within < 0.13) return { ch: "─", cls: "rc-wall-4" };                       // gap between rack units
+  if (frac > 0.1 && frac < 0.19) {                                                 // status LEDs down the left
+    // each LED its own colour (mixed properly, so no ordinary rack ends up all amber like the lift)
+    const h = (Math.imul(u + 1, 0x9e3779b1) ^ Math.imul(mx + 1, 73856093) ^ Math.imul(my + 1, 19349663) ^ Math.imul(side + 1, 83492791)) >>> 0;
+    const colour = extras.amber === tile ? "amber" : h % 9 === 0 ? "amber" : h % 13 === 0 ? "red" : "green";
+    const on = extras.time === undefined || (extras.time + h) % 4 !== 0;
+    return on ? { ch: "▪", cls: `rc-led-${colour}` } : { ch: "·", cls: "rc-wall-4" };
+  }
+  if (frac > 0.25 && frac < 0.86) {
+    if (u % 3 === 0) return { ch: "░", cls: `rc-wall-${Math.min(4, shade + 1)}` };   // vent grille
+    if (u % 3 === 1) return { ch: col % 2 ? "▯" : "▓", cls: `rc-wall-${shade}` };    // drive bays
+  }
+  return null;
+}
+
 export function raycast(
   map: string[], px: number, py: number, angle: number,
-  width: number, height: number, sprites: Sprite[] = [], fov = 1.15,
+  width: number, height: number, sprites: Sprite[] = [], fov = 1.15, extras: RaycastExtras = {},
 ): Cell[][] {
   const out: Cell[][] = Array.from({ length: height }, () => Array.from({ length: width }, () => ({ ch: " ", cls: "rc-ceil" })));
   const solid = (x: number, y: number) => {
@@ -50,7 +87,7 @@ export function raycast(
   const planeX = -dirY * planeLen, planeY = dirX * planeLen;
   const zBuffer = new Array<number>(width).fill(MAX_DIST);
   const sub = height * 2;            // half-block rows
-  const horizon = sub / 2;
+  const horizon = sub / 2 + (extras.bob ?? 0);
   // projection scale in half rows: a wall 1 tile away is as tall as it is wide on screen
   const proj = (width * CELL_ASPECT) / (2 * planeLen);
   const hits: { cellX: number; cellY: number; dist: number }[] = [];
@@ -78,6 +115,14 @@ export function raycast(
     const frac = wallX - Math.floor(wallX);
     const seam = frac < 0.06 || frac > 0.94;
     const door = map[my]?.[mx] === "D";
+    // With time: about one wall face in three has a lamp panel that slowly glows up and fades again,
+    // each on its own beat (a couple of seconds lit out of every ~5). Not the seams, so the panel reads as a panel.
+    const lampSeed = ((mx * 73856093) ^ (my * 19349663) ^ (side * 83492791)) >>> 0;
+    // the rack detail only shows when you're standing right against the wall; everywhere else, the lamps
+    const close = !!extras.racks && dist < RACK_DIST;
+    const liftRack = extras.amber === my * 1000 + mx; // her lift: its panel hums amber, always
+    const lit = extras.time !== undefined && hit && !seam && dist < 14 && !close
+      && (liftRack || (lampSeed % 3 === 0 && (extras.time + (lampSeed >> 3)) % 7 < 3));
 
     // wall span in half rows
     const lineH = hit ? proj / Math.max(dist, 0.2) : 0;
@@ -89,14 +134,28 @@ export function raycast(
       const lowWall = lower >= top && lower < bottom;
       if (upWall || lowWall) {
         const ch = upWall && lowWall ? "█" : upWall ? "▀" : "▄";
-        out[r][col] = { ch, cls: door ? "rc-door" : `rc-wall-${wallShade(dist, side, seam)}` };
+        const shade = wallShade(dist, side, seam);
+        out[r][col] = { ch, cls: door ? "rc-door" : lit ? (liftRack ? "rc-wall-lamp-amber" : extras.chanLamps ? "rc-wall-lamp-chan" : "rc-wall-lamp") : `rc-wall-${shade}` };
+        // falling down the shaft: the walls are bands of light rushing upward
+        if (extras.falling !== undefined && hit) {
+          out[r][col] = (r + Math.floor(extras.falling)) % 4 === 0 ? { ch: "▀", cls: "rc-led-amber" } : { ch: "█", cls: `rc-wall-${Math.min(4, shade + 2)}` };
+        }
+        // the lift doors: through the gap down the middle, the shaft's lights slide past
+        if (door && extras.shaft !== undefined && frac > 0.44 && frac < 0.56) {
+          out[r][col] = (r + Math.floor(extras.shaft)) % 4 === 0 ? { ch: "█", cls: "rc-led-amber" } : { ch: "█", cls: "rc-wall-edge" };
+        }
+        // up close, a wall is a server rack
+        if (close && hit && !door && !seam && upWall && lowWall) {
+          const detail = rackCell((r * 2 + 1 - top) / (bottom - top), frac, mx, my, side, col, r, shade, extras);
+          if (detail) out[r][col] = detail;
+        }
       } else if (upper >= bottom) {
         // floor: closer = denser
         const rowDist = proj / (2 * (upper - horizon) + 1e-6);
         const f = rowDist < 2 ? 0 : rowDist < 4 ? 1 : rowDist < 8 ? 2 : 3;
         out[r][col] = { ch: ["=", "-", "·", "."][f], cls: `rc-floor-${f}` };
-      } else if ((col * 7 + r * 13) % 23 === 0) {
-        out[r][col] = { ch: "˙", cls: "rc-ceil" }; // a few dim ceiling lights
+      } else if ((col * 7 + r * 13) % 23 === 0 && (extras.time === undefined || (col * 3 + r + extras.time) % 5 !== 0)) {
+        out[r][col] = { ch: "˙", cls: "rc-ceil" }; // a few dim ceiling lights (with time: some blink off now and then)
       }
     }
   }
@@ -122,15 +181,21 @@ export function raycast(
     if (depth <= 0.2) continue; // behind the camera
     const screenX = Math.round(((width - 1) / 2) * (1 + tx / depth));
     const bottomRow = Math.min(height - 1, Math.floor((horizon + proj / depth / 2) / 2)); // stands on the floor
-    const art = depth > SPRITE_ART_RANGE ? ["•"] : s.art;
+    // far: a dot; then the small drawing; closer: the bigger ones, if it has them
+    const art = depth > SPRITE_ART_RANGE ? ["•"] : depth > 3.2 ? s.art : depth > 1.7 ? s.mid ?? s.art : s.near ?? s.mid ?? s.art;
     const artW = Math.max(...art.map((l) => [...l].length));
+    const solidInside = art === s.mid || art === s.near; // big drawings: the wall doesn't show through their gaps
     art.forEach((line, dy) => {
       const r = bottomRow - art.length + 1 + dy;
       if (r < 0 || r >= height) return;
-      [...line].forEach((ch, dx) => {
+      const chars = [...line];
+      const first = chars.findIndex((ch) => ch !== " ");
+      const last = chars.length - 1 - [...chars].reverse().findIndex((ch) => ch !== " ");
+      chars.forEach((ch, dx) => {
         const c = screenX - Math.floor(artW / 2) + dx;
-        if (ch === " " || c < 0 || c >= width || depth >= zBuffer[c]) return;
-        out[r][c] = { ch, cls: `rc-sprite-${s.color}` };
+        if (c < 0 || c >= width || depth >= zBuffer[c]) return;
+        if (ch !== " ") out[r][c] = { ch, cls: `rc-sprite-${s.color}` };
+        else if (solidInside && first >= 0 && dx > first && dx < last) out[r][c] = { ch: " ", cls: "rc-sprite-bg" };
       });
     });
   }

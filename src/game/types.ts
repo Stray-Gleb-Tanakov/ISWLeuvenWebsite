@@ -21,7 +21,8 @@ export type GameMode =
   | "UPLINK"    // terminal where hidden website flags are entered
   | "PERK"      // level-up: pick 1 of 3 perks
   | "TALK"      // Social Engineer: text-adventure mode
-  | "ENDING";   // secret ending: ISW-Chan after NEXUS falls (ending.ts)
+  | "ENDING"    // secret ending: ISW-Chan after NEXUS falls (ending.ts)
+  | "HER_ROOM"; // the other secret: every secret lift in one run, and the last one doesn't stop (HerRoom.tsx)
 
 export type ClassName = "Netrunner" | "Cyborg" | "Ghost" | "Sysadmin" | "Script Kiddie" | "Social Engineer";
 
@@ -109,8 +110,30 @@ export interface Item {
   id: string;
   name: string;
   description: string;
-  type: "heal" | "weapon" | "keycard" | "emp" | "armor" | "mana" | "antidote" | "diary";
+  type: "heal" | "weapon" | "keycard" | "emp" | "armor" | "mana" | "antidote" | "diary" | "gift";
   value: number;
+}
+
+/* ----- The NEXUS fight ----- */
+export interface Arena {
+  him: number;         // where he is around you: 0-7, clockwise from north
+  facing: number;      // where you're looking: 0-7
+  charge: number;      // 1: he's crouched, about to charge (dodge it!)
+  calm: number;        // turns left lying down after "sit"
+  sits: number;        // how often you've tried (works less each time)
+  enraged: boolean;    // you hit him while he was lying down
+  falling?: number;    // the floor broke: turns left before you both hit the bottom
+  fell: boolean;       // the floor already broke
+}
+
+/* ----- The race (rival.ts) ----- */
+export interface Rival {
+  x: number; y: number; floor: number;
+  wins: number;        // floors she got to the stairs first
+  ahead: boolean;      // she's at this floor's stairs, waiting
+  tick: number;        // her steps on this floor (she skips every third)
+  idle: number;        // steps left on her "sandwich break"
+  over?: "sulking" | "bored" | "finished";
 }
 
 /* ----- Dialogue ----- */
@@ -278,6 +301,17 @@ export interface GameState {
   haggle: Haggle | null;
   shopLine: string;               // what the merchant just said
   seed: number;                   // item/enemy placement seed of this run
+  liftRide?: number;              // goes up by one each time you ride (or fall down) the secret lift
+  liftsTaken?: number;            // secret lifts ridden this run (all five, and the last one doesn't stop)
+  giftsGiven?: number;            // éclairs left out for ISW-Chan this run (each one counts for less)
+  graves?: { cls: string; floor: number; by: string }[]; // how your earlier runs ended (scribbled on the walls where it happened)
+  seenDead?: string[];            // board members you found dead in the regular game (they half remember it in the talk run)
+  rival?: Rival;                  // the race: her fake runner (rival.ts)
+  polaroid?: string[];            // the photo you took in her room, in an earlier run (taped to a rack on floor 1)
+  leaks?: string[];               // things you told her in the talk run, scratched into racks (floors 2-4)
+  chanTyped?: { text: string; good: boolean; id: number }; // she grabbed your keyboard (engine.ts: herHands): for the screen to show
+  arena?: Arena;                  // the NEXUS fight happens in first person (engine.ts, NEXUS ARENA)
+  huntedFloor?: number;           // she won the last floor: this one's enemies know you're coming
   flagsFound: number;             // hidden site flags, merchants comment on them
   runStats: RunStats;
   perkChoices: PerkId[] | null;
@@ -296,9 +330,15 @@ export interface GameState {
 
 
 export type GameAction =
-  | { type: "SELECT_CLASS"; className: ClassName; flagsFound?: number; affection?: number }
+  | { type: "SELECT_CLASS"; className: ClassName; flagsFound?: number; affection?: number; graves?: { cls: string; floor: number; by: string }[]; seenDead?: string[]; rival?: boolean; polaroid?: string[]; leaks?: string[] }
   | { type: "ENDING_SAY"; text: string }
   | { type: "MOVE"; dx: number; dy: number }
+  | { type: "OPEN_LIFT"; x: number; y: number } // the hollow rack: call the secret lift
+  | { type: "SYNC_AFFECTION"; affection: number }
+  | { type: "PULL_PLUG" }                         // her room: the only way out
+  | { type: "ARENA_TURN"; by: 1 | -1 }            // the NEXUS fight: turn to face him (free)
+  | { type: "ARENA_DODGE" }                       // ...sidestep his charge (costs your turn)
+  | { type: "ARENA_SIT" }                         // ..."sit." (he's a dog. he's her dog.)  // her memory of you changed mid-run (she read something, you gave her something)
   | { type: "ATTACK" }
   | { type: "SPECIAL" }
   | { type: "SKILL"; skillIndex: number }

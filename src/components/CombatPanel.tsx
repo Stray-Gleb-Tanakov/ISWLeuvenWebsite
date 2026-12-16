@@ -8,6 +8,19 @@
 import { useEffect, useRef, useState } from "react";
 import type { GameState } from "@/game/types";
 import { enemyArt, bar, barColor } from "@/game/combatart";
+import { arenaView } from "@/game/firstperson";
+import { where } from "@/game/engine";
+import type { Cell } from "@/game/raycaster";
+
+function runs(row: Cell[]): { cls: string; text: string }[] {
+  const out: { cls: string; text: string }[] = [];
+  for (const cell of row) {
+    const last = out[out.length - 1];
+    if (last && last.cls === cell.cls) last.text += cell.ch;
+    else out.push({ cls: cell.cls, text: cell.ch });
+  }
+  return out;
+}
 
 const STATUS: Record<string, string> = { poison: "☠ poisoned", burn: "🔥 burning", stun: "💫 stunned", slow: "🐌 slowed", bleed: "🩸 bleeding", exposed: "🎯 exposed" };
 
@@ -35,6 +48,27 @@ const CombatPanel = ({ state, dispatch, narrow, compact }: Props) => {
     last.current = { id: e.id, ehp: e.stats.hp, php: p.stats.hp };
   }, [e?.id, e?.stats.hp, p?.stats.hp]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // she grabbed your keyboard this turn (engine.ts herHands): show it for a couple of seconds
+  const [grab, setGrab] = useState<{ text: string; good: boolean; id: number; at: number } | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const c = state.chanTyped;
+    if (!c) return;
+    setGrab({ ...c, at: Date.now() });
+    const typing = window.setInterval(() => setTick((n) => n + 1), 60);
+    const gone = window.setTimeout(() => { window.clearInterval(typing); setGrab(null); }, 2600);
+    return () => { window.clearInterval(typing); window.clearTimeout(gone); };
+  }, [state.chanTyped?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the NEXUS fight is in first person: a clock for the view (faster while you're falling)
+  const arena = state.arena;
+  const [arenaTime, setArenaTime] = useState(0);
+  useEffect(() => {
+    if (!arena) return;
+    const id = window.setInterval(() => setArenaTime((n) => n + 1), arena.falling !== undefined ? 90 : 500);
+    return () => window.clearInterval(id);
+  }, [!!arena, arena?.falling !== undefined]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!e || !p) return null;
   const art = enemyArt(e);
   const W = narrow ? 16 : 24;
@@ -50,10 +84,40 @@ const CombatPanel = ({ state, dispatch, narrow, compact }: Props) => {
   );
 
   return (
-    <div className="border border-destructive/40 bg-black/30 p-3 font-mono text-xs">
+    <div className="relative border border-destructive/40 bg-black/30 p-3 font-mono text-xs overflow-hidden">
+      {grab && (
+        <div className="absolute inset-x-3 bottom-3 z-10 space-y-1" aria-live="polite" data-tick={tick}>
+          <div className="her-shove border border-border bg-card px-2 py-1 text-muted-foreground w-fit">&gt; your input ▌</div>
+          <div className={`border px-2 py-1 bg-black/90 w-fit ${grab.good ? "border-pink-400 text-pink-200" : "border-red-500 text-red-300"}`}>
+            [ISW-Chan] &gt; {grab.text.slice(0, Math.floor((Date.now() - grab.at) / 55))}<span className="animate-pulse">▌</span>
+          </div>
+        </div>
+      )}
       <div className={`flex ${narrow ? "flex-col" : "flex-row"} gap-4 items-center`}>
+        {/* NEXUS: you're in the chamber with him */}
+        {!compact && arena && (
+          <div className="flex-1 flex flex-col items-center min-w-0">
+            <div className={`text-[10px] mb-1 ${arena.falling !== undefined ? "text-amber-300 font-bold" : arena.charge ? "text-red-400 font-bold animate-pulse" : "text-pink-300"}`}>
+              {arena.falling !== undefined ? `▼ FALLING · ${arena.falling} turn${arena.falling === 1 ? "" : "s"} to the bottom`
+                : arena.calm > 0 ? "NEXUS is lying down. ...don't."
+                : arena.charge ? `NEXUS is crouched ${where(arena)}: ↓ DODGE`
+                : arena.facing === arena.him ? "NEXUS is right in front of you" : `NEXUS is ${where(arena)}`}
+            </div>
+            <pre key={enemyHit?.n ?? 0} className={`rc-view fp-floor-5 leading-none text-[8px] sm:text-[10px] select-none overflow-hidden ${enemyHit ? "combat-hit" : ""}`} aria-hidden="true">
+              {arenaView(arena, 56, 18, arenaTime).map((row, r) => <div key={r}>{runs(row).map((run, i) => <span key={i} className={run.cls}>{run.text}</span>)}</div>)}
+            </pre>
+            <div className="hidden md:flex gap-1 mt-1">
+              <button onClick={() => dispatch({ type: "ARENA_TURN", by: -1 })} className="border border-border px-2 py-0.5 text-[10px] hover:border-primary"><span className="text-primary">[←]</span> turn</button>
+              <button onClick={() => dispatch({ type: "ARENA_TURN", by: 1 })} className="border border-border px-2 py-0.5 text-[10px] hover:border-primary">turn <span className="text-primary">[→]</span></button>
+              <button disabled={state.mode !== "COMBAT"} onClick={() => dispatch({ type: "ARENA_DODGE" })} className={`border px-2 py-0.5 text-[10px] hover:border-primary disabled:opacity-35 ${arena.charge ? "border-red-400 text-red-300" : "border-border"}`}><span className="text-primary">[↓]</span> dodge</button>
+              <button disabled={state.mode !== "COMBAT"} onClick={() => dispatch({ type: "ARENA_SIT" })} className="border border-border px-2 py-0.5 text-[10px] hover:border-primary disabled:opacity-35"><span className="text-primary">[C]</span> "sit."</button>
+            </div>
+            {e.fragment && <div className="text-pink-300 text-[10px]">✦ possessed</div>}
+          </div>
+        )}
+
         {/* the enemy */}
-        {!compact && (
+        {!compact && !arena && (
           <div className="relative flex-1 flex justify-center min-w-0">
             <pre
               key={enemyHit?.n ?? 0}
