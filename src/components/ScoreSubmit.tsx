@@ -30,7 +30,7 @@ interface ScoreSubmitProps {
 function runSummary(state: GameState): string {
   const r = state.runStats;
   const parts = [
-    state.mode === "WIN" ? (state.talk ? "Talked your way through floor 1" : state.endingId ? ENDING_TITLES[state.endingId] : "Escaped the mainframe") : `Killed by ${r.killedBy ?? "something"} on floor ${(state.player?.floor ?? 0) + 1}`,
+    state.mode === "WIN" ? (state.talk?.flags.includes("stayed") ? "Escaped loneliness. Stayed with ISW-Chan. She says she doesn't care. She's never letting you leave" : state.talk ? `Talked your way through ${(state.player?.floor ?? 0) + 1} floors` : state.endingId ? ENDING_TITLES[state.endingId] : "Escaped the mainframe") : `Killed by ${r.killedBy ?? "something"} on floor ${(state.player?.floor ?? 0) + 1}`,
     `${r.damageDealt} damage dealt`,
     `${r.damageTaken} taken`,
     r.bracesFaced > 0 ? `${r.perfectBraces}/${r.bracesFaced} perfect braces` : "",
@@ -84,7 +84,7 @@ const ScoreSubmit = ({ state, flags, badge = null, deathText = "RUN TERMINATED",
   return (
     <section className="border border-primary/60 bg-card p-4 font-mono text-xs mt-3">
       <h2 className="text-primary text-glow text-sm mb-2">
-        {score.won ? "RUN COMPLETE — YOU ESCAPED" : deathText} · score {score.total.toLocaleString("en-US")}
+        {score.won ? (state.talk?.flags.includes("stayed") ? "RUN COMPLETE — YOU STAYED" : "RUN COMPLETE — YOU ESCAPED") : deathText} · score {score.total.toLocaleString("en-US")}
       </h2>
       <p className="text-foreground/90 mb-2">{runSummary(state)}</p>
       <p className="text-muted-foreground mb-3">
@@ -92,7 +92,7 @@ const ScoreSubmit = ({ state, flags, badge = null, deathText = "RUN TERMINATED",
         {flags.length > 0 && ` · +${(flags.length * FLAG_POINTS).toLocaleString("en-US")} for ${flags.length} hidden flags`}
       </p>
       {state.talk && (
-        <p className="text-amber-300">Talk-mode runs aren't on the leaderboard yet: it's a pilot. Press R to play again.</p>
+        <p className="text-amber-300">Talk-mode runs aren't on the leaderboard yet. Press R to play again.</p>
       )}
       {!state.talk && status !== "done" && (
         <form onSubmit={handleSubmit} className="flex gap-2">

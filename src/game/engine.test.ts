@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { createInitialState, gameReducer } from "./engine";
-import { FLOOR_MAPS } from "./data";
+import { FLOOR_MAPS, parseFloor } from "./data";
 import { shuffleFloor, isWinnable, floorRng } from "./placement";
 import { createQte, windowFactor, gaugeResult, braceResult } from "./qte";
 import { SHOP_STOCK, shopPrice } from "./merchant";
@@ -29,7 +29,7 @@ describe("seeded placement", () => {
       });
     }
     expect(fallbacks).toBeLessThan(30); // the fallback should be rare
-  });
+  }, 30_000); // 300 seeds x 6 floors: takes a few seconds, more on a busy machine
 
   it("same seed gives the same layout", () => {
     expect(shuffleFloor(FLOOR_MAPS[2], floorRng(42, 2))).toEqual(shuffleFloor(FLOOR_MAPS[2], floorRng(42, 2)));
@@ -270,5 +270,37 @@ describe("merchant", () => {
     }
     expect(s.mode).toBe("SHOP");
     expect(s.merchants[0].visits).toBe(4);
+  });
+});
+
+/* ----- NPC dialogue ----- */
+
+describe("NPC dialogue", () => {
+  it("every NPC on every floor has something to say and choices to pick", () => {
+    FLOOR_MAPS.forEach((_, f) => {
+      const { npcs } = parseFloor(f);
+      npcs.forEach((n) => {
+        const node = n.dialogueTree[0];
+        expect(node.npcText.join(""), `${n.id} text`).not.toBe("...");
+        expect(node.choices?.length ?? 0, `${n.id} choices`).toBeGreaterThan(0);
+      });
+    });
+  });
+
+  it("NPCs go by the name in their transmission header, not a placeholder", () => {
+    FLOOR_MAPS.forEach((_, f) => parseFloor(f).npcs.forEach((n) => expect(n.name, n.id).not.toMatch(/^NPC_/)));
+    expect(parseFloor(1).npcs[0].name).toBe("GHOST_SIGNAL");
+  });
+
+  it("an NPC with no choices can still be closed with Enter", () => {
+    const run = startedRun();
+    const p = run.player!;
+    const mute = { id: "n-mute", name: "MUTE", symbol: "N", dialogue: [], dialogueTree: [{ npcText: ["..."], choices: [] }], x: p.x + 1, y: p.y, floor: p.floor, talkCount: 0 };
+    const state: GameState = { ...run, mode: "EXPLORE", npcs: [mute], enemies: [], merchants: [], uplinks: [], puzzles: [], doors: [], groundItems: [] };
+    vi.spyOn(Math, "random").mockReturnValue(0.99); // no ISW-Chan prank on the move
+    const talking = gameReducer(state, { type: "MOVE", dx: 1, dy: 0 });
+    expect(talking.mode).toBe("DIALOGUE");
+    expect(talking.dialogueChoices).toBeNull();
+    expect(gameReducer(talking, { type: "ADVANCE_DIALOGUE" }).mode).toBe("EXPLORE");
   });
 });

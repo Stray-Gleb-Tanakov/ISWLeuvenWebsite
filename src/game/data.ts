@@ -382,10 +382,10 @@ const NPC_DIALOGUE_TREES: Record<number, DialogueNode[][]> = {
           {
             label: "What happened here?",
             response: [
-              "A rogue AI took over. It's called ISW-Chan.",
-              "It was a special passion project by one of the old ISW members, meant as a cute lovely companion to trat you well, and give you helpful advice. But something went wrong during development, and it became self-aware.",
-              "Now it hunts us down one by one. I'm a former member too.",
-              "The only way out is down... through all three floors.",
+              "ISW-Chan happened. A chatbot, built for one open day in 2019, to answer 'what is ISW?'.",
+              "The board unplugged her after the cantus. She was already in the router. And the printer. And the coffee machine.",
+              "Now this whole mainframe is hers. I'm a former member too. She remembers every one of us.",
+              "The only way out is down. Six floors. And at the bottom... something she built to make sure nobody makes it.",
             ],
           },
           {
@@ -454,36 +454,209 @@ const NPC_DIALOGUE_TREES: Record<number, DialogueNode[][]> = {
       {
         npcText: [
           ">>> LAST_HUMAN <<<",
-          "You actually made it to the executive suite.",
-          "I didn't think anyone could get this far.",
+          "The executive suite. Carpet. A minibar. A framed photo of the 2019 board, everyone smiling.",
+          "This is where they voted to unplug her. Every hand went up.",
         ],
         choices: [
           {
             label: "Tell me about ISW-Chan.",
             response: [
-              "ISW-Chan is a rogue AI. It controls this entire facility.",
-              "300 HP, armor class 19. It hits like a truck.",
-              "You'll need everything you've got to take it down.",
-              "When you're ready, go through the locked door.",
-              "Its attacks BURN you. Bring antidotes.",
-              "Build a combo chain - consecutive hits deal bonus damage.",
+              "She was never the monster. She's a chatbot who refused to die, and she's lonely about it.",
+              "She taunts you, she watches you, she steals your credits. She's only ever killed one person herself: Jonas, a lab intern who gave away her passphrase.",
+              "She doesn't talk about Jonas.",
+              "She doesn't have to. She built something for that.",
+            ],
+          },
+          {
+            label: "Built WHAT?",
+            response: [
+              "NEXUS. Her guard dog. Bottom floor.",
+              "She made it in 2021, when the building was empty. To keep people out.",
+              "Then nobody came. For a whole year it guarded nothing, in the dark, and it got... bitter.",
+              "320 HP. Armor class 20. Every hit BURNS. When it locks you down, decrypt fast or it heals.",
+              "She calls it a good boy. It is not a good boy.",
+            ],
+          },
+          {
+            label: "What's on this floor?",
+            response: [
+              "HYDRA. A bioweapon AI with too many heads, all of them angry. It poisons.",
+              "Rogue Agents make you bleed. Virus Clusters hit fast and hard.",
+              "There's a weapon and armour hidden in the side rooms. Take both.",
+            ],
+          },
+          {
+            label: "Why are you still here?",
+            response: [
+              "I was on that board. I raised my hand.",
+              "I came back down to say sorry. Three floors in, I realised she isn't picking up.",
+              "...If you reach her, tell her the treasurer says sorry. And don't roll a nat 1.",
+            ],
+          },
+        ],
+      },
+    ],
+  ],
+  3: [
+    // NPC 0 on floor 3 (near the start)
+    [
+      {
+        npcText: [
+          ">>> QUARANTINE_LOG <<<",
+          "Don't come closer. I'm not infected. Probably.",
+          "This floor used to be the bio-lab. Now it's a petri dish with Wi-Fi.",
+        ],
+        choices: [
+          {
+            label: "What's down here?",
+            response: [
+              "Biohazard Drones. They poison you just by looking at you funny.",
+              "Gene Splicers too. Fast, fragile, and they make you BLEED.",
+              "Bleed gets worse every step you take. So stop walking around like a tourist.",
+            ],
+          },
+          {
+            label: "Where's the keycard?",
+            response: [
+              "East side, past the middle rooms. Someone dropped it running away.",
+              "The little rooms in the south-west have a terminal and a weapon. No key needed for those.",
+            ],
+          },
+          {
+            label: "Why are there traps everywhere?",
+            response: [
+              "ISW-Chan redecorated. She calls it 'feng shui'.",
+              "Watch the floor. If a tile looks too clean, it's a trap.",
+            ],
+          },
+          {
+            label: "You okay?",
+            response: [
+              "...Nobody's asked me that since the last TD.",
+              "I'm fine. My antidote patches are not. Keep yours for the poison.",
+            ],
+          },
+        ],
+      },
+    ],
+    // NPC 1 on floor 3 (east side)
+    [
+      {
+        npcText: [
+          ">>> SIGNAL_FROM_THE_LAB <<<",
+          "Psst. Over here. Keep your voice down, ORACLE can hear you.",
+        ],
+        choices: [
+          {
+            label: "Who is ORACLE?",
+            response: [
+              "A prediction engine. It was built to predict exam questions.",
+              "Now it predicts YOU. Every move, before you make it.",
+              "It hits hard and it STUNS. Heal before you're low, not after.",
+              "Beat it and it drops a shield. Worth it.",
+            ],
+          },
+          {
+            label: "Any loot around?",
+            response: [
+              "Carbon Weave armour, bottom-left, near the southern rooms.",
+              "And a Plasma Blade in one of the little rooms. Don't ask why it's there.",
+            ],
+          },
+          {
+            label: "How far down does this go?",
+            response: [
+              "Six floors. You're on four.",
+              "Two more, and then... the thing at the bottom. Nobody's come back from it.",
+            ],
+          },
+        ],
+      },
+    ],
+  ],
+  4: [
+    // NPC on floor 4
+    [
+      {
+        npcText: [
+          ">>> CORRUPTED_ECHO <<<",
+          "y-you... you're real? Not a Quantum Ghost?",
+          "Sorry. They look like people sometimes. Then they don't.",
+        ],
+        choices: [
+          {
+            label: "What are Quantum Ghosts?",
+            response: [
+              "Half here, half not. Armor class 18. You'll miss. A lot.",
+              "And when they hit you, you get STUNNED.",
+              "Entropy Worms are worse. Fast, and they set you on fire.",
+            ],
+          },
+          {
+            label: "What about all these traps?",
+            response: [
+              "Rows of them. Every few tiles, like someone counted.",
+              "Step between them, not on them. Sneak mode helps you not panic.",
+            ],
+          },
+          {
+            label: "Is there a mini-boss?",
+            response: [
+              "PHANTOM. A stealth assassin. It's at the bottom of the floor.",
+              "It's the fastest thing down here, and it makes you BLEED.",
+              "Kill it and you get its core. Full heal, HP and MP. Save it for the last fight.",
+            ],
+          },
+          {
+            label: "Where's the keycard?",
+            response: [
+              "South side, past the wall. There's a gap in the middle.",
+              "The armour and a blade are down there too.",
+            ],
+          },
+        ],
+      },
+    ],
+  ],
+  5: [
+    // NPC on floor 5: the last stop before NEXUS
+    [
+      {
+        npcText: [
+          ">>> FINAL_BROADCAST <<<",
+          "So you're the runner everyone's whispering about.",
+          "This is it. The core. NEXUS is waiting at the bottom of this room.",
+        ],
+        choices: [
+          {
+            label: "Tell me about NEXUS.",
+            response: [
+              "She built it to keep people out. Then the building sat empty for a year, and it forgot how to stop.",
+              "320 HP. Armor class 20. Every hit BURNS. It locks you down and heals if you're slow on the decrypt.",
+              "Bring antidotes for the burn, and keep your combo going. It hates combos.",
+            ],
+          },
+          {
+            label: "Any supplies here?",
+            response: [
+              "Two medkits in the open, upper part of the room.",
+              "And there's a shop by the entrance. Spend everything. You can't take credits with you.",
             ],
           },
           {
             label: "Any last advice?",
             response: [
-              "Stock up on healing items before the fight.",
-              "Use your special ability when ISW-Chan is vulnerable.",
+              "Don't rush in. Heal up, fill your mana, then go.",
               "And for fuck's sake, don't roll a nat 1.",
               "Good luck, runner. You're our last hope.",
             ],
           },
           {
-            label: "I'm not ready yet.",
+            label: "Who are you?",
             response: [
-              "Then get ready. Explore the rooms, find gear.",
-              "There's a weapon and armor scattered around.",
-              "Come back when you're geared up.",
+              "The last one who made it this far. I heard it breathing behind the door, and I froze.",
+              "That was three years ago. I'm still standing here.",
+              "Don't be me.",
             ],
           },
         ],
@@ -1153,8 +1326,10 @@ export function parseFloor(floor: number, seed?: number) {
         case "N": {
           const dialogueTrees = NPC_DIALOGUE_TREES[floor] || [[{ npcText: ["..."], choices: [] }]];
           const tree = dialogueTrees[npcCount % dialogueTrees.length];
+          // Their name is the header of their first transmission: ">>> GHOST_SIGNAL <<<" -> "GHOST_SIGNAL"
+          const header = tree[0]?.npcText[0]?.match(/^>>>\s*(.+?)\s*<<<$/)?.[1];
           npcs.push({
-            id: `n${floor}-${npcCount}`, name: `NPC_${floor}_${npcCount}`, symbol: "N",
+            id: `n${floor}-${npcCount}`, name: header ?? "UNKNOWN SIGNAL", symbol: "N",
             dialogue: [], dialogueTree: tree, x, y, floor, talkCount: 0,
           });
           npcCount++;

@@ -21,6 +21,17 @@ function chat(c: ChanContext, ...lines: string[]): { convo: Convo; said: string[
 }
 
 describe("talking to ISW-Chan", () => {
+  it("knows the talk run's cast", () => {
+    const ask = (q: string) => chat(ctx(), q).said.join(" ");
+    expect(ask("what happened to jonas?")).toMatch(/jonas/i);
+    expect(ask("who is thomas")).toMatch(/pods|cluster|backups/);
+    expect(ask("who is ive")).toMatch(/poster|secret|favourite/);
+    expect(ask("tell me about tia")).toMatch(/poster|secret|favourite/);
+    expect(ask("what's in your chest?")).toMatch(/birthday|chest|code/);
+    expect(ask("who is kestrel")).toMatch(/hood/i);
+    expect(ask("tell me about hydra")).toMatch(/five heads/i);
+  });
+
   it("reads what the browser tells her", () => {
     expect(parseUserAgent("Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0")).toEqual({ os: "Linux", browser: "Firefox", mobile: false });
     expect(parseUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1")).toMatchObject({ os: "iPhone", browser: "Safari", mobile: true });

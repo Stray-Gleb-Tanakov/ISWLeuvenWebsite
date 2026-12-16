@@ -1024,7 +1024,8 @@ function reduce(state: GameState, action: GameAction): GameState {
           mode: "DIALOGUE",
           currentNPC: { ...npc, talkCount: talkCount + 1 },
           dialogueIndex: 0,
-          dialogueChoices: node.choices || null,
+          // No choices to pick means Enter closes it (an empty list would leave nothing to press)
+          dialogueChoices: node.choices?.length ? node.choices : null,
           npcs: updatedNpcs,
           player: stealthUpdate,
           log: addLog(state, "", ...node.npcText, ""),

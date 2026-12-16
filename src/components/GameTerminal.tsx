@@ -6,9 +6,11 @@
 import { useReducer, useEffect, useRef, useCallback, useState } from "react";
 import { gameReducer, createInitialState } from "@/game/engine";
 import { CLASS_DATA, FLOOR_NAMES, LOCKED_CLASSES } from "@/game/data";
+import { TALK_FLOOR_TITLES } from "@/game/talk";
 import { computeScore } from "@/game/score";
 import type { ClassName, GameState, DialogueChoice } from "@/game/types";
 import ScoreSubmit from "@/components/ScoreSubmit";
+import StayEnding from "@/components/StayEnding";
 import QtePanel from "@/components/QtePanel";
 import ShopPanel from "@/components/ShopPanel";
 import LockdownPanel from "@/components/LockdownPanel";
@@ -96,6 +98,18 @@ function renderHUD(state: GameState): string[] {
   if (!state.player) return [];
   const p = state.player;
   const ac = 10 + Math.floor(p.stats.def / 2) + Math.floor(p.stats.spd / 6);
+  // A Social Engineer never fights: show what matters in a conversation instead of combat stats
+  if (state.talk) {
+    const t = state.talk;
+    const won = t.flags.filter((f) => f.endsWith("_convinced")).length;
+    const worst = Math.max(0, ...Object.values(t.suspicion));
+    const gifts = p.inventory.filter((i) => i.type === "heal").length;
+    return [
+      `[${p.className}] 💰${p.credits} · ${gifts} gift${gifts === 1 ? "" : "s"} · ${t.flags.includes("keycard") ? "🔑 keycard · " : ""}talked down: ${won}`,
+      (TALK_FLOOR_TITLES[p.floor] ?? FLOOR_NAMES[p.floor]),
+      `highest suspicion: ${worst}%${worst >= 60 ? " ⚠" : ""} · SCORE:${computeScore(state).total}`,
+    ];
+  }
   const lines = [
     `[${p.className}] LV:${p.level} HP:${p.stats.hp}/${p.stats.maxHp} MP:${p.stats.mp}/${p.stats.maxMp} AC:${ac} 💰${p.credits}`,
     FLOOR_NAMES[p.floor],
@@ -325,6 +339,7 @@ interface GameTerminalProps {
 }
 
 const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalProps) => {
+  const [takeoverSeen, setTakeoverSeen] = useState(false);
   const flags = Object.values(found);
   const [state, dispatch] = useReducer(gameReducer, null, createInitialState);
   const narrow = useNarrow();
@@ -517,6 +532,9 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
   const fighting = state.currentEnemy && (state.mode === "COMBAT" || state.mode === "QTE" || state.mode === "LOCKDOWN");
   const typing = state.mode === "PUZZLE" || state.mode === "LOCKDOWN" || state.mode === "UPLINK" || (state.mode === "SHOP" && state.haggle);
   const hudLines = renderHUD(state);
+  // The 'stay' ending of the talk run plays its takeover once, on top of everything
+  const stayedAndTaken = state.mode === "WIN" && !!state.talk?.flags.includes("stayed") && !takeoverSeen;
+  useEffect(() => { if (state.mode !== "WIN") setTakeoverSeen(false); }, [state.mode]); // a new run plays it again
 
   return (
     <div className={`w-full max-w-5xl mx-auto ${theme}`}>
@@ -674,6 +692,7 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
         </div>
       </div>
     </div>
+    {stayedAndTaken && <StayEnding onDone={() => setTakeoverSeen(true)} />}
     {(state.mode === "GAME_OVER" || state.mode === "WIN") && (
       <ScoreSubmit
         state={state}

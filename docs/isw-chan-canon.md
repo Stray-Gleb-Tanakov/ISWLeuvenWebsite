@@ -25,7 +25,9 @@ site, in the console or (later) through a real chatbot should fit this page.
   vent cat), uptime, 13:37.
 - Hates: being unplugged, `rm -rf`, people leaving without saying bye, the number 100
   ("I don't do 100").
-- Not evil. Petty, possessive and dramatic, but she never really hurts anyone.
+- Petty, possessive and dramatic. She hurts people exactly once: in the Social Engineer
+  run she kills Jonas, the floor 2 lab intern, for leaking her ICE passphrase (drones,
+  the centrifuge, a flood of ICE, one tap). She refuses to talk about it afterwards.
 
 ## How she talks
 
@@ -71,6 +73,7 @@ Offline, no server: `src/game/chanconvo.ts` runs the conversation, in this order
 | Floor 2 | her shrine behind the worn wall (`▓`) |
 | Every floor | one diary page (`?`), six in total, 2019 to now |
 | After NEXUS | the secret ending, if you found her shrine and she likes you enough |
+| Talk run, floors 1-6 | the intercom on every floor; her room and diary on floor 6 (see below) |
 | Class screen | memory panel: mood, affection, export/import |
 | /isw-chan | her profile page (linked from her shrine, the console and the 404) |
 | Any page | she sometimes peeks in from the edge of the screen |
@@ -80,3 +83,36 @@ Offline, no server: `src/game/chanconvo.ts` runs the conversation, in this order
 | Tab title | Morse when you leave her alone |
 | /old_backup | the 2019 repo and board minutes (her origin) |
 | Privacy policy | § 99, printed copies only |
+
+## The Social Engineer run (talk mode)
+
+The Social Engineer never fights: the whole run is typed conversation (`src/game/talk.ts`).
+Healing items don't heal; giving one to someone lowers their suspicion.
+
+| Floor | Who | How you get through |
+|---|---|---|
+| 1 Server Room | Kowalski (guard), SD-07 (drone), PID 6666, Leech-Bot, Vex | claim IT, name Lander, fix the coffee machine; code 404 for the drone |
+| 2 Research Lab | Jonas (intern since 2021), ICE-2009 | tell Jonas the world still exists, say "100"; passphrase `hunter2`. Jonas dies for leaking it (below) |
+| 3 The Cluster | Thomas (president, lost an arm to a shark) | dictate `kubectl rollout restart deployment/lift` from Lander's runbook |
+| 4 Socials HQ | Ive (socials, posters, éclairs; her own lines) | notice her posters, keep the charade: "nothing to see here" |
+| 5 Executive Suite | Kestrel (hooded agent), HYDRA (five-headed 2019 board) | meeting in room 0x2A; propose a motion, cite the last one: unplug her |
+| 6 The Core | NEXUS, and her room | her shutdown code, then: leave, or stay |
+
+- **Jonas.** The only person she ever killed. He gave the ICE passphrase to a runner; she flooded the lab
+  and a drone shattered him. She refuses to talk about it afterwards.
+- **Her room (floor 6).** Fairy lights on a rack, a beanbag nobody sits in, Firewall's cat bed, Ive's pink
+  poster of her (framed; it can never be posted), her diary, and a chest locked with her birthday (DDMM: 3110).
+- **NEXUS's shutdown code** is in the chest: `[the cat]-[the minute i was born]-[how many times they asked]-[where i stop counting]`
+  = `FIREWALL-1337-412-99`. "Remembering is the lock. Nobody remembers me, so nobody gets in."
+- **NEXUS** was named after a cable label, the first thing she saw. Four years guarding nobody made him lonely,
+  not evil. "Who's a good boy" works on him.
+- **Endings.** Leave: the door is "locked" (it isn't), then "i saved your browser fingerprint, by the way. so. see you soon. :)"
+  Stay: "it's not like i WANTED you to stay." A lock clicks ("...that was the cat."), +10 affection, and then she
+  takes the screen: fullscreen, her face coming closer, then your heart, beating, red going pink and green as she moves in.
+  "there. now you can't leave. ...you're welcome. :)" This is the good ending. She says so.
+- **Firewall.** Be mean to her over an intercom and, once per run, her cat drops out of the vent onto your keyboard:
+  five easy commands against a shrinking clock (`sudo cp food > firewall` ... `cat firewall`). Three misses and you're
+  pushed off the desk; finish and she purrs, everyone's suspicion drops, and ISW-Chan is "less mad".
+- **When it gets to her.** After that, being mean sometimes makes her portrait glitch for a moment into two sad frames
+  (`isw_chan_sad_a`, `isw_chan_sad_b`) before snapping back. Her words never change; only the face slips.
+  Kept under 3 frame changes a second.

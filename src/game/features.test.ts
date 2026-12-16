@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { createInitialState, gameReducer } from "./engine";
 import { applyPerk, rollPerkChoices } from "./perks";
 import { createQte, rmEgg, shellResult, normalizeCommand, SHELL_PROBLEMS } from "./qte";
-import { detectIntent, readInput, presentNpcs } from "./talk";
+import { detectIntent, readInput, presentNpcs, NPCS, SCENES, CAT_TIMEOUT } from "./talk";
 import { raycastText as raycast } from "./raycaster";
 import { makeLeech } from "./data";
 import type { ClassName, Enemy, GameState, PerkId } from "./types";
@@ -326,7 +326,9 @@ describe("talk mode", () => {
     expect(t.talk!.flags).toContain("drone_off");
     expect(presentNpcs(t).map((n) => n.id)).not.toContain("drone");
     t = say(t, "go east", "go down the hatch");
-    expect(t.mode).toBe("WIN");
+    expect(t.mode).toBe("TALK");
+    expect(t.talk!.scene).toBe("lab_landing");
+    expect(t.player!.floor).toBe(1);
   });
 
   it("the hatch stays shut without a keycard", () => {
@@ -358,8 +360,9 @@ describe("talk mode", () => {
     s = say(s, "the guard upstairs has loads");
     expect(s.talk!.flags).toContain("leech_gone");
     expect(s.player!.credits).toBe(25);
-    s = say(s, "take the medkit", "take the blade");
+    s = say(s, "take the medkit", "take the lanyard");
     expect(s.player!.inventory.some((i) => i.id === "talk-medkit")).toBe(true);
+    expect(s.talk!.flags).toContain("took_lanyard");
   });
 
   it("topics get their own lines, unknown words are echoed back in character", () => {
@@ -392,12 +395,296 @@ describe("talk mode", () => {
     expect(presentNpcs(s).map((n) => n.emote)).toEqual(["(-_-)"]);
   });
 
-  it("moving between rooms can trigger an ambush (you still arrive)", () => {
-    vi.spyOn(Math, "random").mockReturnValue(0.01);
-    const s = say(talkRun(), "south");
-    expect(s.mode).toBe("COMBAT");
-    expect(s.log.some((l) => l.includes("AMBUSH"))).toBe(true);
+  it("Social Engineers never fight: no ambushes, and attacking just doesn't happen", () => {
+    vi.spyOn(Math, "random").mockReturnValue(0.01); // used to be an ambush roll
+    let s = say(talkRun(), "south");
+    expect(s.mode).toBe("TALK");
     expect(s.talk!.scene).toBe("corridor");
+    s = say(s, "attack the drone");
+    expect(s.mode).toBe("TALK");
+    expect(s.currentEnemy).toBeNull();
+    expect(s.log.at(-1)).toContain("talk to drone instead");
+    s = say(s, "security", "punch kowalski");
+    expect(s.mode).toBe("TALK");
+    expect(s.talk!.npc).toBeNull();
+  });
+
+  /* floor 1 done the honest way, down to the lab */
+  const toLab = () => say(winGuard(talkRun()), "back", "talk to the drone", "maintenance crew, routine check", "code 404", "go east", "go down the hatch");
+
+  it("floor 2: Jonas trades the Sentinel's passphrase for news from outside and the number she won't say", () => {
+    let s = toLab();
+    expect(s.talk!.scene).toBe("lab_landing");
+    s = say(s, "east");
+    expect(s.talk!.scene).toBe("lab_cold");
+    s = say(s, "go to the lift");
+    expect(s.talk!.scene).toBe("lab_cold"); // the Sentinel blocks it
+    s = say(s, "north", "read the whiteboard");
+    expect(s.log.some((l) => l.includes("i don't do 100"))).toBe(true);
+    s = say(s, "talk to jonas", "hi", "the lockdown ended years ago", "students are back, there are gamenights again");
+    expect(s.talk!.memory.jonas.pending).toBe("real");
+    s = say(s, "100");
+    expect(s.talk!.flags).toContain("passphrase");
+    s = say(s, "south");
+    // she was listening
+    expect(s.talk!.flags).toContain("jonas_dead");
+    expect(s.log.some((l) => l.includes("shatters"))).toBe(true);
+    s = say(s, "north");
+    expect(presentNpcs(s).map((n) => n.id)).not.toContain("jonas");
+    s = say(s, "take the crisps");
+    expect(s.player!.inventory.some((i) => i.id === "talk-crisps")).toBe(true);
+    s = say(s, "south", "talk to the sentinel", "hello", "hunter2");
+    expect(s.talk!.flags).toContain("sentinel_off");
+    s = say(s, "east");
+    expect(s.talk!.scene).toBe("lab_lift");
+    s = say(s, "press down");
+    expect(s.talk!.scene).toBe("farm_landing");
+    expect(s.player!.floor).toBe(2);
+  });
+
+  it("floor 2: a wrong passphrase gets you frozen", () => {
+    let s = say(toLab(), "east", "talk to the sentinel", "hi", "password123");
+    expect(s.talk!.suspicion.sentinel).toBeGreaterThanOrEqual(35);
+    s = say(s, "admin123", "letmein");
+    expect(s.mode).toBe("GAME_OVER");
+  });
+
+  it("floor 2: the swear jar pays for bribes, and every floor has its own shop", () => {
+    let s = say(toLab(), "south");
+    const before = s.player!.credits;
+    s = say(s, "take the swear jar");
+    expect(s.player!.credits).toBe(before + 25);
+    s = say(s, "back", "shop");
+    expect(s.mode).toBe("SHOP");
+    expect(s.merchants.find((m) => m.id === s.currentMerchant)?.floor).toBe(1);
+  });
+
+  /* through the lab, down to the cluster */
+  const toCluster = () => say(toLab(), "east", "north", "talk to jonas", "hi", "the lockdown ended", "students are back", "100",
+    "south", "talk to sentinel", "hunter2", "east", "press down");
+
+  it("floor 3: Thomas needs the runbook command, typed for him", () => {
+    let s = toCluster();
+    expect(s.talk!.scene).toBe("farm_landing");
+    s = say(s, "south", "east", "press the button");
+    expect(s.talk!.scene).toBe("farm_lift");
+    expect(s.log.at(-1)).toContain("POD NOT FOUND");
+    s = say(s, "back", "read the runbook");
+    expect(s.log.some((l) => l.includes("rollout restart"))).toBe(true);
+    s = say(s, "talk to thomas", "what happened to your arm?");
+    expect(s.log.some((l) => l.includes("SHARK"))).toBe(true);
+    s = say(s, "I know kubernetes");
+    expect(s.talk!.memory.thomas.pending).toBe("fix");
+    s = say(s, "kubectl delete pod lift");
+    expect(s.talk!.suspicion.thomas).toBeGreaterThanOrEqual(30);
+    expect(s.talk!.memory.thomas.pending).toBe("fix"); // he asks again
+    s = say(s, "kubectl rollout restart deployment/lift");
+    expect(s.talk!.flags).toContain("cluster_fixed");
+    s = say(s, "east", "press down");
+    expect(s.talk!.scene).toBe("media_hall");
+    expect(s.player!.floor).toBe(3);
+  });
+
+  it("floor 4: Ive wants her posters noticed and the charade kept", () => {
+    let s = say(toCluster(), "south", "talk to thomas", "I know kubernetes", "kubectl rollout restart", "east", "press down");
+    s = say(s, "south", "go down");
+    expect(s.talk!.scene).toBe("media_stairs"); // poster on the door
+    s = say(s, "back", "read the poster", "east", "take an eclair");
+    expect(s.log.at(-1)).toContain("slaps your hand");
+    s = say(s, "talk to ive", "your posters are amazing", "don't worry, I'll keep the secret");
+    expect(s.talk!.memory.ive.pending).toBe("line");
+    s = say(s, "nothing to see here, everything is fine");
+    expect(s.talk!.flags).toContain("ive_ok");
+    expect(s.player!.inventory.some((i) => i.id === "talk-eclair")).toBe(true);
+    s = say(s, "back", "south", "go down the stairs");
+    expect(s.talk!.scene).toBe("exec_lobby");
+    expect(s.player!.floor).toBe(4);
+  });
+
+  it("Ive answers her own subjects, and 'job' isn't 'work'", () => {
+    let s = say(toCluster(), "south", "talk to thomas", "I know kubernetes", "kubectl rollout restart", "east", "press down", "east", "talk to ive");
+    s = say(s, "do you have a job lined up?");
+    expect(lastSaid(s)).toMatch(/HISS|Gulps/);
+    s = say(s, "how's work?");
+    expect(lastSaid(s)).toMatch(/chuds|right to work|This is fine/);
+    s = say(s, "do you like yuri");
+    expect(lastSaid(s)).toBe('"We love yuri."');
+    s = say(s, "any events coming up?");
+    expect(lastSaid(s)).toMatch(/poster/i);
+    s = say(s, "what phone do you have?");
+    expect(lastSaid(s)).toMatch(/second hand|major brand/);
+    s = say(s, "I use windows");
+    expect(lastSaid(s)).toMatch(/Microslop|pissed/);
+  });
+
+  it("Ive's wrong-answer line is one of hers, not all three at once", () => {
+    let s = say(toCluster(), "south", "talk to thomas", "I know kubernetes", "kubectl rollout restart", "east", "press down", "east",
+      "talk to ive", "love the posters", "I promise I won't tell", "there's a rogue AI down here");
+    const fails = ["Don't say that", "gonna get slimed", "No that's not it"];
+    expect(s.log.filter((l) => fails.some((f) => l.includes(f)))).toHaveLength(1);
+  });
+
+  it("floor 5: the visitor log gets you past Kestrel, the minutes get you past HYDRA", () => {
+    let s = say(toCluster(), "south", "talk to thomas", "I know kubernetes", "kubectl rollout restart", "east", "press down",
+      "east", "talk to ive", "love the posters", "I promise I won't tell", "everything is fine", "back", "south", "go down");
+    expect(s.talk!.scene).toBe("exec_lobby");
+    s = say(s, "go south");
+    expect(s.talk!.scene).toBe("exec_lobby"); // appointments only
+    s = say(s, "read the visitor log");
+    expect(s.log.some((l) => l.includes("ROOM 0x2A"))).toBe(true);
+    s = say(s, "talk to the agent", "I have a meeting with the board", "room 0x2A");
+    expect(s.talk!.flags).toContain("agent_clear");
+    s = say(s, "south", "read the minutes", "south");
+    expect(s.talk!.scene).toBe("exec_board");
+    s = say(s, "go down the lift");
+    expect(s.mode).toBe("TALK"); // board members only
+    s = say(s, "talk to hydra", "I'd like to propose a motion", "let's vote, a majority decides");
+    expect(s.talk!.memory.hydra.pending).toBe("precedent");
+    s = say(s, "to unplug her");
+    expect(s.talk!.flags).toContain("motion_passed");
+    s = say(s, "take the lift down");
+    expect(s.talk!.scene).toBe("core_landing");
+    expect(s.player!.floor).toBe(5);
+  });
+
+  /* all the way down to the core */
+  const toCore = () => say(toCluster(), "south", "talk to thomas", "I know kubernetes", "kubectl rollout restart", "east", "press down",
+    "east", "talk to ive", "love the posters", "I promise I won't tell", "everything is fine", "back", "south", "go down",
+    "talk to the agent", "I have a meeting with the board", "room 0x2A", "south", "south",
+    "talk to hydra", "I'd like to propose a motion", "let's vote, a majority decides", "to unplug her", "take the lift down");
+
+  it("floor 6: NEXUS only sleeps for her code, pieced together from her room", () => {
+    let s = toCore();
+    expect(s.talk!.scene).toBe("core_landing");
+    s = say(s, "south", "leave");
+    expect(s.mode).toBe("TALK"); // he's lying across the exit
+    s = say(s, "east", "read the note");
+    expect(s.log.at(-1)).toContain("nothing like that to read");
+    s = say(s, "open the chest");
+    expect(s.log.at(-1)).toContain("DDMM");
+    s = say(s, "1234");
+    expect(s.talk!.flags).not.toContain("chest_open");
+    s = say(s, "read the diary");
+    expect(s.log.some((l) => l.includes("31 oct 2019, 13:37"))).toBe(true);
+    s = say(s, "enter 3110");
+    expect(s.talk!.flags).toContain("chest_open");
+    s = say(s, "read the note");
+    expect(s.log.some((l) => l.includes("where i stop counting"))).toBe(true);
+    s = say(s, "south", "talk to nexus", "who's a good boy?", "time to sleep, buddy");
+    expect(s.talk!.memory.nexus.pending).toBe("code");
+    s = say(s, "FIREWALL-1337-412-100");
+    expect(s.talk!.suspicion.nexus).toBeGreaterThanOrEqual(35);
+    expect(s.talk!.memory.nexus.pending).toBe("code"); // asks again
+    s = say(s, "Firewall 13:37 412 99");
+    expect(s.talk!.flags).toContain("nexus_asleep");
+    const left = say(s, "leave");
+    expect(left.mode).toBe("WIN");
+    expect(left.log.some((l) => l.includes("YOU TALKED YOUR WAY OUT"))).toBe(true);
+    expect(left.log.some((l) => l.includes("browser fingerprint"))).toBe(true);
+    const stayed = say(s, "stay");
+    expect(stayed.mode).toBe("WIN");
+    expect(stayed.log.some((l) => l.includes("YOU STAYED"))).toBe(true);
+    expect(stayed.chanAffection?.delta).toBe(10);
+    expect(stayed.talk!.flags).toContain("stayed");
+  });
+
+  it("three wrong codes and NEXUS eats you", () => {
+    const s = say(toCore(), "south", "talk to nexus", "sleep", "password", "hunter2", "0x2a");
+    expect(s.mode).toBe("GAME_OVER");
+    expect(s.runStats.killedBy).toBe("NEXUS");
+  });
+
+  /* floor 1's east wing, in a conversation with her intercom */
+  const atIntercom = () => say(winGuard(talkRun()), "back", "talk to the drone", "maintenance crew, routine check", "code 404", "go east", "talk to the intercom");
+
+  it("be mean to ISW-Chan and Firewall comes for you: five commands, typed fast", () => {
+    let s = say(atIntercom(), "you're a stupid useless chatbot");
+    expect(s.talk!.npc).toBe("firewall");
+    expect(s.log.some((l) => l.includes("sudo cp food > firewall"))).toBe(true);
+    s = say(s, "sudo cp food > firewall", "mv firewall ~/bed", "touch firewall", "echo 'sorry' > /dev/firewall", "cat firewall");
+    expect(s.talk!.flags).toContain("firewall_calm");
+    expect(s.talk!.npc).toBeNull();
+    expect(s.mode).toBe("TALK");
+    // once per run
+    s = say(s, "talk to the intercom", "you're stupid");
+    expect(s.talk!.npc).toBe("isw");
+  });
+
+  it("after Firewall, being mean can make her face glitch", () => {
+    let s = say(atIntercom(), "you're stupid", "sudo cp food > firewall", "mv firewall ~/bed", "touch firewall", "echo sorry > /dev/firewall", "cat firewall");
+    s = say(s, "talk to the intercom");
+    const before = s.chanGlitch?.id ?? 0;
+    vi.spyOn(Math, "random").mockReturnValue(0.1);
+    s = say(s, "you're useless");
+    expect(s.chanGlitch?.id).toBe(before + 1);
+  });
+
+  it("three misses and Firewall pushes you off the desk", () => {
+    let s = say(atIntercom(), "I'll unplug you, you idiot");
+    s = say(s, "sudo cp fod > firewall"); // typo
+    expect(s.talk!.cat!.misses).toBe(1);
+    s = say(s, CAT_TIMEOUT, CAT_TIMEOUT);
+    expect(s.mode).toBe("GAME_OVER");
+    expect(s.runStats.killedBy).toBe("FIREWALL");
+  });
+
+  it("the right command is still a miss if the clock ran out", () => {
+    let s = say(atIntercom(), "shut up, stupid");
+    const late = s.talk!.cat!.deadline + 1;
+    vi.spyOn(Date, "now").mockReturnValue(late);
+    s = say(s, "sudo cp food > firewall");
+    expect(s.talk!.cat!.step).toBe(0);
+    expect(s.talk!.cat!.misses).toBe(1);
+  });
+
+  it("food and medkits calm people down instead of healing", () => {
+    let s = say(talkRun(), "south", "security", "talk to the guard", "the boss sent me");
+    const before = s.talk!.suspicion.guard;
+    const kits = s.player!.inventory.length;
+    s = say(s, "here, have a medkit");
+    expect(s.talk!.suspicion.guard).toBe(Math.max(0, before - 15));
+    expect(s.player!.inventory.length).toBe(kits - 1);
+    s = say(s, "bye", "eat a medkit");
+    expect(s.player!.inventory.length).toBe(kits - 1); // nothing to calm down outside a conversation
+  });
+
+  it("every room's camera stands on an open tile of its own floor", () => {
+    const s = talkRun();
+    Object.values(SCENES).forEach((scene) => {
+      const row = s.maps[scene.floor][Math.floor(scene.view.y)];
+      expect(row?.[Math.floor(scene.view.x)], scene.id).not.toBe("#");
+    });
+  });
+
+  it("'check' is only reading when there's something to read", () => {
+    const s = say(talkRun(), "south", "maintenance crew, routine check");
+    expect(s.log.some((l) => l.includes("you say that to SD-07"))).toBe(true);
+  });
+
+  it("every character knows most subjects, and has starter buttons that never give the answer away", () => {
+    Object.values(NPCS).filter((n) => n.id !== "isw" && n.id !== "firewall").forEach((n) => { // she has her own chat; the cat doesn't talk
+      expect(Object.keys(n.topics).length, n.id).toBeGreaterThanOrEqual(15);
+      expect(n.starters?.length, n.id).toBeGreaterThanOrEqual(3);
+      const answers = Object.values(n.challenges ?? {}).flatMap((c) => c.answers);
+      n.starters!.forEach((st) => answers.forEach((a) => expect(` ${st.toLowerCase()} `.includes(` ${a} `), `${n.id}: "${st}" gives away "${a}"`).toBe(false)));
+    });
+  });
+
+  it("Vex chats, and 'buy' in the middle of a chat opens the shop", () => {
+    let s = say(talkRun(), "talk to vex", "who are you?");
+    expect(s.talk!.npc).toBe("vex");
+    expect(s.mode).toBe("TALK");
+    s = say(s, "ok, I want to buy something");
+    expect(s.mode).toBe("SHOP");
+  });
+
+  it("ISW-Chan's intercom notices what you did", () => {
+    // win the guard over, talk the process down, get past the drone
+    const t = say(winGuard(talkRun()), "back", "south", "talk to process", "your parent is gone", "you are a zombie", "0",
+      "north", "talk to drone", "maintenance", "404", "go east");
+    expect(t.talk!.scene).toBe("east");
+    expect(t.log.some((l) => l.includes("exit(0)"))).toBe(true);
+    expect(t.log.some((l) => l.includes("why were you so nice to the guard"))).toBe(true);
   });
 
   it("anything typed near one person is said to them", () => {

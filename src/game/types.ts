@@ -200,6 +200,7 @@ export interface TalkState {
   memory: Record<string, { claims: string[]; recent: string[]; trust: number; pending: string | null; used: string[] }>;
   chan?: Convo;         // talking to ISW-Chan uses her full conversation (chanconvo.ts)
   chanHistory?: ChanMessage[]; // the last few lines with her, for her AI voice (chanai.ts)
+  cat?: { step: number; deadline: number; misses: number }; // Firewall's typing challenge, while it lasts
 }
 
 /* ISW-Chan had only a filler line: the UI asks her AI voice and answers with CHAN_AI_REPLY */
@@ -288,6 +289,7 @@ export interface GameState {
   endingId?: EndingId;             // which secret ending this run got
   diaryFound?: number[];           // ISW-Chan diary pages picked up this run (by floor)
   chanAffection?: { delta: number; id: number }; // her latest change of heart (talk mode), applied to her memory by the UI
+  chanGlitch?: { id: number };    // you hurt her: her portrait glitches for a moment (talk mode)
   chanAsk?: ChanAsk | null;       // waiting for her AI voice (talk mode intercom)
 }
 

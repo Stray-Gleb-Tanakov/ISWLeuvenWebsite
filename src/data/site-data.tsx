@@ -217,7 +217,7 @@ export function eventsInPageOrder(now = new Date()): Event[] {
 export const boardMembers: BoardMember[] = [
   { id: "1", name: "Bryan Pao", role: "Penningmeester" },
   { id: "2", name: "Thomas Peelman", role: "Voorzitter" },
-  { id: "3", name: "Simon Van Dooren", role: "Socials"},
+  { id: "3", name: "Tia Bogaerts", role: "Socials"},
   { id: "4", name: "Lander Goffings", role: "Systeembeheerder" },
   { id: "5", name: "Gleb Tanakov", role: "PR-meester en Website + Events" },
   { id: "6", name: "Jonas Van Bussel", role: "Secretaris"},
