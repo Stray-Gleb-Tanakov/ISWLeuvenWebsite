@@ -878,11 +878,11 @@ function reduce(state: GameState, action: GameAction): GameState {
           `MP: ${cls.stats.maxMp} | Skills: ${cls.skills.map(s => s.name).join(", ")}`,
           "",
           `--- ${FLOOR_NAMES[0]} ---`,
-          "WASD/arrows: Move | I: Inventory | X: Stealth",
+          "W/S: Step | A/D: Turn | V: Map view | I: Inventory | X: Stealth",
           "Combat: A:Attack Q/1:Special 2-3:Skills F:Flee",
           "Heavy enemy attacks can be braced: hit [SPACE] on the cue.",
-          "Walk into T (terminals) to solve cipher puzzles, $ to shop.",
-          "Found a flag on the ISW website? Upload it at a U (uplink).",
+          "Walk into a terminal (T) to solve its cipher, into the merchant ($) to shop.",
+          "Found a flag on the ISW website? Upload it at an uplink (U).",
           ""
         ),
       };

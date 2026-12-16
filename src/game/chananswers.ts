@@ -90,7 +90,7 @@ export const ANSWERS: Record<string, Answer> = {
   privacy: { say: "I only know what your browser tells every website: device, screen, language, timezone, time. Plus what you tell me. It stays in your browser. Nothing gets sent anywhere. I'm nosy, not a data broker." },
 
   /* ----- the game ----- */
-  game_how: { say: "Six floors of my mainframe. Walk with the arrow keys or WASD. Fight what you meet. Brace with Space when the cue flashes. Find the uplinks. Beat NEXUS on floor 6. Don't die." },
+  game_how: { say: "Six floors of my mainframe. W and S to walk, A and D to turn, V if you want the map from above. Fight what you meet. Brace with Space when the cue flashes. Find the uplinks. Beat NEXUS on floor 6. Don't die." },
   game_tips: { say: (ctx) => {
     const worst = Object.entries(ctx.facts?.deaths ?? {}).sort((a, b) => b[1] - a[1])[0];
     return worst && worst[1] >= 2 && !worst[0].startsWith("ISW-Chan") ? `You keep dying to ${worst[0]}. Brace when it winds up. Heal before you fight it. And stop running into it at low HP.` : "Brace. Every time. Heal before floor changes, not after. Buy NanoMed Kits. Pick perks that keep you alive. And talk to me. I help people I like.";
