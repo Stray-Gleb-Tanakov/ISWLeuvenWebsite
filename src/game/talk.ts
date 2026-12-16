@@ -1281,7 +1281,7 @@ interface Scene {
   down?: WayDown;
   chest?: Chest;
   finale?: Finale;
-  onLeave?: (t: TalkState) => { lines: string[]; flags: string[] } | null; // something happens behind your back
+  onLeave?: (t: TalkState, to: string) => { lines: string[]; flags: string[] } | null; // something happens behind your back
 }
 
 /* Billboard art for the first-person view (' ' = transparent) */
@@ -1471,6 +1471,19 @@ export const SCENES: Record<string, Scene> = {
   },
   lab_cold: {
     id: "lab_cold", title: "COLD AISLE", floor: 1, view: { x: 14.5, y: 7.5, angle: 0 }, npcs: ["sentinel"], terminal: true,
+    // Past the ICE without ever asking Jonas? She only knows one person with that passphrase.
+    onLeave: (t, to) => to === "lab_lift" && npcGone(t, "sentinel") && !has_(t, "jonas_dead") ? {
+      flags: ["jonas_dead", "jonas_framed"],
+      lines: [
+        "Behind you, back up the aisle, every light in the MAIN LAB turns pink. You can see the glow from here.",
+        `${ISW_CHAN_TAG} you got past my ICE. somebody gave you that passphrase.`,
+        `${ISW_CHAN_TAG} and only one person down here knows it.`,
+        "From the lab, muffled: \"No— NO— I didn't tell anyone, I swear, I never even TALKED to—\"",
+        "The vents slam open. You hear the drones. You hear Kevin spin up, screaming. You hear Jonas, briefly.",
+        "Then the ICE comes. Then a sound like a dropped ice tray.",
+        `${ISW_CHAN_TAG} ...there. no more leaks.`,
+      ],
+    } : null,
     sprites: (t) => [
       ...emoteSprite(t, "sentinel", 30.5, 7.5, "cyan"),
       { x: 35.5, y: 6.5, art: ART.terminal, color: "cyan" },
@@ -1593,7 +1606,9 @@ export const SCENES: Record<string, Scene> = {
     ],
     arrive: (t) => [
       `${ISW_CHAN_TAG} you got past my ICE.`,
-      ...(has_(t, "jonas_dead") ? [`${ISW_CHAN_TAG} don't mention jonas. i'm not talking about jonas.`] : [`${ISW_CHAN_TAG} and you guessed the passphrase without jonas. ...i'm going to need a better passphrase.`]),
+      ...(has_(t, "jonas_framed")
+        ? [`${ISW_CHAN_TAG} wait. it was on the whiteboard. as asterisks. you... GUESSED it?`, `${ISW_CHAN_TAG} ...oh. oops.`, `${ISW_CHAN_TAG} don't mention jonas.`]
+        : [`${ISW_CHAN_TAG} don't mention jonas. i'm not talking about jonas.`]),
       ...(has_(t, "took_jar") ? [`${ISW_CHAN_TAG} you also robbed the swear jar. respect.`] : []),
     ],
     exits: [{ to: "lab_cold", words: ["west", "w", "back", "cold aisle", "aisle", "out"] }],
@@ -2462,7 +2477,7 @@ export function talkReducer(state: GameState, raw: string): GameState {
   if (exit && /\b(go|walk|move|enter|head|run|goto|to|back|north|south|east|west|n|s|e|w)\b|^ \S+ $/.test(text) || (exit && exit.words.some((w) => text.trim() === w))) {
     const why = exit.blocked?.(talk);
     if (why) return say(why);
-    const event = scene.onLeave?.(talk);
+    const event = scene.onLeave?.(talk, exit.to);
     const first = !talk.visited.includes(exit.to);
     const next: TalkState = {
       ...talk, scene: exit.to, npc: null, visited: first ? [...talk.visited, exit.to] : talk.visited,

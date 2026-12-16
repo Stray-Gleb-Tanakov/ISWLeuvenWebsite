@@ -464,6 +464,17 @@ describe("talk mode", () => {
     expect(s.talk!.showing).toBeUndefined(); // the board goes away with the next thing you say
   });
 
+  it("floor 2: skip Jonas and guess the passphrase, and she kills him anyway", () => {
+    let s = say(toLab(), "east", "talk to the sentinel", "hunter2", "east");
+    expect(s.talk!.scene).toBe("lab_lift");
+    expect(s.talk!.flags).toEqual(expect.arrayContaining(["jonas_dead", "jonas_framed"]));
+    expect(s.log.some((l) => l.includes("only one person down here knows it"))).toBe(true);
+    expect(s.log.some((l) => l.includes("...oh. oops."))).toBe(true);
+    s = say(s, "west", "north");
+    expect(presentNpcs(s).map((n) => n.id)).not.toContain("jonas");
+    expect(s.log.some((l) => l.includes("Jonas-shaped outline"))).toBe(true);
+  });
+
   it("floor 2: a wrong passphrase gets you frozen", () => {
     let s = say(toLab(), "east", "talk to the sentinel", "hi", "password123");
     expect(s.talk!.suspicion.sentinel).toBeGreaterThanOrEqual(35);
