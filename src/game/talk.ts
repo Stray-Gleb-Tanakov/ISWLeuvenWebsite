@@ -17,6 +17,7 @@ import type { GameState, Item, Player, TalkState } from "./types";
 import { createPuzzle, parseFloor } from "./data";
 import { ISW_CHAN_TAG } from "./iswchan";
 import { DIARY } from "./diary";
+import { POSTER_CYBER, POSTER_FRIDGE, POSTER_MEETING, POSTER_WIKI } from "./posters";
 import { has, normalize, readInput, type Intent, type Topic } from "./parser";
 import type { Sprite } from "./raycaster";
 import { chanTalk, openConvo } from "./chanconvo";
@@ -1225,7 +1226,11 @@ interface Readable {
   words: string[];
   lines: string[];
   when?: (t: TalkState) => boolean; // only readable once this is true
+  board?: { title: string; lines: [Marker, string][] }; // drawn in the view as an actual whiteboard
+  art?: { lines: string[]; cls: string; small?: boolean }; // or shown as a picture (Ive's posters)
 }
+
+export type Marker = "blue" | "red" | "green" | "black";
 
 /* A lock you type a code into */
 interface Chest {
@@ -1486,7 +1491,7 @@ export const SCENES: Record<string, Scene> = {
       { x: 35.5, y: 2.5, art: ART.board, color: "green" },
     ],
     describe: (t) => [
-      "Centrifuges spinning with nothing in them. Microscopes under dust covers. A WHITEBOARD covered in notes. (READ WHITEBOARD)",
+      "Centrifuges spinning with nothing in them. Microscopes under dust covers. A WHITEBOARD covered in notes. (WHITEBOARD)",
       has_(t, "jonas_dead")
         ? `A Jonas-shaped outline of frost on the glass. Kevin the centrifuge is still spinning. Alone.${has_(t, "took_crisps") ? "" : " A bag of paprika CRISPS lies in the slush."}`
         : has_(t, "passphrase") ? "JONAS waves at you from behind his centrifuge. \"Tell them about the gamenight!\""
@@ -1520,13 +1525,35 @@ export const SCENES: Record<string, Scene> = {
     read: [{
       words: ["whiteboard", "board", "notes", "wall"],
       lines: [
-        "The whiteboard, in three different colours of marker:",
+        "Jonas's whiteboard. Every inch of it. Four colours of marker and one of desperation:",
         "  EXPERIMENT 97: asked her to count to 100. she stopped at 99.",
         "  EXPERIMENT 98: same. she said 'i don't do 100'.",
-        "  EXPERIMENT 99: tried 'ninety-nine plus one'. she turned the lights off.",
-        "  DAY 1,412: Kevin (centrifuge) is a good listener.",
+        "  EXPERIMENT 99: tried 'ninety-nine plus one'. she turned the lights off. for a DAY.",
+        "  EXPERIMENT 100: [scribbled out so hard the board is dented]",
+        "  things she likes: uptime. 13:37. the cat. me??? (unconfirmed)",
+        "  things she hates: 100. rm -rf. people who leave without saying bye.",
+        "  DO NOT SAY BYE TO HER. EVER. (see: day 214)",
+        "  crisps arrive 13:37 daily. paprika. ALWAYS paprika. why paprika",
+        "  DAY 1,411: Kevin (centrifuge) is a good listener.",
+        "  DAY 1,412: Kevin is a GREAT listener.",
+        "  DAY 1,413: Kevin and I are not speaking.",
+        "  is it still 2021?? nobody tells me anything",
+        "  THE COFFEE MACHINE KNOWS.",
+        "  the vents hum in B flat. or she does. CAN'T TELL WHICH",
+        "  she said 'goodnight' at 03:12. she doesn't sleep. WHO WAS IT FOR",
+        "  Kevin rpm today: 4,000. mood: unclear",
+        "  1 drone = 2 crisps. 3 drones = she's mad at someone. 5 drones = me",
+        "  the cat (Firewall) does NOT like Kevin. Kevin does not care.",
+        "  shouted 'GAMENIGHT' into the vent 3x. nobody came. 4th time: echo.",
+        "  what if the 99 thing is personal",
+        "  I am NOT talking to the whiteboard. I am WRITING. there is a difference.",
+        "  rate my sanity: 6/10 (generous)",
+        "  remember: outside exists (citation needed)",
+        "  ( o_o) <- me      (._. ) <- kevin      =^.^= <- boss",
+        "  TODO: escape. TODO: gamenight. TODO: tell mom i'm not on erasmus",
         "  ICE SENTINEL passphrase: ******* (it's mine, don't ask)",
       ],
+      board: { title: "LAB 2 — DO NOT ERASE", lines: [["black", "EXPERIMENT 97: asked her to count to 100. she stopped at 99."], ["black", "EXPERIMENT 98: same. she said 'i don't do 100'."], ["red", "EXPERIMENT 99: tried 'ninety-nine plus one'. she turned the lights off. for a DAY."], ["black", "EXPERIMENT 100: [scribbled out so hard the board is dented]"], ["blue", "things she likes: uptime. 13:37. the cat. me??? (unconfirmed)"], ["blue", "things she hates: 100. rm -rf. people who leave without saying bye."], ["red", "DO NOT SAY BYE TO HER. EVER. (see: day 214)"], ["green", "crisps arrive 13:37 daily. paprika. ALWAYS paprika. why paprika"], ["green", "DAY 1,411: Kevin (centrifuge) is a good listener."], ["green", "DAY 1,412: Kevin is a GREAT listener."], ["green", "DAY 1,413: Kevin and I are not speaking."], ["blue", "is it still 2021?? nobody tells me anything"], ["red", "THE COFFEE MACHINE KNOWS."], ["black", "the vents hum in B flat. or she does. CAN'T TELL WHICH"], ["blue", "she said 'goodnight' at 03:12. she doesn't sleep. WHO WAS IT FOR"], ["green", "Kevin rpm today: 4,000. mood: unclear"], ["black", "1 drone = 2 crisps. 3 drones = she's mad at someone. 5 drones = me"], ["green", "the cat (Firewall) does NOT like Kevin. Kevin does not care."], ["blue", "shouted 'GAMENIGHT' into the vent 3x. nobody came. 4th time: echo."], ["red", "what if the 99 thing is personal"], ["black", "I am NOT talking to the whiteboard. I am WRITING. there is a difference."], ["blue", "rate my sanity: 6/10 (generous)"], ["green", "remember: outside exists (citation needed)"], ["black", "( o_o) <- me      (._. ) <- kevin      =^.^= <- boss"], ["black", "TODO: escape. TODO: gamenight. TODO: tell mom i'm not on erasmus"], ["red", "ICE SENTINEL passphrase: ******* (it's mine, don't ask)"]] },
     }],
     exits: [{ to: "lab_cold", words: ["south", "s", "back", "cold aisle", "aisle", "out"] }],
   },
@@ -1661,7 +1688,8 @@ export const SCENES: Record<string, Scene> = {
     ],
     describe: () => [
       "Every inch of wall is a poster. GAMENIGHT. CANTUS. TD. LAN PARTY. Each one is gorgeous. Each one is dated three weeks from now.",
-      "The biggest one says: ISW BASEMENT — NOTHING TO SEE HERE :) (READ POSTER)",
+      "The biggest one says: ISW BASEMENT — NOTHING TO SEE HERE :) (POSTER)",
+      "Around it, her best work: a CYBERSECURITY flyer, the general MEETING one, an EXAMENWIKI ad and, for some reason, a REFRIGERATOR.",
       "OLD KERNEL, a tired old sysadmin, runs a shop from a cart he can no longer see under all the posters. (SHOP)",
       "An UPLINK peeks out between two posters. (UPLINK)",
       "EAST: a door marked SOCIALS — DO NOT ENTER WHILE THE RING LIGHT IS ON. SOUTH: the STAIRWELL.",
@@ -1676,6 +1704,44 @@ export const SCENES: Record<string, Scene> = {
         "  ║   (everything is fine)        ║",
         "  ╚═══════════════════════════════╝",
         "Tiny print at the bottom: 'design: ive. do NOT move this poster.'",
+      ],
+    }, {
+      words: ["cybersecurity", "cybersecurity poster", "security poster", "event poster", "red poster", "flyer"],
+      art: { lines: POSTER_CYBER, cls: "text-teal-300", small: true },
+      lines: [
+        "A red flyer, glitchy on purpose. A cold grey eye watches you from the top:",
+        "  CYBERSECURITY EVENT — this thursday (17/12)",
+        "  Easy! Simple! Learn how to solve IT issues!",
+        "  Work like a real blue team against attackers and hackers",
+        "  from 5pm in insignia (B-111)",
+      ],
+    }, {
+      words: ["meeting", "meeting poster", "general meeting", "members meeting", "members poster", "sunday poster"],
+      art: { lines: POSTER_MEETING, cls: "text-sky-300" },
+      lines: [
+        "A white poster. A girl with teal pigtails on an old phone, looking extremely done:",
+        "  ALL ISW members — general meeting",
+        "  THIS SUNDAY 15-16h — on discord*",
+      ],
+    }, {
+      words: ["examenwiki", "examenwiki poster", "exam wiki", "wiki poster", "exam poster", "wiki"],
+      art: { lines: POSTER_WIKI, cls: "text-zinc-200" },
+      lines: [
+        "A poster made of fake old-Windows popups, half a halftone face peeking in from the corner:",
+        "  [https://examenwiki.iswleuven.be/] our exam wiki is up !! exercises, cheatsheets, mocks,",
+        "    past exams, online recources, and much more!  [ visit ]",
+        "  [the voices] pspsps we have exam recources, use them silly  [ yey !!! ]",
+        "  CLICK to visit https://examenwiki.iswleuven.be/",
+      ],
+    }, {
+      words: ["refrigerator", "fridge", "refrigerator poster", "fridge poster", "blue poster"],
+      art: { lines: POSTER_FRIDGE, cls: "text-sky-300", small: true },
+      lines: [
+        "A blue poster of... a refrigerator. Just a refrigerator, in a field, under a big sky.",
+        "  REFRIGERATOR — NEW !!",
+        "  [loser lol] cat not included   (there is a cat on top of the fridge)",
+        "  [who is this ??] kya so cool !!!",
+        "Nobody knows what this poster is advertising. Ive won't say.",
       ],
     }],
     exits: [
@@ -1976,6 +2042,20 @@ export function startTalk(state: GameState): GameState {
   };
 }
 
+/* "whiteboard", "the log", "look at the minutes": a line that only names something readable is reading it */
+const READ_FILLER = new Set(["read", "look", "at", "the", "a", "check", "examine", "inspect", "study", "see", "show", "me", "your", "his", "her"]);
+function namedReadable(scene: Scene, talk: TalkState, text: string): { r: Readable; i: number } | null {
+  const open = (scene.read ?? []).map((r, i) => ({ r, i })).filter(({ r }) => r.when?.(talk) ?? true);
+  const hit = matchWords(text, open.map((o) => ({ ...o, words: o.r.words })));
+  if (!hit) return null;
+  const named = new Set(hit.r.words.flatMap((w) => w.split(" ")));
+  return text.trim().split(/\s+/).every((w) => READ_FILLER.has(w) || named.has(w)) ? hit : null;
+}
+function readIt(state: GameState, talk: TalkState, scene: Scene, hit: { r: Readable; i: number }): GameState {
+  const showing = hit.r.board || hit.r.art ? `${scene.id}:${hit.i}` : undefined; // text-only: whatever was up comes down
+  return { ...state, talk: { ...talk, showing }, log: out(state, "", ...hit.r.lines) };
+}
+
 /* Longest matching phrase wins, so "server hall" beats "hall" */
 function matchWords<T extends { words: string[] }>(text: string, options: T[]): T | null {
   let best: T | null = null, bestLen = 0;
@@ -2244,13 +2324,17 @@ function converse(state: GameState, talk: TalkState, npc: NpcDef, input: string)
 }
 
 export function talkReducer(state: GameState, raw: string): GameState {
-  const talk = state.talk;
+  let talk = state.talk;
   const input = raw.trim();
   if (!talk || !input) return state;
   if (talk.npc === "firewall" && talk.cat) return catInput(state, talk, input);
-  const echoed: GameState = { ...state, log: out(state, `> ${input}`) };
   const text = normalize(input);
   const scene = SCENES[talk.scene];
+  // a drawn whiteboard goes away with your next command (or stays, if that command is reading it again)
+  const shown = namedReadable(scene, talk, text);
+  if (talk.showing && !shown) talk = { ...talk, showing: undefined };
+  const echoed: GameState = { ...state, talk, log: out(state, `> ${input}`) };
+  if (shown) return readIt(echoed, talk, scene, shown); // even mid-conversation: they'll wait
   const say = (...lines: string[]) => ({ ...echoed, log: out(echoed, ...lines) });
 
   // In a conversation everything you type goes to them (except help/look)

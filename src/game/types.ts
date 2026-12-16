@@ -201,6 +201,7 @@ export interface TalkState {
   chan?: Convo;         // talking to ISW-Chan uses her full conversation (chanconvo.ts)
   chanHistory?: ChanMessage[]; // the last few lines with her, for her AI voice (chanai.ts)
   cat?: { step: number; deadline: number; misses: number }; // Firewall's typing challenge, while it lasts
+  showing?: string;     // a readable drawn in the view ("scene:index"), until the next command
 }
 
 /* ISW-Chan had only a filler line: the UI asks her AI voice and answers with CHAN_AI_REPLY */

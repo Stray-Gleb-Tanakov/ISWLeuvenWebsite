@@ -6,7 +6,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GameState } from "@/game/types";
-import { SCENES, NPCS, presentNpcs, catStep, CAT_TIMEOUT } from "@/game/talk";
+import { SCENES, NPCS, presentNpcs, catStep, CAT_TIMEOUT, TALK_FLOOR_TITLES, type Marker } from "@/game/talk";
+import { descentFrame, DESCENT_MS, WAY_DOWN } from "@/game/descent";
 import { raycast, type Cell } from "@/game/raycaster";
 import { PORTRAITS } from "@/game/portraits";
 
@@ -21,6 +22,57 @@ interface TalkPanelProps {
 const GLITCH_FRAME_MS = 400;
 const GLITCH_FRAMES = ["isw_chan_glitch", "isw_chan_sad_a", "isw_chan_glitch", "isw_chan_sad_b", "isw_chan_sad_a", "isw_chan_glitch", "isw_chan_sad_b"];
 
+
+/* A whiteboard: wide like a real one, notes in two columns (one on a phone), marker colours, a tray, legs */
+const MARKER_CLS: Record<Marker, string> = { black: "text-zinc-100", blue: "text-sky-400", red: "text-red-400", green: "text-green-400" };
+type Seg = { text: string; cls: string };
+function wrap(t: string, w: number): string[] {
+  const out: string[] = [];
+  let line = "";
+  for (const word of t.split(" ")) {
+    if (line && (line + " " + word).length > w) { out.push(line); line = "  " + word; }
+    else line = line ? line + " " + word : word;
+  }
+  return [...out, line];
+}
+function drawBoard(board: { title: string; lines: [Marker, string][] }, width: number): Seg[][] {
+  const inner = width - 4;
+  const frame = "text-zinc-400";
+  const cols = width >= 60 ? 2 : 1;
+  const gap = 3;
+  const colW = Math.floor((inner - gap * (cols - 1)) / cols);
+  // every note wrapped to its column, then split down the middle like a newspaper
+  const notes = board.lines.map(([m, t]) => wrap(t, colW).map((piece) => ({ text: piece.padEnd(colW), cls: MARKER_CLS[m] })));
+  const total = notes.reduce((n, lines) => n + lines.length, 0);
+  const columns: Seg[][] = [[], []];
+  let height = 0;
+  for (const note of notes) {
+    const c = cols === 2 && height >= total / 2 ? 1 : 0;
+    columns[c].push(...note);
+    if (c === 0) height += note.length;
+  }
+  const rows = Math.max(columns[0].length, columns[1].length);
+  const empty = { text: " ".repeat(colW), cls: frame };
+  const title = ` ${board.title} `;
+  const out: Seg[][] = [
+    [{ text: "╔═" + title + "═".repeat(Math.max(0, inner - title.length)) + "═╗", cls: frame }],
+    [{ text: "║" + " ".repeat(inner + 2) + "║", cls: frame }],
+  ];
+  for (let r = 0; r < rows; r++) {
+    const row: Seg[] = [{ text: "║ ", cls: frame }, columns[0][r] ?? empty];
+    if (cols === 2) row.push({ text: " ".repeat(gap), cls: frame }, columns[1][r] ?? empty);
+    const used = colW * cols + gap * (cols - 1);
+    row.push({ text: " ".repeat(Math.max(0, inner - used)) + " ║", cls: frame });
+    out.push(row);
+  }
+  out.push(
+    [{ text: "║" + " ".repeat(inner + 2) + "║", cls: frame }],
+    [{ text: "╚═", cls: frame }, { text: "[■■]", cls: MARKER_CLS.red }, { text: "[■■]", cls: MARKER_CLS.blue }, { text: "[■■]", cls: MARKER_CLS.green }, { text: "═".repeat(Math.max(0, inner - 12)) + "═╝", cls: frame }],
+    [{ text: "   ║" + " ".repeat(Math.max(0, inner - 4)) + "║", cls: frame }],
+    [{ text: "  ═╩═" + " ".repeat(Math.max(0, inner - 6)) + "═╩═", cls: frame }],
+  );
+  return out;
+}
 
 /* Merge neighbouring cells with the same colour into one span */
 function runs(row: Cell[]): { cls: string; text: string }[] {
@@ -40,14 +92,39 @@ const TalkPanel = ({ state, dispatch, narrow }: TalkPanelProps) => {
   const width = narrow ? 34 : 56;
   const height = narrow ? 11 : 14;
 
-  const sprites = scene.sprites?.(talk, state);
-  const spriteKey = JSON.stringify(sprites);
+  // No little figures: whoever (or whatever) is in the room is a small glowing marker in their colour,
+  // and the "Here:" line under the view says who it is
+  const markers = (scene.sprites?.(talk, state) ?? []).map((sp) => ({ ...sp, art: ["◆"] }));
+  const markerKey = JSON.stringify(markers);
   const view = useMemo(
-    () => raycast(state.maps[scene.floor], scene.view.x, scene.view.y, scene.view.angle, width, height, sprites),
-    [state.maps, scene, width, height, spriteKey], // eslint-disable-line react-hooks/exhaustive-deps
+    () => raycast(state.maps[scene.floor], scene.view.x, scene.view.y, scene.view.angle, width, height, markers),
+    [state.maps, scene, width, height, markerKey], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const npc = talk.npc ? NPCS[talk.npc] : null;
+  // You're reading something drawable (the lab whiteboard): it fills the view until your next command
+  const [shownScene, shownIndex] = talk.showing?.split(":") ?? [];
+  const shownItem = shownScene ? SCENES[shownScene]?.read?.[Number(shownIndex)] : undefined;
+  const board = shownItem?.board ?? null;
+  const picture = shownItem?.art ?? null;
+
+  // Down a floor: a few seconds of ladder / lift / stairs instead of a hard cut (click to skip)
+  const floor = state.player?.floor ?? 0;
+  const lastFloor = useRef(floor);
+  const [descent, setDescent] = useState<{ from: number; to: number; at: number } | null>(null);
+  const [descentNow, setDescentNow] = useState(0);
+  useEffect(() => {
+    const from = lastFloor.current;
+    lastFloor.current = floor;
+    if (floor <= from) return;
+    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const at = Date.now() - (reduced ? DESCENT_MS - 650 : 0); // reduced motion: just the title card
+    setDescent({ from, to: floor, at });
+    setDescentNow(Date.now());
+    const tick = window.setInterval(() => setDescentNow(Date.now()), 60);
+    const stop = window.setTimeout(() => { window.clearInterval(tick); setDescent(null); }, at + DESCENT_MS - Date.now());
+    return () => { window.clearInterval(tick); window.clearTimeout(stop); };
+  }, [floor]);
 
   // Firewall's clock: redraw a few times a second, and tell the game when it runs out
   const cat = talk.cat;
@@ -112,7 +189,7 @@ const TalkPanel = ({ state, dispatch, narrow }: TalkPanelProps) => {
   return (
     <div className="border border-border bg-card p-3 font-mono text-xs space-y-2">
       <div className="flex justify-between gap-2">
-        <span className="text-primary text-glow font-bold">▣ {scene.title}</span>
+        <span className="text-primary text-glow font-bold">▣ {descent && descentNow - descent.at < DESCENT_MS ? "▼ going down..." : scene.title}</span>
         {npc?.convinced && (
           <span className="flex gap-3">
             <span className="text-primary">trust {trust}%</span>
@@ -120,7 +197,25 @@ const TalkPanel = ({ state, dispatch, narrow }: TalkPanelProps) => {
           </span>
         )}
       </div>
-      {npc && portraitKey ? (
+      {board ? (
+        <pre className="mx-auto w-fit leading-tight text-[9px] sm:text-[12px] select-none overflow-hidden" aria-label={board.title}>
+          {drawBoard(board, narrow ? 34 : 92).map((row, r) => <div key={r}>{row.map((seg, i) => <span key={i} className={seg.cls}>{seg.text}</span>)}</div>)}
+        </pre>
+      ) : picture ? (
+        <pre
+          className={`mx-auto w-fit select-none overflow-hidden ${picture.cls} ${picture.small ? "leading-none text-[6px] sm:text-[10px]" : "leading-tight text-[9px] sm:text-[13px]"}`}
+          aria-label="poster"
+        >{picture.lines.join("\n")}</pre>
+      ) : descent && descentNow - descent.at < DESCENT_MS ? (
+        <pre
+          className="mx-auto w-fit leading-none text-[10px] sm:text-[13px] select-none overflow-hidden text-primary cursor-pointer"
+          onClick={() => setDescent(null)}
+          title="click to skip"
+          aria-label={`Going down to ${TALK_FLOOR_TITLES[descent.to]}`}
+        >
+          {descentFrame(WAY_DOWN[descent.to] ?? "lift", descentNow - descent.at, width, height, descent.from, descent.to, TALK_FLOOR_TITLES[descent.to] ?? "").join("\n")}
+        </pre>
+      ) : npc && portraitKey ? (
         /* Conversation: only their face, centred */
         <div className="flex flex-col items-center gap-2 py-2">
           <pre
@@ -136,7 +231,7 @@ const TalkPanel = ({ state, dispatch, narrow }: TalkPanelProps) => {
           )}
         </div>
       ) : (
-        <pre className="rc-view leading-none text-[10px] sm:text-[13px] select-none overflow-hidden" aria-hidden="true">
+        <pre className="rc-view mx-auto w-fit leading-none text-[10px] sm:text-[13px] select-none overflow-hidden" aria-hidden="true">
           {view.map((row, r) => <div key={r}>{runs(row).map((run, i) => <span key={i} className={run.cls}>{run.text}</span>)}</div>)}
         </pre>
       )}

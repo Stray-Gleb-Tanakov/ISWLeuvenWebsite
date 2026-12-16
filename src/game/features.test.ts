@@ -3,6 +3,7 @@ import { createInitialState, gameReducer } from "./engine";
 import { applyPerk, rollPerkChoices } from "./perks";
 import { createQte, rmEgg, shellResult, normalizeCommand, SHELL_PROBLEMS } from "./qte";
 import { detectIntent, readInput, presentNpcs, NPCS, SCENES, CAT_TIMEOUT } from "./talk";
+import { descentFrame, DESCENT_MS, WAY_DOWN } from "./descent";
 import { raycastText as raycast } from "./raycaster";
 import { makeLeech } from "./data";
 import type { ClassName, Enemy, GameState, PerkId } from "./types";
@@ -442,6 +443,19 @@ describe("talk mode", () => {
     expect(s.player!.floor).toBe(2);
   });
 
+  it("naming the whiteboard reads it and draws it, even mid-conversation, without saying it to Jonas", () => {
+    let s = say(toLab(), "east", "north", "whiteboard");
+    expect(s.log.some((l) => l.includes("i don't do 100"))).toBe(true);
+    expect(s.talk!.showing).toBe("lab_main:0");
+    expect(s.talk!.npc).toBeNull();
+    s = say(s, "talk to jonas", "look at the whiteboard");
+    expect(s.talk!.npc).toBe("jonas"); // still talking to him
+    expect(s.talk!.showing).toBe("lab_main:0");
+    expect(s.talk!.memory.jonas?.recent ?? []).toEqual([]); // he never heard it
+    s = say(s, "hi");
+    expect(s.talk!.showing).toBeUndefined(); // the board goes away with the next thing you say
+  });
+
   it("floor 2: a wrong passphrase gets you frozen", () => {
     let s = say(toLab(), "east", "talk to the sentinel", "hi", "password123");
     expect(s.talk!.suspicion.sentinel).toBeGreaterThanOrEqual(35);
@@ -522,6 +536,19 @@ describe("talk mode", () => {
       "talk to ive", "love the posters", "I promise I won't tell", "there's a rogue AI down here");
     const fails = ["Don't say that", "gonna get slimed", "No that's not it"];
     expect(s.log.filter((l) => fails.some((f) => l.includes(f)))).toHaveLength(1);
+  });
+
+  it("Ive's posters hang in her corridor: name one and it's shown", () => {
+    let s = say(toCluster(), "south", "talk to thomas", "I know kubernetes", "kubectl rollout restart", "east", "press down");
+    expect(s.talk!.scene).toBe("media_hall");
+    for (const [name, line] of [["refrigerator", "cat not included"], ["the examenwiki poster", "pspsps"], ["cybersecurity", "blue team"], ["meeting poster", "general meeting"]]) {
+      s = say(s, name);
+      expect(s.talk!.showing, name).toMatch(/^media_hall:[1-4]$/);
+      expect(s.log.some((l) => l.includes(line)), name).toBe(true);
+    }
+    s = say(s, "poster");
+    expect(s.talk!.showing).toBeUndefined(); // the big NOTHING TO SEE HERE one is just text
+    expect(s.log.at(-1)).toContain("do NOT move this poster");
   });
 
   it("floor 5: the visitor log gets you past Kestrel, the minutes get you past HYDRA", () => {
@@ -690,6 +717,20 @@ describe("talk mode", () => {
   it("anything typed near one person is said to them", () => {
     const s = say(talkRun(), "south", "security", "nice coffee you've got there");
     expect(s.log.some((l) => l.includes("you say that to KOWALSKI"))).toBe(true);
+  });
+});
+
+describe("going down a floor", () => {
+  it("every way down draws full frames, and ends on the new floor's name", () => {
+    for (const way of ["ladder", "lift", "stairs"] as const) {
+      for (let t = 0; t <= DESCENT_MS; t += 150) {
+        const f = descentFrame(way, t, 56, 14, 1, 2, "FLOOR 3 — The Cluster");
+        expect(f, `${way} at ${t}`).toHaveLength(14);
+        f.forEach((row) => expect([...row]).toHaveLength(56));
+      }
+      expect(descentFrame(way, DESCENT_MS - 1, 56, 14, 1, 2, "FLOOR 3 — The Cluster").join("")).toContain("FLOOR 3 — The Cluster");
+    }
+    expect(Object.keys(WAY_DOWN).map(Number)).toEqual([1, 2, 3, 4, 5]); // every floor below the first has a way down
   });
 });
 
