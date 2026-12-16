@@ -13,18 +13,17 @@ const Game = () => {
 
   return (
     <PageLayout>
-      <div className="min-h-screen flex flex-col items-center px-4 py-4">
-        <div className="w-full max-w-4xl mb-2">
+      <div className="min-h-screen flex flex-col items-center px-4 py-2">
+        {/* one slim line on top, so the game itself fits on one screen */}
+        <div className="w-full max-w-5xl mb-2 flex items-center gap-4 font-mono">
           <BackButton />
+          <h1 className="text-sm text-primary text-glow">
+            <span className="text-muted-foreground">$</span> ./mainframe_breach
+          </h1>
+          <span className="hidden md:inline text-muted-foreground text-xs">// A cyberpunk terminal RPG — escape the corrupted mainframe</span>
         </div>
-        <h1 className="text-xl font-mono text-primary text-glow mb-1">
-          <span className="text-muted-foreground">$</span> ./mainframe_breach
-        </h1>
-        <p className="text-muted-foreground text-xs font-mono mb-3">
-          // A cyberpunk terminal RPG — escape the corrupted mainframe
-        </p>
         {konami && (
-          <p className="text-pink-400 text-xs font-mono mb-3">[ISW-Chan] ↑↑↓↓←→←→BA? Cheat codes don't work in MY mainframe. ...Come in anyway.</p>
+          <p className="w-full max-w-5xl text-pink-400 text-xs font-mono mb-2">[ISW-Chan] ↑↑↓↓←→←→BA? Cheat codes don't work in MY mainframe. ...Come in anyway.</p>
         )}
         <div className="w-full max-w-5xl">
           <GameTerminal found={found} onSubmitFlag={submit} onScoreSubmitted={() => setLeaderboardKey((k) => k + 1)} />

@@ -541,6 +541,7 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
   const fighting = state.currentEnemy && (state.mode === "COMBAT" || state.mode === "QTE" || state.mode === "LOCKDOWN");
   const typing = state.mode === "PUZZLE" || state.mode === "LOCKDOWN" || state.mode === "UPLINK" || (state.mode === "SHOP" && state.haggle);
   const hudLines = renderHUD(state);
+  const oneScreen = !!state.player && state.mode !== "GAME_OVER" && state.mode !== "WIN";
   // The 'stay' ending of the talk run plays its takeover once, on top of everything
   const stayedAndTaken = state.mode === "WIN" && !!state.talk?.flags.includes("stayed") && !takeoverSeen;
   useEffect(() => { if (state.mode !== "WIN") setTakeoverSeen(false); }, [state.mode]); // a new run plays it again
@@ -559,7 +560,8 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
           {paranoia.text}
         </div>
       )}
-      <div className="border border-border bg-card overflow-hidden">
+      {/* In a run the terminal is exactly one screen tall (desktop): the log gets whatever room is left */}
+      <div className={`border border-border bg-card overflow-hidden flex flex-col ${oneScreen ? "md:h-[calc(100dvh-3.5rem)]" : ""}`}>
         {/* Title bar */}
         <div className="flex items-center gap-2 px-3 py-1.5 border-b border-border bg-card/80">
           <span className="w-2.5 h-2.5 rounded-full bg-[#ff5f57]" />
@@ -578,7 +580,7 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
         </div>
 
         {/* Game content */}
-        <div className="p-4 space-y-2">
+        <div className={`p-4 space-y-2 ${oneScreen ? "md:flex-1 md:min-h-0 md:flex md:flex-col md:overflow-y-auto" : ""}`}>
           {state.mode === "CLASS_SELECT" && !introDone && <IntroScreen onDone={() => setIntroDone(true)} />}
 
           {state.mode === "CLASS_SELECT" && introDone && (
@@ -666,12 +668,12 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
 
           <div
             ref={logRef}
-            className="h-32 md:h-44 overflow-y-auto border-t border-border pt-2 scroll-smooth game-log-scroll"
+            className={`h-32 md:h-44 overflow-y-auto border-t border-border pt-2 scroll-smooth game-log-scroll ${oneScreen ? "md:h-auto md:flex-1 md:min-h-44 md:shrink-0" : ""}`}
           >
             {state.log.map((line, i) => (
               <div
                 key={i}
-                className={`leading-relaxed ${
+                className={`leading-relaxed whitespace-pre-wrap ${
                   line.startsWith(ISW_CHAN_TAG)
                     ? "isw-chan-line"
                     : line.startsWith(">>>") || line.startsWith("╔") || line.startsWith("║") || line.startsWith("╚")
