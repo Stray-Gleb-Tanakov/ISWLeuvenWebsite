@@ -20,7 +20,20 @@ describe("the race", () => {
     vi.spyOn(Math, "random").mockReturnValue(0.5); // no sandwich breaks, no lag
     let s = start();
     const stairs = (() => { const m = s.maps[0]; const y = m.findIndex((r) => r.includes(">")); return { x: m[y].indexOf(">"), y }; })();
-    const dist = (r = s.rival!) => Math.abs(r.x - stairs.x) + Math.abs(r.y - stairs.y);
+    // steps on foot to the stairs (she walks round the rooms' walls, so straight-line distance means little)
+    const dist = (r = s.rival!) => {
+      const m = s.maps[0], seen = new Map([[`${r.x},${r.y}`, 0]]), q = [{ x: r.x, y: r.y }];
+      while (q.length) {
+        const c = q.shift()!, d = seen.get(`${c.x},${c.y}`)!;
+        if (c.x === stairs.x && c.y === stairs.y) return d;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const n = { x: c.x + dx, y: c.y + dy }, ch = m[n.y]?.[n.x];
+          if (!ch || ch === "#" || ch === "▓" || seen.has(`${n.x},${n.y}`)) continue;
+          seen.set(`${n.x},${n.y}`, d + 1); q.push(n);
+        }
+      }
+      return -1;
+    };
     const before = dist();
     for (let i = 0; i < 9; i++) s = stepRival({ ...s, player: { ...s.player!, x: 1, y: 1 } });
     expect(dist()).toBe(before - 6); // 9 of your steps, 6 of hers
@@ -48,10 +61,11 @@ describe("the race", () => {
   it("walking into her doesn't move you, and she ends up out of your way", () => {
     let s = start();
     const p = s.player!;
-    s = { ...s, rival: { ...s.rival!, x: p.x + 1, y: p.y } }; // right next to you (the start corner is open floor)
-    expect(s.maps[0][p.y][p.x + 1]).toBe(".");
-    s = gameReducer(s, { type: "MOVE", dx: 1, dy: 0 });
-    expect(s.player!.x).toBe(p.x);
+    // right next to you, on whichever side is open floor (the start room's walls vary per run)
+    const [dx, dy] = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([a, b]) => s.maps[0][p.y + b]?.[p.x + a] === "." && !s.enemies.some((e) => e.alive && e.x === p.x + a && e.y === p.y + b))!;
+    s = { ...s, rival: { ...s.rival!, x: p.x + dx, y: p.y + dy } };
+    s = gameReducer(s, { type: "MOVE", dx, dy });
+    expect([s.player!.x, s.player!.y]).toEqual([p.x, p.y]);
     expect(s.log.join(" ")).toContain("i eat food. like sandwiches.");
     expect(Math.abs(s.rival!.x - p.x) + Math.abs(s.rival!.y - p.y)).toBeGreaterThanOrEqual(3);
   });

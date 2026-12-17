@@ -1,5 +1,5 @@
 import type { GameState } from "@/game/types";
-import { SHOP_STOCK, SHOPKEEPERS, shopPrice } from "@/game/merchant";
+import { SHOP_STOCK, SHOPKEEPERS, shopPrice, soldOut } from "@/game/merchant";
 import { SHOPKEEPER } from "@/game/portraits";
 
 interface ShopPanelProps {
@@ -36,14 +36,16 @@ const ShopPanel = ({ state, dispatch }: ShopPanelProps) => {
         <div className="grid gap-1">
           {SHOP_STOCK.map((entry, i) => {
             const price = shopPrice(entry, merchant.floor, merchant, state.player);
+            const gone = soldOut(entry, merchant);
             return (
               <button
                 key={entry.name}
                 onClick={() => dispatch({ type: "SHOP_BUY", index: i })}
-                className={`flex justify-between gap-2 text-left px-2 py-2 border border-border hover:border-primary active:bg-primary/20 touch-manipulation ${credits < price ? "opacity-50" : ""}`}
+                disabled={gone}
+                className={`flex justify-between gap-2 text-left px-2 py-2 border border-border hover:border-primary active:bg-primary/20 touch-manipulation ${gone || credits < price ? "opacity-50" : ""}`}
               >
-                <span><span className="text-primary">[{i + 1}]</span> {entry.name} <span className="text-muted-foreground">— {entry.description}</span></span>
-                <span className="text-yellow-400 shrink-0">{price} cr{merchant.haggle === "won" ? " (-20%)" : ""}</span>
+                <span><span className="text-primary">[{i + 1}]</span> {entry.name} <span className="text-muted-foreground">— {entry.description}{entry.stat ? " · one per shop" : ""}</span></span>
+                <span className="text-yellow-400 shrink-0">{gone ? "SOLD OUT" : `${price} cr${merchant.haggle === "won" ? " (-20%)" : ""}`}</span>
               </button>
             );
           })}

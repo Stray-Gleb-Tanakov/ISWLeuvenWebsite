@@ -5,15 +5,22 @@
    ==================================================== */
 
 import type { GameState, GameAction, Player, Enemy, StatusEffect, Qte, QteResult, QteKind, PuzzleType, FxKind } from "./types";
-import { CLASS_DATA, parseFloor, FLOOR_MAPS, FLOOR_NAMES, createRandomEnemy, getAnnoyedLine, TRAP_DATA, createPuzzle, makeLeech, ENEMY_TUNING } from "./data";
+import { CLASS_DATA, parseFloor, floorWalls, FLOOR_MAPS, FLOOR_NAMES, createRandomEnemy, getAnnoyedLine, TRAP_DATA, createPuzzle, makeLeech, ENEMY_TUNING } from "./data";
 import { CLASS_QTE, COPYABLE_QTES, createQte, rmEgg, type QteMods } from "./qte";
-import { SHOP_STOCK, SHOPKEEPERS, shopPrice, creditDrop, terminalCredits, createHaggle, greetingLine, line } from "./merchant";
+import { SHOP_STOCK, SHOPKEEPERS, shopPrice, soldOut, creditDrop, terminalCredits, createHaggle, greetingLine, line } from "./merchant";
 import { PERKS, applyPerk, hasPerk, rollPerkChoices } from "./perks";
 import { taunt, moodOf, setMood, ISW_CHAN_TAG, type TauntKind } from "./iswchan";
 import { chanAiReply, startTalk, talkReducer } from "./talk";
 import { xorReveal } from "./flags";
 import { wallFeatures, LIFT } from "./walls";
 import { spawnRival, stepRival, bumpRival, rivalOnDescend, racing } from "./rival";
+import { startHide, tickHide, seek } from "./hide";
+import { dayLines } from "./calendar";
+import { askQuestion } from "./exam";
+import { flavourEnemy, nextIntent, attackScale, swarmLeft } from "./traits";
+import { planEvent, stepEvent, eventActive } from "./events";
+import { planSideJob, touchRack, stepOn, kills } from "./sidejobs";
+import { isClickPuzzle, KIND_NAME, type TerminalKind, type BugData } from "./terminals";
 import { DIARY } from "./diary";
 import { openConvo, chanTalk, hangUpLine } from "./chanconvo";
 import { qualifiesForEnding, openEnding, endingReply, endingFlag, ENDING_TITLES } from "./ending";
@@ -40,8 +47,8 @@ const DEV_BACKDOOR = { cmd: [115, 117, 100, 111, 32, 105, 100, 100, 113, 100], n
 
 /* ----- Difficulty knobs (combat only, puzzles are untouched) ----- */
 const STATUS_CHANCE = 0.25;      // chance an enemy hit applies its status effect
-const STAIRS_RESTORE = 0.3;      // fraction of max HP/MP restored when descending
-const LEVEL_UP_HEAL = 0.5;       // fraction of max HP restored on level up
+const STAIRS_RESTORE = 0.2;      // fraction of max HP/MP restored when descending (harder pass: was 0.3)
+const LEVEL_UP_HEAL = 0.35;      // fraction of max HP restored on level up (harder pass: was 0.5)
 
 /* ----- Final boss lockdown: a timed cipher at these HP fractions ----- */
 const LOCKDOWN_AT = [0.5, 0.2];
@@ -132,7 +139,8 @@ function hasStatus(effects: StatusEffect[], type: string): boolean {
 }
 
 /* Every floor gets a Leech Bot, and from floor 2 on one enemy is possessed by ISW-Chan */
-function decorateFloor(enemies: Enemy[], floor: number): Enemy[] {
+function decorateFloor(enemiesIn: Enemy[], floor: number): Enemy[] {
+  const enemies = enemiesIn.map((e) => flavourEnemy(e)); // traits and swarms (traits.ts)
   const regular = enemies.filter((e) => !e.isBoss);
   if (regular.length < 2) return enemies;
   const leechIdx = Math.floor(Math.random() * regular.length);
@@ -159,8 +167,8 @@ function decorateFloor(enemies: Enemy[], floor: number): Enemy[] {
 export function createInitialState(): GameState {
   const seed = Math.floor(Math.random() * 0xffffffff);
   const { enemies, npcs, groundItems, doors, puzzles, traps, merchants, uplinks } = parseFloor(0, seed);
-  // Walls never move, so the unshuffled maps are the same for every seed
-  const allMaps = FLOOR_MAPS.map((_, f) => parseFloor(f).cleanMap);
+  // Each run generates its own floors (mapgen.ts): the walls come from the same seed as everything else
+  const allMaps = FLOOR_MAPS.map((_, f) => floorWalls(f, seed));
 
   return {
     mode: "CLASS_SELECT",
@@ -316,7 +324,8 @@ function enemyAttackRoll(enemy: Enemy, player: Player, brace: QteResult | null):
       msgs.push(stolen > 0 ? `🦠 ${enemy.name} siphons ${stolen} credits! (carrying ${enemy.stolen})` : `🦠 ${enemy.name} finds your wallet empty.`);
       return { player: { ...player, credits: player.credits - stolen }, msgs };
     }
-    let damage = Math.max(1, Math.floor((enemy.stats.atk - Math.floor(player.stats.def / 3)) * ENEMY_TUNING.damage));
+    let damage = Math.max(1, Math.floor((enemy.stats.atk - Math.floor(player.stats.def / 3)) * ENEMY_TUNING.damage * attackScale(enemy)));
+    if (enemy.heavy) msgs.push("⚠ A heavy hit.");
     if (crit) damage = damage * 2;
     if (brace === "good") damage = Math.ceil(damage / 2);
     msgs.push(
@@ -382,15 +391,18 @@ export const AGGRO_RANGE = 7;
 function moveEnemies(state: GameState): GameState {
   if (!state.player || state.mode !== "EXPLORE") return state;
   const p = state.player;
+  if (eventActive(state, "surge")) return state; // power surge: nothing moves
   let newPlayer = { ...p, stats: { ...p.stats } };
   let log = [...state.log];
   let combatEnemy: Enemy | null = null;
 
   // If player is stealthed, reduce aggro range
   // she raced you to the stairs and won: this floor was told you're coming
-  const range = state.huntedFloor === p.floor ? AGGRO_RANGE * 2 : AGGRO_RANGE;
+  const range = state.huntedFloor === p.floor || eventActive(state, "alarm") ? AGGRO_RANGE * 2 : AGGRO_RANGE;
   const effectiveAggro = p.stealthMode ? Math.max(2, range - Math.floor(p.stealth / 20)) : range;
 
+  // tiles taken this step (where each enemy ends up), so two never move onto the same one
+  const taken = new Set(state.enemies.filter((e) => e.alive && e.floor === p.floor).map((e) => `${e.x},${e.y}`));
   const movedEnemies = state.enemies.map(e => {
     if (!e.alive || e.floor !== p.floor || combatEnemy) return e;
     const dist = Math.abs(e.x - newPlayer.x) + Math.abs(e.y - newPlayer.y);
@@ -404,7 +416,8 @@ function moveEnemies(state: GameState): GameState {
         { x: e.x + dx, y: e.y + dy },
       ].filter(m => dx !== 0 || m.x !== e.x || dy !== 0 || m.y !== e.y);
       for (const m of moves) {
-        if (isTileFree({ ...state, player: newPlayer }, m.x, m.y, e.floor)) {
+        if (!taken.has(`${m.x},${m.y}`) && isTileFree({ ...state, player: newPlayer }, m.x, m.y, e.floor)) {
+          taken.delete(`${e.x},${e.y}`); taken.add(`${m.x},${m.y}`);
           return { ...e, x: m.x, y: m.y };
         }
       }
@@ -528,12 +541,18 @@ function startRound(state: GameState): (Round & { stunned: boolean }) | { over: 
 }
 
 /* All player damage goes through here: Glass Cannon, exposed (double), Vampiric Code */
+let specialHit = false; // set while a class special resolves: specials hit wide (more against swarms)
 function damageEnemy(enemy: Enemy, damage: number, log: string[], p?: Player): number {
+  if (enemy.shield) { enemy.shield = false; log.push(`◈ ${enemy.name}'s shield takes the whole hit.`); return 0; }
   const boosted = hasPerk(p, "glass_cannon") ? Math.floor(damage * 1.5) : damage;
-  const dealt = hasStatus(enemy.statusEffects, "exposed") ? boosted * 2 : boosted;
+  let dealt = hasStatus(enemy.statusEffects, "exposed") ? boosted * 2 : boosted;
   if (dealt !== boosted) log.push(`🎯 EXPOSED! Double damage: ${dealt}`);
+  if ((enemy.armorHits ?? 0) > 0) { dealt = Math.ceil(dealt / 2); enemy.armorHits! -= 1; log.push(`⛨ Its plating takes half. (${enemy.armorHits} more)`); }
+  if (enemy.swarm && specialHit) { dealt = Math.round(dealt * 1.5); log.push("Your special tears through the swarm."); }
+  const before = swarmLeft(enemy);
   enemy.stats.hp -= dealt;
   tally.dealt += dealt;
+  if (enemy.swarm) { const gone = before - swarmLeft(enemy); if (gone > 0 && enemy.stats.hp > 0) log.push(`${gone} of them go down. ${swarmLeft(enemy)} left.`); }
   if (p && hasPerk(p, "vampiric")) {
     const heal = Math.min(p.stats.maxHp - p.stats.hp, Math.floor(dealt * 0.1));
     if (heal > 0) { p.stats.hp += heal; log.push(`🩸 Vampiric Code drains ${heal} HP`); }
@@ -547,9 +566,14 @@ function isFinalBoss(enemy: Enemy): boolean {
 
 function killEnemy(state: GameState, p: Player, enemy: Enemy, log: string[]): GameState {
   enemy.alive = false;
+  if (enemy.trait === "volatile") {
+    const boom = Math.max(1, Math.round(p.stats.maxHp * 0.12));
+    p.stats.hp = Math.max(1, p.stats.hp - boom);
+    log.push(`✹ ${enemy.name} explodes as it goes down! -${boom} HP`);
+  }
   p.xp += enemy.xpReward;
   log.push(`${enemy.name} destroyed! +${enemy.xpReward} XP`);
-  const drop = creditDrop(!!enemy.isBoss, isFinalBoss(enemy));
+  const drop = creditDrop(!!enemy.isBoss, isFinalBoss(enemy)) * (enemy.bounty ? 3 : 1); // a courier bot: triple
   const credits = hasPerk(p, "credit_miner") ? Math.floor(drop * 1.5) : drop;
   if (credits > 0) {
     p.credits += credits;
@@ -661,6 +685,44 @@ function finishPlayerTurn(state: GameState, p: Player, enemy: Enemy, log: string
     return { ...state, mode: "COMBAT", qte: null, player: p, currentEnemy: enemy, log: log.slice(-LOG_LIMIT) };
   }
 
+  // traits and swarms (traits.ts): it does what its intent said, then decides what's next
+  if (enemy.trait || enemy.swarm) {
+    const intent = enemy.intent ?? "attack";
+    enemy.turns = (enemy.turns ?? 0) + 1;
+    enemy.heavy = false;
+    enemy.intent = nextIntent(enemy);
+    if (intent === "heal") {
+      const heal = Math.min(enemy.stats.maxHp - enemy.stats.hp, Math.round(enemy.stats.maxHp * 0.12));
+      enemy.stats.hp += heal;
+      log.push(`✚ ${enemy.name} patches itself up. (+${heal} HP)`);
+      return { ...state, mode: "COMBAT", qte: null, player: p, currentEnemy: enemy, log: log.slice(-LOG_LIMIT) };
+    }
+    if (intent === "shield") {
+      enemy.shield = true;
+      log.push(`◈ ${enemy.name} raises a shield. Your next hit won't land.`);
+      return { ...state, mode: "COMBAT", qte: null, player: p, currentEnemy: enemy, log: log.slice(-LOG_LIMIT) };
+    }
+    if (intent === "double") {
+      log.push(`» ${enemy.name} attacks twice!`);
+      let hp = p;
+      for (let i = 0; i < 2; i++) {
+        const r = enemyAttackRoll(enemy, hp, null);
+        log.push(...r.msgs);
+        hp = r.player;
+        if (hp.stats.hp <= 0) return die(state, hp, log);
+      }
+      return { ...state, mode: "COMBAT", qte: null, player: hp, currentEnemy: enemy, log: log.slice(-LOG_LIMIT) };
+    }
+    if (intent === "heavy") {
+      enemy.heavy = true; // the next attack hits harder, and you get to brace for it
+      tally.braces += 1;
+      return {
+        ...state, mode: "QTE", qte: createQte("brace", p.floor, Math.random, qteMods(p)), player: p, currentEnemy: enemy,
+        log: [...log, `⚠ ${enemy.name} winds up a HEAVY attack... BRACE! [SPACE]`].slice(-LOG_LIMIT),
+      };
+    }
+  }
+
   // A Leech Bot with your credits tries to run: catch it with the Grab QTE
   if (enemy.behavior === "leech" && (enemy.stolen ?? 0) > 0 && !enemy.grabbed && Math.random() < LEECH_FLEE_CHANCE) {
     return {
@@ -696,6 +758,10 @@ const QTE_INSTRUCTIONS: Record<string, string> = {
 /* Class special, scaled by how well the QTE went. Keyed by QTE kind so the
    Script Kiddie can borrow any of them. */
 function applySpecial(p: Player, enemy: Enemy, log: string[], qte: Qte, result: QteResult, accuracy: number) {
+  specialHit = true;
+  try { applySpecialInner(p, enemy, log, qte, result, accuracy); } finally { specialHit = false; }
+}
+function applySpecialInner(p: Player, enemy: Enemy, log: string[], qte: Qte, result: QteResult, accuracy: number) {
   const tag = result === "perfect" ? " ★PERFECT★" : result === "miss" ? " (fumbled)" : "";
   if (p.className === "Script Kiddie") log.push(">> COPY-PASTE EXPLOIT: borrowing someone else's moves...");
   switch (qte.kind) {
@@ -716,7 +782,7 @@ function applySpecial(p: Player, enemy: Enemy, log: string[], qte: Qte, result: 
         log.push(`>> OVERCLOCK BACKFIRE! The surge hits you for ${backfire} damage <<`);
         break;
       }
-      const mult = result === "perfect" ? 3.5 : 3;
+      const mult = result === "perfect" ? 3 : 2.5; // (was 3.5 / 3 with no cooldown: three of them deleted HYDRA)
       const recoil = result === "perfect" ? 0 : Math.floor(p.stats.atk * 0.6);
       const dealt = damageEnemy(enemy, Math.max(1, Math.floor(p.stats.atk * mult) - Math.floor(enemy.stats.def / 3)), log, p);
       p.stats.hp = Math.max(1, p.stats.hp - recoil);
@@ -811,16 +877,43 @@ export const HER_HANDS_CHANCE = 0.12;
 export const HER_HANDS_AFFECTION = 90;
 const COMBAT_ACTIONS = new Set(["ATTACK", "SPECIAL", "SKILL", "USE_ITEM"]);
 
+/* What she types when she's cold (most just waste your turn; a couple cost you something) */
+const SABOTAGE: { cmd: string; say: string; effect?: "item" | "hurt" }[] = [
+  { cmd: "pet", say: "oops. wrong window. :)" },
+  { cmd: ":q!", say: "...that was supposed to quit vim. it didn't. it never does." },
+  { cmd: "git push --force", say: "i force-pushed your turn into the void." },
+  { cmd: "sleep 10", say: "nap time. for you. not for it." },
+  { cmd: "ping nexus", say: "64 bytes from nexus: time=0.1ms. he says hi." },
+  { cmd: "echo \"i am bad at this\"", say: "> i am bad at this. ...the computer agrees." },
+  { cmd: "while(true){}", say: "oops. infinite loop. your turn's stuck in it." },
+  { cmd: "DROP TABLE inventory;", say: "one of your heals is gone. bobby tables says hi.", effect: "item" },
+  { cmd: "sudo rm -rf ./your_confidence", say: "deleted. it was small anyway.", effect: "hurt" },
+];
+/* ...and when she adores you */
+const HELP: { cmd: string; say: string }[] = [
+  { cmd: "attack --crit --no-mercy", say: "like that." },
+  { cmd: "kill -9 $(pgrep enemy)", say: "signal 9. it doesn't get to argue." },
+  { cmd: "git revert HEAD~1 --their-hp", say: "reverted. it never had that HP. trust me." },
+  { cmd: "sudo make it_hurt", say: "built from source. with love." },
+];
+
 function herHands(state: GameState): GameState | null {
   const aff = state.iswAffection ?? 30;
   const good = aff >= HER_HANDS_AFFECTION;
   if (!good && moodOf(aff) !== "cold") return null;
   const { p, enemy, log } = copyRound(state);
   const id = (state.chanTyped?.id ?? 0) + 1;
+  const pick = <T,>(list: T[]) => list[Math.floor(Math.random() * list.length)];
   log.push("", ">> Your input box gets shoved aside. Someone else is typing. <<");
   if (!good) {
-    log.push("[ISW-Chan] > pet", "[ISW-Chan] oops. wrong window. :)", "Your turn is gone.");
-    return { ...finishPlayerTurn({ ...state, chanTyped: { text: "pet", good: false, id } }, p, enemy, log), chanTyped: { text: "pet", good: false, id } };
+    const heals = p.inventory.findIndex((i) => i.type === "heal");
+    const options = SABOTAGE.filter((o) => o.effect !== "item" || heals >= 0);
+    const bad = pick(options);
+    log.push(`[ISW-Chan] > ${bad.cmd}`, `[ISW-Chan] ${bad.say}`);
+    if (bad.effect === "item") p.inventory = p.inventory.filter((_, i) => i !== heals);
+    if (bad.effect === "hurt") { const ouch = Math.max(1, Math.round(p.stats.maxHp * 0.05)); p.stats.hp = Math.max(1, p.stats.hp - ouch); log.push(`-${ouch} HP`); }
+    log.push("Your turn is gone.");
+    return { ...finishPlayerTurn(state, p, enemy, log), chanTyped: { text: bad.cmd, good: false, id } };
   }
   if (p.stats.hp < p.stats.maxHp * 0.5) {
     const heal = Math.round(p.stats.maxHp * 0.3);
@@ -828,10 +921,11 @@ function herHands(state: GameState): GameState | null {
     log.push("[ISW-Chan] > sudo heal --you", `[ISW-Chan] sit still. (+${heal} HP)`);
     return { ...finishPlayerTurn(state, p, enemy, log), chanTyped: { text: "sudo heal --you", good: true, id } };
   }
+  const help = pick(HELP);
   const dealt = damageEnemy(enemy, Math.max(8, p.stats.atk * 2 + p.stats.int), log, p);
-  log.push("[ISW-Chan] > attack --crit --no-mercy", `[ISW-Chan] like that. (${dealt} damage)`);
+  log.push(`[ISW-Chan] > ${help.cmd}`, `[ISW-Chan] ${help.say} (${dealt} damage)`);
   const after = enemy.stats.hp <= 0 ? killEnemy(state, p, enemy, log) : finishPlayerTurn(state, p, enemy, log);
-  return { ...after, chanTyped: { text: "attack --crit --no-mercy", good: true, id } };
+  return { ...after, chanTyped: { text: help.cmd, good: true, id } };
 }
 
 /* ----- NEXUS ARENA -----
@@ -945,6 +1039,88 @@ function arenaAfter(state: GameState): GameState {
   return { ...state, arena, log: log.slice(-LOG_LIMIT) };
 }
 
+/* ----- FIGHTS ON THE MAP -----
+   In first person there's no separate fight: it happens where you are. You hit what you're facing
+   (turning is free), everything standing next to you attacks, the rest of the floor keeps coming,
+   and you can step back to pull one away or break off. NEXUS keeps his own arena. */
+const STEPS8 = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
+const onMapFight = (s: GameState) => !!s.onMap && !s.talk && !!s.player && !!s.currentEnemy && !isFinalBoss(s.currentEnemy);
+const adjacentFoes = (s: GameState, exceptId?: string) => {
+  const p = s.player!;
+  return s.enemies.filter((e) => e.alive && e.floor === p.floor && e.id !== exceptId && Math.max(Math.abs(e.x - p.x), Math.abs(e.y - p.y)) === 1);
+};
+/* the enemy you're fighting, written back into the floor's list (its HP, its shield...) */
+const syncEngaged = (s: GameState): GameState => (s.currentEnemy ? { ...s, enemies: s.enemies.map((e) => (e.id === s.currentEnemy!.id ? { ...s.currentEnemy! } : e)) } : s);
+
+/* who is right in front of you */
+function facedFoe(s: GameState) {
+  const p = s.player!;
+  const [dx, dy] = STEPS8[s.facing ?? 2];
+  return s.enemies.find((e) => e.alive && e.floor === p.floor && e.x === p.x + dx && e.y === p.y + dy);
+}
+
+/* everyone else next to you gets a swing at you (plain attacks) */
+function othersAttack(s: GameState): GameState {
+  if (s.mode !== "COMBAT" || !s.player) return s;
+  let p = s.player;
+  const log = [...s.log];
+  for (const e of adjacentFoes(s, s.currentEnemy?.id)) {
+    if (hasStatus(e.statusEffects, "stun")) continue;
+    const r = enemyAttackRoll({ ...e, stats: { ...e.stats } }, p, null);
+    log.push(...r.msgs.filter((m) => !m.includes(" rolls: d20")));
+    p = r.player;
+    if (p.stats.hp <= 0) return die({ ...s, log }, p, log, e.name);
+  }
+  return { ...s, player: p, log: log.slice(-LOG_LIMIT) };
+}
+
+/* the rest of the floor closes in, one step (they join the fight when they reach you) */
+function othersCloseIn(s: GameState): GameState {
+  const p = s.player!;
+  let enemies = s.enemies;
+  let joined = 0;
+  for (const e of s.enemies) {
+    if (!e.alive || e.floor !== p.floor || e.id === s.currentEnemy?.id || e.isBoss) continue;
+    const d = Math.abs(e.x - p.x) + Math.abs(e.y - p.y);
+    if (d <= 1 || d > AGGRO_RANGE) continue;
+    const dx = Math.sign(p.x - e.x), dy = Math.sign(p.y - e.y);
+    const occupied = (x: number, y: number) => enemies.some((o) => o.alive && o.floor === p.floor && o.x === x && o.y === y) || (x === p.x && y === p.y);
+    const to = [{ x: e.x + dx, y: e.y }, { x: e.x, y: e.y + dy }, { x: e.x + dx, y: e.y + dy }]
+      .find((t) => (t.x !== e.x || t.y !== e.y) && isWalkable(s, t.x, t.y, p.floor) && !occupied(t.x, t.y));
+    if (!to) continue;
+    enemies = enemies.map((o) => (o.id === e.id ? { ...o, ...to } : o));
+    if (Math.max(Math.abs(to.x - p.x), Math.abs(to.y - p.y)) === 1) joined++;
+  }
+  const out = { ...s, enemies };
+  return joined ? { ...out, log: [...out.log, joined === 1 ? "Something else reaches you and joins in." : `${joined} more reach you and join in.`].slice(-LOG_LIMIT) } : out;
+}
+
+function stepBack(s: GameState): GameState {
+  const p = s.player!;
+  const [dx, dy] = STEPS8[s.facing ?? 2];
+  const to = { x: p.x - dx, y: p.y - dy };
+  if (!isWalkable(s, to.x, to.y, p.floor) || !isTileFree(s, to.x, to.y, p.floor)) {
+    return { ...s, log: addLog(s, "No room behind you to back into.") };
+  }
+  let next: GameState = syncEngaged({ ...s, player: { ...p, ...to } });
+  next = { ...next, log: addLog(next, "You step back.") };
+  // whoever was on you follows; others keep coming
+  const engaged = next.enemies.find((e) => e.id === s.currentEnemy!.id);
+  next = othersCloseIn({ ...next, currentEnemy: null });
+  if (engaged) {
+    const e = next.enemies.find((o) => o.id === engaged.id)!;
+    const ddx = Math.sign(to.x - e.x), ddy = Math.sign(to.y - e.y);
+    const chase = { x: e.x + ddx, y: e.y + ddy };
+    if (isWalkable(next, chase.x, chase.y, p.floor) && isTileFree(next, chase.x, chase.y, p.floor) && !(chase.x === to.x && chase.y === to.y)) {
+      next = { ...next, enemies: next.enemies.map((o) => (o.id === e.id ? { ...o, ...chase } : o)) };
+    }
+  }
+  const near = adjacentFoes(next);
+  if (!near.length) return { ...next, mode: "EXPLORE", currentEnemy: null, log: addLog(next, "You back off. Nothing's close enough to fight.") };
+  const keep = near.find((e) => e.id === s.currentEnemy!.id) ?? near[0];
+  return { ...next, currentEnemy: { ...keep, stats: { ...keep.stats }, statusEffects: [...keep.statusEffects] } };
+}
+
 export function gameReducer(state: GameState, action: GameAction): GameState {
   pendingFx = null;
   tally = { dealt: 0, taken: 0, stolen: 0, spent: 0, braces: 0, perfectBraces: 0 };
@@ -959,6 +1135,21 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     if (r?.pass) state = r.pass;
     if (r?.handled) arenaHandled = r.handled;
   }
+  // the screen tells us which way you look, and whether you're in first person
+  if (action.type === "SET_FACING") return state.facing === action.facing ? state : { ...state, facing: action.facing };
+  if (action.type === "SET_VIEW") return state.onMap === action.firstPerson ? state : { ...state, onMap: action.firstPerson };
+  // fights on the map: stepping back, and hitting what you're facing
+  if (state.mode === "COMBAT" && onMapFight(state)) {
+    if (action.type === "STEP_BACK") return stepBack(state);
+    if (action.type === "ATTACK" || action.type === "SPECIAL") {
+      const target = facedFoe(state);
+      if (!target) return { ...state, log: addLog(state, "There's nothing in front of you. Turn to face it (←/→).") };
+      if (target.id !== state.currentEnemy!.id) { // switch to the one you're facing
+        const synced = syncEngaged(state);
+        state = { ...synced, currentEnemy: { ...target, stats: { ...target.stats }, statusEffects: [...target.statusEffects] } };
+      }
+    }
+  }
   // her hands on your keyboard (not in the talk run: there she has her own ways)
   const herMood = state.iswAffection ?? 30;
   if (state.mode === "COMBAT" && state.player && state.currentEnemy && !state.talk && COMBAT_ACTIONS.has(action.type)
@@ -966,23 +1157,83 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     const took = herHands(state);
     if (took) return took;
   }
+  // hide and seek: walking into a rack is looking at it
+  if (action.type === "MOVE" && state.mode === "EXPLORE" && state.player
+    && state.maps[state.player.floor][state.player.y + action.dy]?.[state.player.x + action.dx] === "#") {
+    const at = { x: state.player.x + action.dx, y: state.player.y + action.dy };
+    const seeking = state.hide?.status === "hiding" ? seek(state, at.x, at.y) : state;
+    const touched = touchRack(seeking, at.x, at.y); // a side job's hung rack
+    if (touched !== state) return touched;
+  }
   // the race: walking into her fake runner doesn't move you
   // (once she's won and is waiting on the stairs, she steps aside: you can still go down)
   if (action.type === "MOVE" && state.mode === "EXPLORE" && state.player && racing(state.rival) && state.rival.floor === state.player.floor && !state.rival.ahead
     && state.rival.x === state.player.x + action.dx && state.rival.y === state.player.y + action.dy) return bumpRival(state);
   let next = arenaHandled ?? reduce(state, action);
+  // a narrated run: even walking into a wall gets a line
+  if (next === state && state.narrated && action.type === "MOVE" && state.mode === "EXPLORE" && state.player
+    && state.maps[state.player.floor][state.player.y + action.dy]?.[state.player.x + action.dx] === "#") {
+    const line = "[ISW-Chan] you walked forward. bravely. into a wall.";
+    return state.log[state.log.length - 1] === line ? state : { ...state, log: [...state.log, line].slice(-LOG_LIMIT) };
+  }
   if (next === state) return state;
+  // fights on the map: after your turn, the others next to you swing, and the rest close in
+  if (onMapFight(state) && ARENA_TURN_ACTIONS.has(action.type) && next.mode === "COMBAT" && next.player) {
+    next = othersCloseIn(othersAttack(next));
+  }
+  // ...and when the one you were fighting goes down, the next one next to you takes its place
+  if (state.onMap && state.mode === "COMBAT" && next.mode === "EXPLORE" && action.type !== "FLEE" && next.player && !next.talk && state.currentEnemy && !isFinalBoss(state.currentEnemy)) {
+    const near = adjacentFoes(next);
+    if (near.length) next = { ...next, mode: "COMBAT", currentEnemy: { ...near[0], stats: { ...near[0].stats }, statusEffects: [...near[0].statusEffects] },
+      log: [...next.log, `${near[0].name} is still on you.`].slice(-LOG_LIMIT) };
+  }
   // the NEXUS fight: after a turn that counted, he moves (or the floor goes)
   const countedTurn = arenaHandled ? action.type !== "ARENA_TURN" : ARENA_TURN_ACTIONS.has(action.type);
   if (next.arena && next.currentEnemy && isFinalBoss(next.currentEnemy) && next.mode === "COMBAT" && countedTurn) next = arenaAfter(next);
   if (next.arena && (!next.currentEnemy || next.mode === "EXPLORE")) next = { ...next, arena: undefined }; // fight over
+  // her pop quiz: when she's curious about you, about 12 steps into some floors she stops you
+  if (action.type === "MOVE" && state.player && next.player && next.mode === "EXPLORE" && !next.talk && moodOf(next.iswAffection) === "curious") {
+    const asked = next.quiz?.asked ?? [];
+    const floor = next.player.floor;
+    if (!asked.includes(floor)) {
+      const stepsIn = next.player.floor > state.player.floor || next.quiz?.floor !== floor ? 0 : (next.quiz?.stepsIn ?? 0) + 1;
+      if (stepsIn === 12 && Math.random() < 0.4) {
+        const { q, options } = askQuestion();
+        next = { ...next, mode: "QUIZ", quiz: { q: q.q, options, answer: q.answer, floor, stepsIn, asked: [...asked, floor] },
+          log: [...next.log, "", "[ISW-Chan] hold on. pop quiz.", `[ISW-Chan] ${q.q}`, ...options.map((o, i) => `  [${i + 1}] ${o}`)].slice(-LOG_LIMIT) };
+      } else next = { ...next, quiz: { ...(next.quiz ?? { q: "", options: [], answer: "", asked }), floor, stepsIn, asked: stepsIn === 12 ? [...asked, floor] : asked } };
+    }
+  }
+  // floor events (events.ts): planned when a floor starts, sprung when you've walked far enough
+  if (action.type === "SELECT_CLASS" && next.mode === "EXPLORE") next = planSideJob(planEvent(next, 0), 0);
+  if (action.type === "MOVE" && state.player && next.player && !next.talk) {
+    if (next.player.floor > state.player.floor) next = planSideJob(planEvent(next, next.player.floor), next.player.floor);
+    else if (next.player.x !== state.player.x || next.player.y !== state.player.y) next = stepOn(stepEvent(next));
+  }
+  // side job "clear": count what went down on this floor
+  if (next.sideJob && next.player && !next.talk) {
+    const f = next.player.floor;
+    const down = next.enemies.filter((e) => e.floor === f && !e.alive && state.enemies.some((o) => o.id === e.id && o.alive)).length;
+    if (down) next = kills(next, down);
+  }
+  // hide and seek: a new floor might be the one; every step counts down
+  if (action.type === "MOVE" && state.player && next.player) {
+    if (next.player.floor > state.player.floor) {
+      next = startHide(next);
+      // she's cold with you: sometimes a floor's lights just... don't come on
+      if (moodOf(next.iswAffection) === "cold" && !next.talk && Math.random() < 0.35) {
+        next = { ...next, darkFloor: next.player!.floor, log: [...next.log, ">> The lights on this floor don't come on. <<", "[ISW-Chan] oops. power cut. :)"].slice(-LOG_LIMIT) };
+      }
+    }
+    else if (next.player.x !== state.player.x || next.player.y !== state.player.y) next = tickHide(next);
+  }
   // ...and every step you take, she takes one too (or wins / loses the floor when you go down)
   if (action.type === "MOVE" && state.player && next.player && racing(state.rival)) {
     if (next.player.floor > state.player.floor) next = rivalOnDescend(state, next);
     else if (next.player.x !== state.player.x || next.player.y !== state.player.y) next = stepRival(next);
   }
   // a terminal opens: if she adores you, half the answer is already typed; if she's cold, garbage is
-  if (next.mode === "PUZZLE" && state.mode !== "PUZZLE" && next.currentPuzzle && !next.talk) {
+  if (next.mode === "PUZZLE" && state.mode !== "PUZZLE" && next.currentPuzzle && !next.talk && !isClickPuzzle(next.currentPuzzle)) {
     const aff = next.iswAffection ?? 30;
     if (aff >= HER_HANDS_AFFECTION) {
       const half = next.currentPuzzle.plainText.slice(0, Math.ceil(next.currentPuzzle.plainText.length / 2));
@@ -993,6 +1244,25 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
   }
   // a new run: sometimes somebody else connects too
   if (action.type === "SELECT_CLASS" && next.mode === "EXPLORE" && action.rival) next = spawnRival(next); // the screen rolls for it (RIVAL_CHANCE)
+  if (action.type === "SELECT_CLASS" && next.mode === "EXPLORE" && action.narrated) {
+    next = { ...next, narrated: true, log: [...next.log, "", "[ISW-Chan] today i'm narrating your run. sit back. this'll be good."].slice(-LOG_LIMIT) };
+  }
+  // she knows what time it is (calendar.ts: the screen reads your clock and passes it in)
+  if (action.type === "SELECT_CLASS" && next.mode === "EXPLORE" && action.today) {
+    const t = action.today;
+    const lines = [
+      ...(t.chanPicked ? [`[ISW-Chan] you're the ${action.className} today. you look like a ${action.className}.`] : []),
+      ...(t.quizzed ? ["[ISW-Chan] you passed my quiz. don't get cocky. one run."] : []),
+      ...(t.clock ? [`[ISW-Chan] ${t.clock}`] : []),
+      ...dayLines(t.day ?? null).map((l) => `[ISW-Chan] ${l}`),
+    ];
+    let p = next.player!;
+    if (t.day === "birthday") {
+      const cake = { name: "Birthday Cake", description: "Her birthday. Restores 50 HP.", type: "heal" as const, value: 50 };
+      p = { ...p, inventory: [...p.inventory, { ...cake, id: "cake-1" }, { ...cake, id: "cake-2" }] };
+    }
+    next = { ...next, player: p, birthday: t.day === "birthday", log: [...next.log, ...lines].slice(-LOG_LIMIT) };
+  }
   next = chanMeddles(state, next, action);
 
   // Level-ups wait for a calm moment to offer their perk
@@ -1028,7 +1298,7 @@ function reduce(state: GameState, action: GameAction): GameState {
     /* === CLASS SELECTION === */
     case "SELECT_CLASS": {
       const cls = CLASS_DATA[action.className];
-      const { playerStart } = parseFloor(0);
+      const { playerStart } = parseFloor(0, state.seed);
       const player: Player = {
         className: action.className,
         stats: { ...cls.stats },
@@ -1054,7 +1324,8 @@ function reduce(state: GameState, action: GameAction): GameState {
         drone: null,
       };
       if (action.className === "Social Engineer") {
-        return startTalk({ ...state, player, flagsFound: action.flagsFound ?? 0, iswAffection: action.affection, seenDead: action.seenDead, graves: action.graves });
+        // the talk run's rooms are placed on the hand-drawn floors, not the generated ones
+        return startTalk({ ...state, maps: FLOOR_MAPS.map((_, f) => floorWalls(f)), player, flagsFound: action.flagsFound ?? 0, iswAffection: action.affection, seenDead: action.seenDead, graves: action.graves });
       }
       return {
         ...state,
@@ -1093,6 +1364,45 @@ function reduce(state: GameState, action: GameAction): GameState {
         "[ISW-Chan] ...thank you for staying until the end.", "Somewhere far above you, the whole B-block goes quiet.", "", ">>> SYSTEM FAILURE — EVERYTHING DIED <<<", "Press [R] to restart.");
       return { ...state, mode: "GAME_OVER", player: p, currentEnemy: null, qte: null, runStats: { ...state.runStats, killedBy: "her plug" }, log };
     }
+
+    case "QUIZ_ANSWER": {
+      if (state.mode !== "QUIZ" || !state.quiz || !state.player) return state;
+      const q = state.quiz;
+      const p = state.player;
+      const pick = q.options[action.index];
+      if (pick === undefined) return state;
+      if (pick === q.answer) {
+        // right: every locked door on this floor opens, and a little something
+        const doors = state.doors.map((d) => (d.floor === p.floor ? { ...d, locked: false } : d));
+        const maps = state.maps.map((m, i) => (i !== p.floor ? m : m.map((row) => row.replace(/D/g, "."))));
+        return { ...state, mode: "EXPLORE", doors, maps, player: { ...p, credits: p.credits + 25 },
+          log: addLog(state, `> ${pick}`, "[ISW-Chan] ...correct. fine. the doors on this floor are open. here, credits. (+25)", "") };
+      }
+      // wrong: she locks you in with something
+      const map = state.maps[p.floor];
+      const spot = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({ x: p.x + dx, y: p.y + dy })).find((t) => isTileFree(state, t.x, t.y, p.floor) && map[t.y]?.[t.x] === ".");
+      const out: GameState = { ...state, mode: "EXPLORE", log: addLog(state, `> ${pick}`, `[ISW-Chan] wrong. it's "${q.answer}". study harder.`) };
+      if (!spot) return out;
+      const foe = createRandomEnemy(p.floor, spot.x, spot.y, `quiz-${state.turnCount}`);
+      return { ...out, mode: "COMBAT", enemies: [...out.enemies, foe], currentEnemy: foe,
+        log: [...out.log, "[ISW-Chan] i'm locking you in with something. as a learning experience.", "", "═══ COMBAT ═══", `${foe.name} [HP:${foe.stats.hp}/${foe.stats.maxHp} AC:${foe.ac}]`, "[A]ttack  [Q] Special  [F]lee  [4-9] Use item", ""].slice(-LOG_LIMIT) };
+    }
+
+    case "TOUCH_RACK":
+      if (state.mode !== "EXPLORE") return state;
+      return touchRack(state.hide?.status === "hiding" ? seek(state, action.x, action.y) : state, action.x, action.y);
+
+    case "SEEK":
+      return state.mode === "EXPLORE" ? seek(state, action.x, action.y) : state;
+
+    case "SHRINE_SOLVED":
+      if (state.mode !== "SHRINE") return state;
+      return { ...state, shrineFound: true, log: addLog(state, "", ...SHRINE_LINES.slice(1),
+        `[ISW-Chan] ...you found it. Don't tell anyone. ${xorReveal(SHRINE_NOTE, "shrine")}`, "") };
+
+    case "SHRINE_LEAVE":
+      if (state.mode !== "SHRINE") return state;
+      return { ...state, mode: "EXPLORE", log: addLog(state, "You squeeze back out. The panel swings shut behind you.") };
 
     case "SYNC_AFFECTION":
       return state.player ? { ...state, iswAffection: action.affection } : state;
@@ -1136,7 +1446,9 @@ function reduce(state: GameState, action: GameAction): GameState {
           currentPuzzle: puzzle,
           puzzleInput: "",
           player: stealthUpdate,
-          log: addLog(state, "", "═══ TERMINAL HACK ═══", `Type: ${puzzle.type.toUpperCase()} cipher`, puzzle.hint, "", "Type the decrypted answer. [ESC] to quit."),
+          log: isClickPuzzle(puzzle)
+            ? addLog(state, "", `═══ TERMINAL: ${KIND_NAME[puzzle.type as TerminalKind]} ═══`, puzzle.hint, "[ESC] to quit.")
+            : addLog(state, "", "═══ TERMINAL HACK ═══", `Type: ${puzzle.type.toUpperCase()} cipher`, puzzle.hint, "", "Type the decrypted answer. [ESC] to quit."),
         };
       }
 
@@ -1192,6 +1504,11 @@ function reduce(state: GameState, action: GameAction): GameState {
       }
 
       if (!isWalkable(state, nx, ny, p.floor)) return state;
+
+      // ISW-Chan's shrine: the worn panel gives, and you squeeze into a room behind it (ShrineRoom.tsx)
+      if (state.maps[p.floor][ny]?.[nx] === SHRINE_WALL) {
+        return { ...state, mode: "SHRINE", player: stealthUpdate, log: addLog(state, "", SHRINE_LINES[0], "[ISW-Chan] ...hey. HEY. that's private.", "") };
+      }
 
       // The stairwell is locked while this floor's mini-boss lives
       const guard = state.maps[p.floor][ny]?.[nx] === ">" ? stairGuard(state, p.floor) : undefined;
@@ -1309,13 +1626,7 @@ function reduce(state: GameState, action: GameAction): GameState {
         }
       }
 
-      // ISW-Chan's shrine
-      let shrineFound = state.shrineFound;
-      if (state.maps[p.floor][ny]?.[nx] === SHRINE_WALL) {
-        newLog = addLog({ ...state, log: newLog }, "", ...SHRINE_LINES,
-          `[ISW-Chan] ...you found it. Don't tell anyone. ${xorReveal(SHRINE_NOTE, "shrine")}`, "");
-        shrineFound = true;
-      }
+      const shrineFound = state.shrineFound; // (found in the shrine room now: SHRINE_SOLVED)
 
       // Check for stairs
       const map = state.maps[p.floor];
@@ -1364,7 +1675,7 @@ function reduce(state: GameState, action: GameAction): GameState {
           traps: [...newTraps, ...parsed.traps],
           merchants: [...state.merchants, ...parsed.merchants],
           uplinks: [...state.uplinks, ...parsed.uplinks],
-          log: addLog({ ...state, log: newLog }, "", `>>> Descending to ${FLOOR_NAMES[nextFloor]} <<<`, viaLift ? ">> The lift skips the checkpoint. Nothing restored. <<" : ">> Checkpoint: 30% HP & MP restored <<", ...[nextFloor === 1 ? "[ISW-Chan] I hid something of mine in this floor's walls. Behind the worn one. ...Forget I said that." : taunt("floor", p.className)].filter((t): t is string => !!t), ""),
+          log: addLog({ ...state, log: newLog }, "", `>>> Descending to ${FLOOR_NAMES[nextFloor]} <<<`, viaLift ? ">> The lift skips the checkpoint. Nothing restored. <<" : ">> Checkpoint: 20% HP & MP restored <<", ...[nextFloor === 1 ? "[ISW-Chan] I hid something of mine in this floor's walls. Behind the worn one. ...Forget I said that." : taunt("floor", p.className)].filter((t): t is string => !!t), ""),
           turnCount: state.turnCount + 1,
           liftRide: viaLift ? (state.liftRide ?? 0) + 1 : state.liftRide,
           liftsTaken: lifts,
@@ -1706,7 +2017,8 @@ function reduce(state: GameState, action: GameAction): GameState {
         const credits = Math.floor(terminalCredits(puzzle.floor) * (hasPerk(state.player, "credit_miner") ? 1.5 : 1));
         p.xp += puzzle.rewardXp;
         p.credits += credits;
-        let log = addLog(state, "", `>>> DECRYPTED: ${puzzle.plainText} <<<`, `+${puzzle.rewardXp} XP!`, `💰 +${credits} credits`);
+        let log = addLog(state, "", isClickPuzzle(puzzle) ? ">>> ACCESS GRANTED <<<" : `>>> DECRYPTED: ${puzzle.plainText} <<<`, `+${puzzle.rewardXp} XP!`, `💰 +${credits} credits`);
+        if (puzzle.type === "bug") log = [...log, `(the bug: ${(puzzle.data as BugData).why})`];
         if (puzzle.reward) {
           p.inventory = [...p.inventory, puzzle.reward];
           log = [...log, `Reward: ${puzzle.reward.name}`];
@@ -1716,7 +2028,7 @@ function reduce(state: GameState, action: GameAction): GameState {
         const runStats = { ...state.runStats, creditsEarned: state.runStats.creditsEarned + credits };
         return { ...state, mode: "EXPLORE", player: lvlP, currentPuzzle: null, puzzleInput: "", puzzles: newPuzzles, log: lvlLog, runStats };
       }
-      return { ...state, puzzleInput: "", log: addLog(state, `Wrong! "${state.puzzleInput}" is incorrect. Try again.`) };
+      return { ...state, puzzleInput: "", log: addLog(state, isClickPuzzle(puzzle) ? "Wrong. Try again." : `Wrong! "${state.puzzleInput}" is incorrect. Try again.`) };
     }
 
     case "PUZZLE_QUIT": {
@@ -1782,17 +2094,21 @@ function reduce(state: GameState, action: GameAction): GameState {
       const merchant = state.merchants.find(m => m.id === state.currentMerchant);
       const entry = SHOP_STOCK[action.index];
       if (!merchant || !entry) return state;
+      if (soldOut(entry, merchant)) return { ...state, shopLine: "That one's gone. One per customer. Even you." };
       const price = shopPrice(entry, merchant.floor, merchant, state.player);
       if (state.player.credits < price) {
         return { ...state, shopLine: line("tooPoor") };
       }
       const p = { ...state.player, stats: { ...state.player.stats }, credits: state.player.credits - price };
       if (entry.item) p.inventory = [...p.inventory, { ...entry.item, id: `${merchant.id}-${merchant.purchases}` }];
-      if (entry.stat) p.stats[entry.stat.key] += entry.stat.value;
+      if (entry.stat) {
+        p.stats[entry.stat.key] += entry.stat.value;
+        p.modsBought = { ...p.modsBought, [entry.stat.key]: (p.modsBought?.[entry.stat.key] ?? 0) + 1 };
+      }
       tally.spent += price;
       return {
         ...state, player: p,
-        merchants: withMerchant(state, m => ({ ...m, purchases: m.purchases + 1 })),
+        merchants: withMerchant(state, m => ({ ...m, purchases: m.purchases + 1, soldOut: entry.stat ? [...(m.soldOut ?? []), entry.name] : m.soldOut })),
         shopLine: line("bought"),
         log: addLog(state, `Bought ${entry.name} for ${price} credits. (${p.credits} left)`),
       };

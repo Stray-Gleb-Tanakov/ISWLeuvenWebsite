@@ -127,10 +127,11 @@ const fromTalk = (key: string, color: string): EnemyArt => ({
 });
 
 export function enemyArt(e: Enemy): EnemyArt {
-  const n = e.name.replace(/^ISW-Chan \/\/ /, ""); // possessed: still the same body (the panel tints it pink)
+  const n = e.name.replace(/^ISW-Chan \/\/ /, "").replace(/ swarm$/, ""); // possessed: still the same body (the panel tints it pink); a swarm: lots of the same
   if (e.behavior === "leech" || n.startsWith("Leech")) return fromTalk("leech", "text-green-300");
   if (n.startsWith("NEXUS")) return fromTalk("nexus", "text-red-400");
   if (n.startsWith("HYDRA")) return fromTalk("hydra", "text-green-300");
+  if (n === "Courier Bot") return fromTalk("drone", "text-yellow-300"); // a floor event (events.ts): carrying credits
   if (n === "Security Drone") return fromTalk("drone", "text-sky-300");
   if (n === "Biohazard Drone") return fromTalk("drone", "text-lime-300");
   if (n === "Corrupt Process") return fromTalk("process", "text-pink-200");

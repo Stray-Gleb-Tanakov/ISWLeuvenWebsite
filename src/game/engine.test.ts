@@ -84,13 +84,14 @@ describe("combat flow", () => {
     randomQueue();
     const s = gameReducer(start, { type: "ATTACK" });
     expect(s.mode).toBe("COMBAT");
-    expect(s.player!.stats.hp).toBeLessThan(200);
+    expect(s.player!.stats.hp).toBeLessThan(start.player!.stats.hp); // it hit you
   });
 
   it("about 30% of attacks can be braced", () => {
     let braced = 0;
+    const run = startedRun(); // one run is enough: it's the attacks that are random (a new run builds 5 big floors)
     for (let i = 0; i < 400; i++) {
-      if (gameReducer(inCombat(startedRun(), { hp: 999 }), { type: "ATTACK" }).mode === "QTE") braced++;
+      if (gameReducer(inCombat(run, { hp: 999 }), { type: "ATTACK" }).mode === "QTE") braced++;
     }
     expect(braced).toBeGreaterThan(80);
     expect(braced).toBeLessThan(160);
@@ -234,6 +235,19 @@ describe("merchant", () => {
     return gameReducer(placed, { type: "MOVE", dx: 1, dy: 0 });
   }
 
+  it("stat mods: one per shop, and each one this run costs more (no more ten Blade Mods in a row)", () => {
+    let s = atShop(1500);
+    const blade = SHOP_STOCK.findIndex((e) => e.name === "Blade Mod");
+    const atk = s.player!.stats.atk;
+    const first = shopPrice(SHOP_STOCK[blade], 0, s.merchants[0], s.player);
+    for (let i = 0; i < 10; i++) s = gameReducer(s, { type: "SHOP_BUY", index: blade });
+    expect(s.player!.stats.atk).toBe(atk + 2); // just the one
+    expect(s.player!.credits).toBe(1500 - first);
+    expect(s.shopLine).toContain("One per customer");
+    // the next shop would charge 50% more for the next one
+    expect(shopPrice(SHOP_STOCK[blade], 0, { ...s.merchants[0], soldOut: [] }, s.player)).toBe(Math.round(first * 1.5));
+  });
+
   it("opens on bump, refuses when broke, sells when paid", () => {
     let s = atShop(0);
     expect(s.mode).toBe("SHOP");
@@ -255,7 +269,7 @@ describe("merchant", () => {
     s = gameReducer(s, { type: "PUZZLE_SET", value: answer });
     s = gameReducer(s, { type: "PUZZLE_SUBMIT" });
     expect(s.merchants[0].haggle).toBe("won");
-    expect(shopPrice(SHOP_STOCK[0], 0, s.merchants[0])).toBe(28);
+    expect(shopPrice(SHOP_STOCK[0], 0, s.merchants[0])).toBe(Math.round(35 * 1.15 * 0.8)); // 20% off (prices are 15% up since the harder pass)
 
     let t = gameReducer(atShop(1000), { type: "SHOP_HAGGLE" });
     t = gameReducer(t, { type: "PUZZLE_SET", value: "WRONG" });
@@ -297,10 +311,13 @@ describe("NPC dialogue", () => {
   it("an NPC with no choices can still be closed with Enter", () => {
     const run = startedRun();
     const p = run.player!;
-    const mute = { id: "n-mute", name: "MUTE", symbol: "N", dialogue: [], dialogueTree: [{ npcText: ["..."], choices: [] }], x: p.x + 1, y: p.y, floor: p.floor, talkCount: 0 };
+    // stand them on whichever side of you is floor (the start room's walls vary per run)
+    const m = run.maps[p.floor];
+    const [dx, dy] = [[1, 0], [-1, 0], [0, 1], [0, -1]].find(([a, b]) => m[p.y + b]?.[p.x + a] === ".")!;
+    const mute = { id: "n-mute", name: "MUTE", symbol: "N", dialogue: [], dialogueTree: [{ npcText: ["..."], choices: [] }], x: p.x + dx, y: p.y + dy, floor: p.floor, talkCount: 0 };
     const state: GameState = { ...run, mode: "EXPLORE", npcs: [mute], enemies: [], merchants: [], uplinks: [], puzzles: [], doors: [], groundItems: [] };
     vi.spyOn(Math, "random").mockReturnValue(0.99); // no ISW-Chan prank on the move
-    const talking = gameReducer(state, { type: "MOVE", dx: 1, dy: 0 });
+    const talking = gameReducer(state, { type: "MOVE", dx, dy });
     expect(talking.mode).toBe("DIALOGUE");
     expect(talking.dialogueChoices).toBeNull();
     expect(gameReducer(talking, { type: "ADVANCE_DIALOGUE" }).mode).toBe("EXPLORE");

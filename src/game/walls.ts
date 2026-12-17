@@ -103,8 +103,16 @@ export function wallFeatures(state: GameState, floor: number): WallFeatures {
 }
 
 /* What you see when you look at the wall at (x, y) */
-export function inspectWall(state: GameState, x: number, y: number): { lines: string[]; lift: boolean; art?: string[] } {
+export function inspectWall(state: GameState, x: number, y: number): { lines: string[]; lift: boolean; art?: string[]; shrine?: boolean } {
   const floor = state.player!.floor;
+  // her shrine, behind the worn panel (floor 2)
+  if (state.maps[floor][y]?.[x] === "▓") {
+    return { lift: false, shrine: true, lines: [
+      "One panel here is worn smooth, like someone pushes on it. A lot.",
+      "In the corner, scratched in very small: a heart.",
+      "[E] again to push it",
+    ] };
+  }
   const f = wallFeatures(state, floor);
   if (f.lift && f.lift.x === x && f.lift.y === y && state.maps[floor][y]?.[x] === "#") {
     const cold = moodOf(state.iswAffection) === "cold"; // she's angry with you: fair warning
@@ -273,4 +281,26 @@ export function leaksFrom(facts: { name?: string; pets: { kind: string; name: st
   if (facts.likes[0]) out.push(`you like ${facts.likes[0]}. i put it on my list.`);
   if (facts.hates[0]) out.push(`you hate ${facts.hates[0]}. noted. forever.`);
   return out.slice(0, 3);
+}
+
+/* ----- The floor plan lies -----
+   If she's cold with you, the plan you find has been edited: the stairs are drawn somewhere they
+   aren't (the real ones left off), and a wall is drawn as an open corridor. You find out by walking. */
+export interface Lies { stairs: { x: number; y: number }; realStairs: { x: number; y: number }; gap: { x: number; y: number } | null }
+export function planLies(state: GameState, floor: number): Lies | null {
+  const map = state.maps[floor];
+  const sy = map.findIndex((r) => r.includes(">"));
+  if (sy < 0) return null;
+  const realStairs = { x: map[sy].indexOf(">"), y: sy };
+  const rng = floorRng(state.seed ^ 0x11e5, floor);
+  const far: { x: number; y: number }[] = [];
+  const gaps: { x: number; y: number }[] = [];
+  map.forEach((row, y) => [...row].forEach((ch, x) => {
+    if (ch === "." && Math.abs(x - realStairs.x) + Math.abs(y - realStairs.y) > 12) far.push({ x, y });
+    // a wall with floor on both sides (left-right or up-down): it looks like it could be a door
+    if (ch === "#" && y > 0 && y < map.length - 1 && x > 0 && x < row.length - 1
+      && ((map[y][x - 1] === "." && map[y][x + 1] === ".") || (map[y - 1][x] === "." && map[y + 1][x] === "."))) gaps.push({ x, y });
+  }));
+  if (!far.length) return null;
+  return { stairs: far[Math.floor(rng() * far.length)], realStairs, gap: gaps.length ? gaps[Math.floor(rng() * gaps.length)] : null };
 }

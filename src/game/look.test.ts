@@ -113,38 +113,6 @@ describe("first person: things grow as you get closer, and move", () => {
   });
 });
 
-import { peekSpot, chanSprite } from "./firstperson";
-
-describe("ISW-Chan in the corridor", () => {
-  const base = gameReducer(createInitialState(), { type: "SELECT_CLASS", className: "Netrunner" });
-  const f = base.player!.floor;
-  const hall = ["##############", "#............#", "#............#", "#............#", "##############"];
-  const inHall = { ...base, player: { ...base.player!, x: 1, y: 2 }, doors: [], enemies: [], npcs: [], maps: base.maps.map((m, i) => (i === f ? hall : m)) };
-
-  it("stands a few tiles down the way you're looking, on open floor", () => {
-    for (const roll of [0, 0.3, 0.7, 0.99]) {
-      const spot = peekSpot(inHall, 2, roll)!;
-      expect(spot.x - 1).toBeGreaterThanOrEqual(3);
-      expect(hall[spot.y][spot.x]).toBe(".");
-    }
-    expect(peekSpot(inHall, 6, 0.5)).toBeNull(); // facing the wall right behind you: no room
-  });
-
-  it("is made from her portrait, and shows up pink in the view", () => {
-    const sp = chanSprite(5, 2);
-    expect(sp.color).toBe("pink");
-    expect(sp.near!.length).toBeGreaterThan(sp.mid!.length);
-    const view = firstPersonView(inHall, 2, 64, 20, 0, 0, [sp]);
-    expect(view.flat().some((c) => c.cls === "rc-sprite-pink")).toBe(true);
-  });
-
-  it("floor 6 has her writing on it; other floors don't", () => {
-    const six = gameReducer(createInitialState(), { type: "SELECT_CLASS", className: "Netrunner" });
-    const on6 = { ...six, player: { ...six.player!, floor: 5 } };
-    expect(fpSprites(on6).filter((s) => s.color === "pink" && s.art[0] === "~~~").length).toBeGreaterThan(2);
-    expect(fpSprites(six).some((s) => s.art[0] === "~~~")).toBe(false);
-  });
-});
 
 import { alertedEnemies } from "./firstperson";
 
@@ -182,5 +150,33 @@ describe("bodies and ghosts in the view", () => {
     const ghost = (t: number) => cells([ghostSprite(3, 2, t)]).filter((c) => c.cls === "rc-sprite-ghost").map((c) => c.ch).join("");
     expect(ghost(0).length).toBeGreaterThan(3);
     expect(ghost(0)).not.toBe(ghost(1));
+  });
+});
+
+import { planLies } from "./walls";
+import { raycast } from "./raycaster";
+
+describe("when she's cold", () => {
+  it("the lights can go out: past three tiles it's black, except for eyes", () => {
+    const hall = ["##############", "#............#", "#............#", "#............#", "##############"];
+    const foe = { x: 9.5, y: 2.5, art: ["/\\_/\\"], color: "red" as const };
+    const lit = raycast(hall, 1.5, 2.5, 0, 64, 20, [foe], undefined, {});
+    const dark = raycast(hall, 1.5, 2.5, 0, 64, 20, [foe], undefined, { dark: true });
+    // straight down the hall, 11 tiles away: the end wall is there with the lights on, gone without
+    const endWall = (v: typeof lit) => v.map((row) => row[20]).filter((c) => c.cls.startsWith("rc-wall")).length;
+    expect(endWall(lit)).toBeGreaterThan(0);
+    expect(endWall(dark)).toBe(0);
+    expect(dark.flat().filter((c) => c.cls === "rc-sprite-red").map((c) => c.ch).join("")).toBe("••");
+  });
+
+  it("the floor plan lies: fake stairs far from the real ones, and a wall drawn as a doorway", () => {
+    const s = gameReducer(createInitialState(), { type: "SELECT_CLASS", className: "Netrunner" });
+    for (let f = 0; f < s.maps.length - 1; f++) { // (floor 6 has no stairs to lie about)
+      const l = planLies(s, f)!;
+      expect(s.maps[f][l.realStairs.y][l.realStairs.x]).toBe(">");
+      expect(s.maps[f][l.stairs.y][l.stairs.x]).toBe(".");
+      expect(Math.abs(l.stairs.x - l.realStairs.x) + Math.abs(l.stairs.y - l.realStairs.y)).toBeGreaterThan(12);
+      if (l.gap) expect(s.maps[f][l.gap.y][l.gap.x]).toBe("#");
+    }
   });
 });

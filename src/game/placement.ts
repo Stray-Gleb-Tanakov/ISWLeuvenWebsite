@@ -31,7 +31,7 @@ export function floorRng(seed: number, floor: number): () => number {
 }
 
 type Grid = string[][];
-const key = (x: number, y: number) => `${x},${y}`;
+const key = (x: number, y: number) => y * 4096 + x; // (numbers, not "x,y" strings: the generated floors are big)
 
 function find(grid: Grid, ch: string): { x: number; y: number }[] {
   const out: { x: number; y: number }[] = [];
@@ -40,7 +40,7 @@ function find(grid: Grid, ch: string): { x: number; y: number }[] {
 }
 
 /* Tiles reachable from (sx, sy). Terminals count as walls. */
-export function reachable(grid: Grid, sx: number, sy: number, doorsOpen: boolean): Set<string> {
+export function reachable(grid: Grid, sx: number, sy: number, doorsOpen: boolean): Set<number> {
   const seen = new Set([key(sx, sy)]);
   const queue = [[sx, sy]];
   while (queue.length) {
@@ -58,7 +58,7 @@ export function reachable(grid: Grid, sx: number, sy: number, doorsOpen: boolean
 
 /* Is every tile in `targets` adjacent to (or inside) the reachable region? Things like
    terminals are interacted with by bumping into them, so adjacency is enough. */
-function allTouchable(region: Set<string>, targets: { x: number; y: number }[]): boolean {
+function allTouchable(region: Set<number>, targets: { x: number; y: number }[]): boolean {
   return targets.every(({ x, y }) =>
     [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => region.has(key(x + dx, y + dy))),
   );
@@ -90,8 +90,9 @@ export function shuffleFloor(rows: string[], rng: () => number): string[] {
   const hasKey = (counts.get("K") ?? 0) > 0;
   const closed = reachable(base, start.x, start.y, false);
   const open = reachable(base, start.x, start.y, hasKey);
-  const free = (region: Set<string>, minDist: number) =>
-    find(base, ".").filter(({ x, y }) => region.has(key(x, y)) && Math.abs(x - start.x) + Math.abs(y - start.y) >= minDist);
+  const free = (region: Set<number>, minDist: number) =>
+    // never on the tile in front of her shrine panel (you stand there to push it)
+    find(base, ".").filter(({ x, y }) => region.has(key(x, y)) && base[y + 1]?.[x] !== "▓" && Math.abs(x - start.x) + Math.abs(y - start.y) >= minDist);
 
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const grid = base.map((r) => [...r]);

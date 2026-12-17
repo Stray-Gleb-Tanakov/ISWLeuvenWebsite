@@ -110,6 +110,8 @@
 .rc-wall-3 { color: hsl(var(--primary) / 0.38); }
 .rc-wall-4 { color: hsl(var(--primary) / 0.25); }
 .rc-wall-lamp { color: hsl(var(--primary)); text-shadow: 0 0 6px hsl(var(--primary) / 0.7); filter: brightness(1.35); transition: color 0.4s; }
+.rc-wall-worn { color: hsl(var(--primary) / 0.7); text-shadow: 0 0 3px hsl(330 80% 70% / 0.25); }
+.rc-wall-lamp-cyan { color: hsl(185 100% 60%); text-shadow: 0 0 8px hsl(185 100% 50% / 0.8); }
 .rc-wall-lamp-amber { color: hsl(40 100% 58%); text-shadow: 0 0 8px hsl(40 100% 50% / 0.8); }
 .rc-wall-lamp-chan { color: hsl(330 100% 72%); text-shadow: 0 0 8px hsl(330 100% 60% / 0.8); }
 .rc-led-green { color: hsl(140 100% 62%); text-shadow: 0 0 4px hsl(140 100% 50% / 0.8); }

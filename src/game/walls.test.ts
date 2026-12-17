@@ -7,7 +7,8 @@ const start = () => gameReducer(createInitialState(), { type: "SELECT_CLASS", cl
 /* stand next to (x, y) on open floor */
 function nextTo(s: GameState, x: number, y: number): GameState {
   const map = s.maps[s.player!.floor];
-  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (map[y + dy]?.[x + dx] === ".") return { ...s, player: { ...s.player!, x: x + dx, y: y + dy } };
+  // (no enemies around: an ambush mid-test would make it flaky)
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (map[y + dy]?.[x + dx] === ".") return { ...s, enemies: s.enemies.filter((e) => e.floor !== s.player!.floor || e.isBoss), player: { ...s.player!, x: x + dx, y: y + dy } };
   throw new Error("no floor next to it");
 }
 
@@ -36,7 +37,11 @@ describe("racks, scribbles and the secret lift", () => {
     let s = start();
     const { lift } = wallFeatures(s, 0);
     s = nextTo(s, lift!.x, lift!.y);
-    expect(gameReducer({ ...s, player: { ...s.player!, x: 1, y: 1 } }, { type: "OPEN_LIFT", ...lift! }).maps[0][lift!.y][lift!.x]).toBe("#"); // too far
+    // too far away: any open tile more than a step from it
+    const m0 = s.maps[0];
+    const farY = m0.findIndex((row, y) => [...row].some((c, x) => c === "." && Math.max(Math.abs(x - lift!.x), Math.abs(y - lift!.y)) > 2));
+    const farX = [...m0[farY]].findIndex((c, x) => c === "." && Math.max(Math.abs(x - lift!.x), Math.abs(farY - lift!.y)) > 2);
+    expect(gameReducer({ ...s, player: { ...s.player!, x: farX, y: farY } }, { type: "OPEN_LIFT", ...lift! }).maps[0][lift!.y][lift!.x]).toBe("#");
     s = gameReducer(s, { type: "OPEN_LIFT", ...lift! });
     expect(s.maps[0][lift!.y][lift!.x]).toBe(LIFT);
     s = gameReducer(s, { type: "MOVE", dx: lift!.x - s.player!.x, dy: lift!.y - s.player!.y });

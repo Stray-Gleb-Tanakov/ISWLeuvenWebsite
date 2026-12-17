@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { GameState } from "@/game/types";
 import { enemyArt, bar, barColor } from "@/game/combatart";
+import { TRAIT_LABEL, INTENT_LABEL, swarmLeft } from "@/game/traits";
 import { arenaView } from "@/game/firstperson";
 import { where } from "@/game/engine";
 import type { Cell } from "@/game/raycaster";
@@ -84,7 +85,7 @@ const CombatPanel = ({ state, dispatch, narrow, compact }: Props) => {
   );
 
   return (
-    <div className="relative border border-destructive/40 bg-black/30 p-3 font-mono text-xs overflow-hidden">
+    <div className="relative shrink-0 border border-destructive/40 bg-black/30 p-3 font-mono text-xs overflow-hidden">
       {grab && (
         <div className="absolute inset-x-3 bottom-3 z-10 space-y-1" aria-live="polite" data-tick={tick}>
           <div className="her-shove border border-border bg-card px-2 py-1 text-muted-foreground w-fit">&gt; your input ▌</div>
@@ -123,7 +124,10 @@ const CombatPanel = ({ state, dispatch, narrow, compact }: Props) => {
               key={enemyHit?.n ?? 0}
               className={`${art.color} ${SIZE[art.size]} select-none overflow-hidden max-w-full ${enemyHit ? "combat-hit" : "combat-idle"} ${e.fragment ? "combat-possessed" : ""}`}
               aria-hidden="true"
-            >{art.art.join("\n")}</pre>
+            >{e.swarm
+              ? (() => { const w = Math.max(...art.art.map((l) => l.length)); const copies = Math.max(1, Math.min(swarmLeft(e), Math.floor(64 / (w + 2)))); // as many as fit
+                  return art.art.map((line) => Array(copies).fill(line.padEnd(w)).join("  ")).join("\n"); })()
+              : art.art.join("\n")}</pre>
             {enemyHit && <span key={`d${enemyHit.n}`} className="combat-dmg absolute top-1/3 left-1/2 text-red-400 font-bold text-lg">-{enemyHit.dmg}</span>}
           </div>
         )}
@@ -137,6 +141,14 @@ const CombatPanel = ({ state, dispatch, narrow, compact }: Props) => {
             </div>
             <div className={barColor(e.stats.hp, e.stats.maxHp)}>{bar(e.stats.hp, e.stats.maxHp, W)} <span className="text-foreground/70">{e.stats.hp}/{e.stats.maxHp}</span></div>
             {e.statusEffects.length > 0 && <div className="text-amber-300 text-[10px]">{e.statusEffects.map((s) => STATUS[s.type] ?? s.type).join(" · ")}</div>}
+            {(e.trait || e.swarm) && (
+              <div className="text-[10px] flex flex-wrap gap-x-3">
+                {e.trait && <span className="text-orange-300">{TRAIT_LABEL[e.trait]}{e.trait === "armored" && (e.armorHits ?? 0) > 0 ? ` (${e.armorHits})` : ""}</span>}
+                {e.swarm && <span className="text-orange-300">✦ swarm: {swarmLeft(e)} of {e.swarm.count} left</span>}
+                {e.shield && <span className="text-sky-300">◈ shield up</span>}
+                {e.intent && <span className={e.intent === "attack" ? "text-muted-foreground" : "text-red-300 font-bold"}>next: {INTENT_LABEL[e.intent]}</span>}
+              </div>
+            )}
             {e.behavior === "leech" && (e.stolen ?? 0) > 0 && <div className="text-yellow-400 text-[10px]">carrying 💰{e.stolen} of yours</div>}
           </div>
 

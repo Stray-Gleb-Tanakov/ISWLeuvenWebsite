@@ -7,6 +7,9 @@ import type { ClassName, Stats, Enemy, NPC, GroundItem, Item, Door, DialogueNode
 import { BOOKS, bookEncode, canBookEncode } from "./book";
 import { sha1Hex } from "./sha1";
 import { floorRng, shuffleFloor } from "./placement";
+import { generateFloor } from "./mapgen";
+import { terminalKind, createTerminal } from "./terminals";
+import { flavourEnemy } from "./traits";
 
 /* ----- Class definitions with MP ----- */
 
@@ -14,19 +17,19 @@ export const CLASS_DATA: Record<ClassName, { desc: string; stats: Stats; special
   Netrunner: {
     desc: "High INT hacker. Weak body, devastating exploits.",
     special: "ICE Breaker — HACK QTE: type the code fast (up to 3x INT, ignores DEF)",
-    stats: { maxHp: 175, hp: 175, maxMp: 200, mp: 200, atk: 5, def: 7, spd: 8, int: 17 },
+    stats: { maxHp: 200, hp: 200, maxMp: 200, mp: 200, atk: 5, def: 7, spd: 8, int: 18 },
     skills: [
-      { name: "ICE Breaker", mpCost: 20, cooldown: 0, currentCooldown: 0, description: "2x INT pure damage" },
+      { name: "ICE Breaker", mpCost: 20, cooldown: 1, currentCooldown: 0, description: "2x INT pure damage" },
       { name: "Virus Upload", mpCost: 15, cooldown: 3, currentCooldown: 0, description: "Poisons enemy (3 turns)" },
       { name: "Firewall", mpCost: 25, cooldown: 5, currentCooldown: 0, description: "+5 DEF for 3 turns" },
     ],
   },
   Cyborg: {
     desc: "Chrome-plated bruiser. Tanks hits, hits harder.",
-    special: "Overclock — GAUGE QTE: stop the needle in the green (up to 3.5x ATK, no recoil on perfect; a miss backfires on you)",
-    stats: { maxHp: 210, hp: 210, maxMp: 60, mp: 60, atk: 19, def: 8, spd: 4, int: 3 },
+    special: "Overclock — GAUGE QTE: stop the needle in the green (up to 3x ATK, no recoil on perfect; a miss backfires on you)",
+    stats: { maxHp: 220, hp: 220, maxMp: 60, mp: 60, atk: 17, def: 8, spd: 4, int: 3 },
     skills: [
-      { name: "Overclock", mpCost: 15, cooldown: 0, currentCooldown: 0, description: "3x ATK, recoil damage" },
+      { name: "Overclock", mpCost: 15, cooldown: 1, currentCooldown: 0, description: "2.5x ATK (3x perfect), recoil damage" },
       { name: "Chrome Slam", mpCost: 10, cooldown: 2, currentCooldown: 0, description: "Stuns enemy 1 turn" },
       { name: "Repair Nanites", mpCost: 20, cooldown: 4, currentCooldown: 0, description: "Heal 25% max HP" },
     ],
@@ -36,7 +39,7 @@ export const CLASS_DATA: Record<ClassName, { desc: string; stats: Stats; special
     special: "Shadow Combo — ARROW QTE: repeat the sequence (more hits per arrow, bleed on perfect)",
     stats: { maxHp: 110, hp: 110, maxMp: 110, mp: 110, atk: 12, def: 4, spd: 15, int: 9 },
     skills: [
-      { name: "Shadow Combo", mpCost: 18, cooldown: 0, currentCooldown: 0, description: "Arrow QTE combo, bleed on perfect" },
+      { name: "Shadow Combo", mpCost: 18, cooldown: 1, currentCooldown: 0, description: "Arrow QTE combo, bleed on perfect" },
       { name: "Smoke Bomb", mpCost: 12, cooldown: 3, currentCooldown: 0, description: "Guaranteed flee + stealth" },
       { name: "Poison Blade", mpCost: 10, cooldown: 2, currentCooldown: 0, description: "ATK + poison 3 turns" },
     ],
@@ -46,7 +49,7 @@ export const CLASS_DATA: Record<ClassName, { desc: string; stats: Stats; special
     special: "sudo fix — SHELL QTE: a real error appears, type the command that fixes it to deploy/repair a combat drone",
     stats: { maxHp: 140, hp: 140, maxMp: 140, mp: 140, atk: 10, def: 6, spd: 8, int: 13 },
     skills: [
-      { name: "sudo fix", mpCost: 18, cooldown: 0, currentCooldown: 0, description: "Shell QTE: deploy or repair your drone" },
+      { name: "sudo fix", mpCost: 18, cooldown: 1, currentCooldown: 0, description: "Shell QTE: deploy or repair your drone" },
       { name: "kill -9", mpCost: 15, cooldown: 3, currentCooldown: 0, description: "2x INT damage, ignores DEF" },
       { name: "Restore Backup", mpCost: 25, cooldown: 5, currentCooldown: 0, description: "Heal 30% max HP" },
     ],
@@ -56,7 +59,7 @@ export const CLASS_DATA: Record<ClassName, { desc: string; stats: Stats; special
     special: "Copy-Paste Exploit — a random other class's QTE every time",
     stats: { maxHp: 145, hp: 145, maxMp: 130, mp: 130, atk: 12, def: 6, spd: 11, int: 11 },
     skills: [
-      { name: "Copy-Paste Exploit", mpCost: 15, cooldown: 0, currentCooldown: 0, description: "Random class QTE + its effect" },
+      { name: "Copy-Paste Exploit", mpCost: 15, cooldown: 1, currentCooldown: 0, description: "Random class QTE + its effect" },
       { name: "Google It", mpCost: 10, cooldown: 3, currentCooldown: 0, description: "Random: heal, big hit or stun" },
       { name: "LOIC", mpCost: 20, cooldown: 4, currentCooldown: 0, description: "DDoS: 3 weak hits" },
     ],
@@ -228,13 +231,13 @@ export interface TrapData {
   message: string;
 }
 
-export const TRAP_DATA: Record<number, TrapData> = {
-  0: { damage: 5, message: "⚡ You stepped on an electric trap! -5 HP" },
-  1: { damage: 8, message: "⚡ Shock plate! -8 HP" },
-  2: { damage: 10, statusEffect: "poison", message: "☠ Poison gas trap! -10 HP + POISONED" },
-  3: { damage: 12, statusEffect: "burn", message: "🔥 Incendiary trap! -12 HP + BURNED" },
-  4: { damage: 15, statusEffect: "slow", message: "🐌 Cryo trap! -15 HP + SLOWED" },
-  5: { damage: 8, message: "⚡ Laser grid! -8 HP" },
+export const TRAP_DATA: Record<number, TrapData> = { // (harder pass, Dec 2026: about 30% more damage)
+  0: { damage: 7, message: "⚡ You stepped on an electric trap! -7 HP" },
+  1: { damage: 10, message: "⚡ Shock plate! -10 HP" },
+  2: { damage: 13, statusEffect: "poison", message: "☠ Poison gas trap! -13 HP + POISONED" },
+  3: { damage: 16, statusEffect: "burn", message: "🔥 Incendiary trap! -16 HP + BURNED" },
+  4: { damage: 20, statusEffect: "slow", message: "🐌 Cryo trap! -20 HP + SLOWED" },
+  5: { damage: 10, message: "⚡ Laser grid! -10 HP" },
 };
 
 /* ----- Enemy templates with status effects ----- */
@@ -1260,7 +1263,10 @@ export interface TrapTile {
 
 /* `seed` shuffles enemies/items/traps/terminals (see placement.ts); without it the hand-made layout is used */
 export function parseFloor(floor: number, seed?: number) {
-  const map = seed === undefined ? FLOOR_MAPS[floor] : shuffleFloor(FLOOR_MAPS[floor], floorRng(seed, floor));
+  // With a run's seed: floors 1-5 are generated fresh (mapgen.ts), floor 6 is the hand-made NEXUS chamber.
+  // Without one (balance sims, some tests): the hand-drawn maps.
+  const template = seed !== undefined && floor < FLOOR_MAPS.length - 1 ? generateFloor(floor, seed, FLOOR_MAPS[floor]) : FLOOR_MAPS[floor];
+  const map = seed === undefined ? FLOOR_MAPS[floor] : shuffleFloor(template, floorRng(seed, floor));
   const merchants: Merchant[] = [];
   const uplinks: { x: number; y: number; floor: number }[] = [];
   const enemies: Enemy[] = [];
@@ -1337,7 +1343,9 @@ export function parseFloor(floor: number, seed?: number) {
           break;
         }
         case "T": {
-          puzzles.push(createPuzzle(floor, x, y, `p${floor}-${puzzleCount}`));
+          // a clicked terminal (most of the time) or a cipher (terminals.ts)
+          const kind = seed !== undefined ? terminalKind(floor) : null;
+          puzzles.push(kind ? createTerminal(kind, floor, x, y, `p${floor}-${puzzleCount}`) : createPuzzle(floor, x, y, `p${floor}-${puzzleCount}`));
           puzzleCount++;
           cleaned += ".";
           break;
@@ -1389,6 +1397,13 @@ export function parseFloor(floor: number, seed?: number) {
   return { cleanMap, enemies: enemies.map(tuneEnemy), npcs, groundItems, doors, puzzles, traps, merchants, uplinks, playerStart };
 }
 
+/* Just the walls, doors and stairs of a floor (what state.maps holds): no placement needed for that */
+export function floorWalls(floor: number, seed?: number): string[] {
+  const rows = seed !== undefined && floor < FLOOR_MAPS.length - 1 ? generateFloor(floor, seed, FLOOR_MAPS[floor]) : FLOOR_MAPS[floor];
+  const width = Math.max(...rows.map((r) => r.length));
+  return rows.map((r) => r.padEnd(width, "#").replace(/[@EMBNTU$X?+KWA]/g, "."));
+}
+
 /* ----- Floor names ----- */
 export const FLOOR_NAMES = [
   "FLOOR 1 — Server Room",
@@ -1413,9 +1428,9 @@ export function makeLeech(floor: number, x: number, y: number, id: string): Enem
    Tuned with the fight simulator in balance.ts (balance.test.ts keeps it honest).
    `perFloor` makes deeper enemies tougher on top of their templates. */
 export const ENEMY_TUNING = {
-  hp: 2.3, atk: 1.4, ac: 1,          // regular enemies
-  bossHp: 2.5, bossAtk: 1.3, bossAc: 2, // mini-bosses and the final boss
-  final: 1,                          // extra hp/atk multiplier for the final boss (on top of boss*)
+  hp: 2.5, atk: 1.65, ac: 1,          // regular enemies (harder pass, Dec 2026: was 2.3 / 1.4)
+  bossHp: 2.55, bossAtk: 1.4, bossAc: 2, // mini-bosses and the final boss (was 2.5 / 1.3)
+  final: 1.03,                       // extra hp/atk multiplier for the final boss (on top of boss*)
   perFloor: 0,                       // extra hp/atk per floor; templates already scale, keep at 0
   damage: 1.0,                       // multiplier on every enemy hit
 };
@@ -1438,11 +1453,11 @@ export function createRandomEnemy(floor: number, x: number, y: number, idSuffix:
   if (Math.random() < 0.15) return makeLeech(floor, x, y, `spawn-${floor}-${idSuffix}`);
   const templates = ENEMY_TEMPLATES[floor] || ENEMY_TEMPLATES[0];
   const tmpl = templates[Math.floor(Math.random() * templates.length)];
-  return tuneEnemy({
+  return flavourEnemy(tuneEnemy({
     id: `spawn-${floor}-${idSuffix}`, name: tmpl.name, symbol: "E",
     stats: { ...tmpl.stats }, xpReward: tmpl.xp, alive: true,
     x, y, floor, loot: tmpl.loot, ac: tmpl.ac,
     statusEffects: [], onHitEffect: tmpl.onHitEffect,
-  });
+  }));
 }
 

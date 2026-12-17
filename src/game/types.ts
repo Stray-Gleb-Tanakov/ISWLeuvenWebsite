@@ -22,7 +22,9 @@ export type GameMode =
   | "PERK"      // level-up: pick 1 of 3 perks
   | "TALK"      // Social Engineer: text-adventure mode
   | "ENDING"    // secret ending: ISW-Chan after NEXUS falls (ending.ts)
-  | "HER_ROOM"; // the other secret: every secret lift in one run, and the last one doesn't stop (HerRoom.tsx)
+  | "HER_ROOM"  // the other secret: every secret lift in one run, and the last one doesn't stop (HerRoom.tsx)
+  | "SHRINE"    // behind the worn wall on floor 2: her shrine, a room you search by clicking (ShrineRoom.tsx)
+  | "QUIZ";     // she stopped you for a pop quiz (quiz in engine.ts, questions in exam.ts)
 
 export type ClassName = "Netrunner" | "Cyborg" | "Ghost" | "Sysadmin" | "Script Kiddie" | "Social Engineer";
 
@@ -82,6 +84,7 @@ export interface Player {
   perks: PerkId[];
   pendingPerks: number;  // level-ups whose perk hasn't been picked yet
   drone: { hp: number; maxHp: number } | null; // Sysadmin's helper
+  modsBought?: { atk?: number; def?: number }; // stat mods bought this run: each one costs more (merchant.ts)
 }
 
 export interface Enemy {
@@ -104,7 +107,17 @@ export interface Enemy {
   stolen?: number;          // leech: credits it carries
   grabbed?: boolean;        // leech: pinned by a Grab QTE, can't flee anymore
   fragment?: boolean;       // possessed by ISW-Chan: stronger, taunts
+  trait?: Trait;            // traits.ts: armored, berserk, medic, shielded, quick, volatile
+  intent?: Intent;          // what it does next (shown in the fight)
+  turns?: number;           // turns it has taken
+  armorHits?: number;       // armored: hits left that only do half
+  shield?: boolean;         // shielded: the next hit does nothing
+  heavy?: boolean;          // this attack is a heavy one
+  swarm?: { count: number; unitHp: number }; // a swarm: many small ones sharing one HP pool
+  bounty?: boolean;         // a courier bot (events.ts): triple credits
 }
+export type Trait = "armored" | "berserk" | "medic" | "shielded" | "quick" | "volatile";
+export type Intent = "attack" | "heavy" | "heal" | "shield" | "double";
 
 export interface Item {
   id: string;
@@ -113,6 +126,18 @@ export interface Item {
   type: "heal" | "weapon" | "keycard" | "emp" | "armor" | "mana" | "antidote" | "diary" | "gift";
   value: number;
 }
+
+/* ----- Side jobs (sidejobs.ts) ----- */
+export interface SideJob {
+  floor: number; kind: "reboot" | "fetch" | "clear"; need: number; done: number; complete: boolean;
+  targets?: { x: number; y: number }[]; item?: { x: number; y: number; name: string };
+}
+
+/* ----- Floor events (events.ts) ----- */
+export interface FloorEvent { floor: number; kind: "surge" | "alarm" | "blackout" | "courier"; at: number; until: number; started: boolean }
+
+/* ----- Hide and seek (hide.ts) ----- */
+export interface HideGame { floor: number; x: number; y: number; steps: number; status: "hiding" | "found" | "lost" }
 
 /* ----- The NEXUS fight ----- */
 export interface Arena {
@@ -178,7 +203,8 @@ export type PuzzleType =
   | "caesar" | "reverse" | "substitution" | "vigenere" | "atbash" | "railfence" | "base64" | "hex" | "binary"
   | "double" | "rot47" | "xor" | "morse" | "octal" | "triple" | "beaufort" | "affine" | "columnar" | "playfair"
   | "polybius" | "autokey" | "bacon" | "bifid" | "adfgvx" | "quadruple" | "nightmare"
-  | "sha1" | "keypad" | "book_acrostic" | "book_about" | "book_events" | "book_members";
+  | "sha1" | "keypad" | "book_acrostic" | "book_about" | "book_events" | "book_members"
+  | "logic" | "memory" | "bug" | "wires"; // clicked, not ciphers (terminals.ts)
 
 export interface Puzzle {
   id: string;
@@ -192,6 +218,7 @@ export interface Puzzle {
   hint: string;
   reward: Item | null;
   rewardXp: number;
+  data?: unknown; // the clicked terminals' racks / sequence / code / wires (terminals.ts)
 }
 
 /* ----- Quick-time events ----- */
@@ -259,6 +286,7 @@ export interface Merchant {
   visits: number;
   purchases: number;
   haggle: "none" | "won" | "lost";
+  soldOut?: string[]; // one of each stat mod per merchant
 }
 
 export interface Haggle {
@@ -311,6 +339,16 @@ export interface GameState {
   leaks?: string[];               // things you told her in the talk run, scratched into racks (floors 2-4)
   chanTyped?: { text: string; good: boolean; id: number }; // she grabbed your keyboard (engine.ts: herHands): for the screen to show
   arena?: Arena;                  // the NEXUS fight happens in first person (engine.ts, NEXUS ARENA)
+  hide?: HideGame;                // hide and seek, once per run (hide.ts)
+  darkFloor?: number;             // she's cold with you and switched this floor's lights off
+  quiz?: { q: string; options: string[]; answer: string; floor: number; stepsIn: number; asked: number[] }; // her pop quizzes this run
+  birthday?: boolean;             // 31 October: her birthday (calendar.ts)
+  narrated?: boolean;             // a rare run she narrates (narrator.ts)
+  floorEvent?: FloorEvent;        // what's going to happen on this floor (events.ts)
+  floorSteps?: number;            // steps taken on this floor
+  sideJob?: SideJob;              // this floor's optional job (sidejobs.ts)
+  facing?: number;                // which way you look (0-7, clockwise from north), from the screen
+  onMap?: boolean;                // first person: fights happen on the map (engine.ts, FIGHTS ON THE MAP)
   huntedFloor?: number;           // she won the last floor: this one's enemies know you're coming
   flagsFound: number;             // hidden site flags, merchants comment on them
   runStats: RunStats;
@@ -330,7 +368,8 @@ export interface GameState {
 
 
 export type GameAction =
-  | { type: "SELECT_CLASS"; className: ClassName; flagsFound?: number; affection?: number; graves?: { cls: string; floor: number; by: string }[]; seenDead?: string[]; rival?: boolean; polaroid?: string[]; leaks?: string[] }
+  | { type: "SELECT_CLASS"; className: ClassName; flagsFound?: number; affection?: number; graves?: { cls: string; floor: number; by: string }[]; seenDead?: string[]; rival?: boolean; polaroid?: string[]; leaks?: string[]; narrated?: boolean;
+      today?: { clock?: string | null; day?: "birthday" | "exams" | null; chanPicked?: boolean; quizzed?: boolean } }
   | { type: "ENDING_SAY"; text: string }
   | { type: "MOVE"; dx: number; dy: number }
   | { type: "OPEN_LIFT"; x: number; y: number } // the hollow rack: call the secret lift
@@ -338,7 +377,15 @@ export type GameAction =
   | { type: "PULL_PLUG" }                         // her room: the only way out
   | { type: "ARENA_TURN"; by: 1 | -1 }            // the NEXUS fight: turn to face him (free)
   | { type: "ARENA_DODGE" }                       // ...sidestep his charge (costs your turn)
-  | { type: "ARENA_SIT" }                         // ..."sit." (he's a dog. he's her dog.)  // her memory of you changed mid-run (she read something, you gave her something)
+  | { type: "ARENA_SIT" }                         // ..."sit." (he's a dog. he's her dog.)
+  | { type: "SHRINE_SOLVED" }                     // her shrine: you opened the box
+  | { type: "SEEK"; x: number; y: number }        // hide and seek: is she in this rack? (hide.ts)
+  | { type: "QUIZ_ANSWER"; index: number }        // her pop quiz
+  | { type: "TOUCH_RACK"; x: number; y: number }  // E on a rack: hide and seek, side-job reboots
+  | { type: "SET_FACING"; facing: number }        // the screen tells the game which way you look (0-7)
+  | { type: "SET_VIEW"; firstPerson: boolean }    // ...and whether you're playing in first person
+  | { type: "STEP_BACK" }                         // fights on the map: back off a tile
+  | { type: "SHRINE_LEAVE" }  // her memory of you changed mid-run (she read something, you gave her something)
   | { type: "ATTACK" }
   | { type: "SPECIAL" }
   | { type: "SKILL"; skillIndex: number }

@@ -5,7 +5,8 @@
 
 import { useReducer, useEffect, useRef, useCallback, useState } from "react";
 import { gameReducer, createInitialState, AGGRO_RANGE } from "@/game/engine";
-import { CLASS_DATA, FLOOR_NAMES, LOCKED_CLASSES } from "@/game/data";
+import { CLASS_DATA, FLOOR_NAMES, LOCKED_CLASSES, FLOOR_MAPS } from "@/game/data";
+import { roomNameAt, GEN_W, GEN_H } from "@/game/mapgen";
 import { TALK_FLOOR_TITLES } from "@/game/talk";
 import { computeScore } from "@/game/score";
 import type { ClassName, GameState, DialogueChoice } from "@/game/types";
@@ -16,9 +17,12 @@ import { useDescent } from "@/hooks/use-descent";
 import { descentFrame, WAY_DOWN } from "@/game/descent";
 import { floorLook, zoneName } from "@/game/floorlook";
 import { RIVAL_CHANCE } from "@/game/rival";
-import { inspectWall, LIFT, planSpot, wallFeatures, scribbleReaction, bodyOn, ghostsOn, ghostLines, loadSeenDead, noteSeenDead, loadPolaroid, leaksFrom, type WallFeatures } from "@/game/walls";
+import { specialDay, clockLine, isNight, runsToday, countRun, EXAM_RUN_LIMIT } from "@/game/calendar";
+import { askQuestion } from "@/game/exam";
+import { narrate, NARRATED_CHANCE } from "@/game/narrator";
+import { inspectWall, LIFT, planSpot, wallFeatures, scribbleReaction, bodyOn, ghostsOn, ghostLines, loadSeenDead, noteSeenDead, loadPolaroid, leaksFrom, planLies, type WallFeatures, type Lies } from "@/game/walls";
 import { moodOf } from "@/game/iswchan";
-import { firstPersonView, turn, canStep, peekSpot, chanSprite, planSprite, bodySprite, ghostSprite, alertedEnemies, solidMap, FACING_STEP, FACING_ARROW, FACING_NAME, type Facing } from "@/game/firstperson";
+import { firstPersonView, turn, canStep, planSprite, lostSprite, bodySprite, ghostSprite, alertedEnemies, solidMap, FACING_STEP, FACING_ARROW, FACING_NAME, type Facing } from "@/game/firstperson";
 import { PORTRAITS } from "@/game/portraits";
 import type { Cell } from "@/game/raycaster";
 import QtePanel from "@/components/QtePanel";
@@ -26,6 +30,11 @@ import CombatPanel from "@/components/CombatPanel";
 import BossIntro from "@/components/BossIntro";
 import LiftRide from "@/components/LiftRide";
 import HerRoom from "@/components/HerRoom";
+import ShrineRoom from "@/components/ShrineRoom";
+import TerminalPanel from "@/components/TerminalPanel";
+import { isClickPuzzle } from "@/game/terminals";
+import { eventActive } from "@/game/events";
+import { jobLine } from "@/game/sidejobs";
 import ShopPanel from "@/components/ShopPanel";
 import LockdownPanel from "@/components/LockdownPanel";
 import UplinkPanel from "@/components/UplinkPanel";
@@ -49,6 +58,7 @@ import { startRun } from "@/lib/scores";
 
 const VIEWPORT = { wide: { w: 50, h: 22 }, narrow: { w: 34, h: 17 } };
 const FOG_RADIUS = 10;
+const DARK_FOG_RADIUS = 3; // lights out
 const STATUS_ICONS: Record<string, string> = { poison: "☠", burn: "🔥", stun: "💫", slow: "🐌", bleed: "🩸", exposed: "🎯" };
 
 /* Phones get a smaller map viewport so it fits in portrait */
@@ -77,6 +87,8 @@ function renderMap(
   seen?: Set<number>, trail: { x: number; y: number }[] = [],
   plan?: WallFeatures, // the floor plan: the whole layout, with the scribbled racks and the lift marked
   planAt?: { x: number; y: number } | null, // where this floor's plan is lying, if nobody has picked it up
+  fog = FOG_RADIUS,                         // how far you can see (lights out: DARK_FOG_RADIUS)
+  lies?: Lies | null,                       // she's cold: the plan has been edited
 ): MapCell[][] {
   if (!state.player) return [];
   const { player, maps, enemies, npcs, groundItems, doors, puzzles, merchants, uplinks } = state;
@@ -88,7 +100,10 @@ function renderMap(
   const startX = Math.max(0, Math.min(player.x - Math.floor(viewW / 2), width - viewW));
   const startY = Math.max(0, player.y - Math.floor(viewH / 2));
   const terrain = (ch: string, x = -1, y = -1): MapCell =>
-    ch === "#" && plan?.lift && plan.lift.x === x && plan.lift.y === y ? { ch: "▓", cls: "text-amber-300" }
+    lies && lies.stairs.x === x && lies.stairs.y === y ? { ch: ">", cls: look.accent }
+    : lies && lies.realStairs.x === x && lies.realStairs.y === y ? { ch: look.floor, cls: look.floorCls }
+    : lies?.gap && lies.gap.x === x && lies.gap.y === y ? { ch: look.floor, cls: look.floorCls }
+    : ch === "#" && plan?.lift && plan.lift.x === x && plan.lift.y === y ? { ch: "▓", cls: "text-amber-300" }
     : ch === "#" && plan?.scribbles.has(y * 1000 + x) ? { ch: "~", cls: "text-zinc-100" }
     : ch === "#" ? { ch: look.wall, cls: look.wallCls }
     : ch === "▓" ? { ch: "▓", cls: look.wallCls } // ISW-Chan's worn wall: same colour, different texture
@@ -105,14 +120,14 @@ function renderMap(
       if (my >= map.length || mx >= (map[my]?.length ?? 0)) { row.push({ ch: " ", cls: "" }); continue; }
       const dist = Math.sqrt((mx - player.x) ** 2 + (my - player.y) ** 2);
       const key = my * 1000 + mx;
-      if (dist > FOG_RADIUS) {
+      if (dist > fog) {
         // been there: the walls and floor stay, dimmed; never been: fog
         if (seen?.has(key) || plan) { const t = terrain(map[my][mx], mx, my); row.push({ ch: t.ch, cls: `${t.cls} ${plan ? "opacity-50" : "opacity-30"}` }); }
         else row.push({ ch: "░", cls: "text-muted-foreground/10" });
         continue;
       }
       seen?.add(key);
-      const edge = dist > FOG_RADIUS - 3 ? (dist > FOG_RADIUS - 1.5 ? " opacity-55" : " opacity-80") : "";
+      const edge = dist > fog - 3 ? (dist > fog - 1.5 ? " opacity-55" : " opacity-80") : "";
       const put = (ch: string, cls?: string) => {
         const hum = HUMS.has(ch);
         row.push({ ch, cls: (cls ?? charColor(ch)) + edge + (hum ? " map-hum" : ""), delay: hum ? ((mx * 7 + my * 3) % 10) * 0.23 : undefined });
@@ -185,14 +200,19 @@ function renderHUD(state: GameState): string[] {
     `ATK:${p.stats.atk} DEF:${p.stats.def} XP:${p.xp}/${p.xpToNext} SCORE:${computeScore(state).total}${p.stealthMode ? ` 🕶${p.stealth}` : ""}${p.comboCount > 0 ? ` ⚡x${p.comboCount}` : ""}${p.statusEffects.length > 0 ? " " + p.statusEffects.map(e => STATUS_ICONS[e.type] || "?").join("") : ""}${p.drone ? ` 🤖${p.drone.hp}/${p.drone.maxHp}` : ""}`,
   ];
   if (p.perks.length > 0) lines.push(`PERKS: ${p.perks.map((id) => PERKS[id].name).join(" · ")}`);
+  const job = jobLine(state.sideJob, p.floor);
+  if (job) lines.push(job);
   return lines;
 }
 
 /* ----- Class selection screen ----- */
-function ClassSelect({ onSelect, flagsFound }: { onSelect: (c: ClassName) => void; flagsFound: number }) {
+function ClassSelect({ onSelect, flagsFound, forced }: { onSelect: (c: ClassName) => void; flagsFound: number; forced?: ClassName | null }) {
   return (
     <div className="space-y-4">
       <p className="text-primary text-glow text-sm">Select your class:</p>
+      {forced && (
+        <p className="text-pink-300 text-xs isw-glitch">[ISW-Chan] don't bother. i picked for you. it's the {forced}. click anything.</p>
+      )}
       <div className="grid gap-3 md:grid-cols-2">
         {(Object.keys(CLASS_DATA) as ClassName[]).map((cls) => {
           const data = CLASS_DATA[cls];
@@ -212,7 +232,7 @@ function ClassSelect({ onSelect, flagsFound }: { onSelect: (c: ClassName) => voi
             <button
               key={cls}
               onClick={() => onSelect(cls)}
-              className="text-left p-3 border border-border hover:border-primary font-mono text-xs transition-colors group"
+              className={`text-left p-3 border font-mono text-xs transition-colors group ${forced ? (cls === forced ? "border-pink-400 shadow-[0_0_8px_hsl(330_100%_70%/0.5)]" : "border-border opacity-40 isw-glitch") : "border-border hover:border-primary"}`}
             >
               <span className="text-primary group-hover:text-glow text-sm font-bold">{cls}</span>
               <br />
@@ -363,7 +383,7 @@ function MobileControls({ state, dispatch, onSubmitTyped, fp }: {
         </div>
       )}
 
-      {(mode === "PUZZLE" || mode === "LOCKDOWN" || mode === "UPLINK" || (mode === "SHOP" && state.haggle)) && (
+      {((mode === "PUZZLE" && !isClickPuzzle(state.currentPuzzle)) || mode === "LOCKDOWN" || mode === "UPLINK" || (mode === "SHOP" && state.haggle)) && (
         <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); onSubmitTyped(); }}>
           {/* A real input so phones open their keyboard */}
           <input
@@ -434,7 +454,7 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
   const narrow = useNarrow();
   // what you've already seen on each floor, and your last few steps (a new run forgets both)
   const seenRef = useRef<{ run: unknown; floors: Map<number, Set<number>> }>({ run: null, floors: new Map() });
-  const runId = state.maps;
+  const runId = state.seed; // (not the maps: they change mid-run when a door or a lift opens)
   if (seenRef.current.run !== runId) seenRef.current = { run: runId, floors: new Map() };
   const floorNow = state.player?.floor ?? 0;
   if (!seenRef.current.floors.has(floorNow)) seenRef.current.floors.set(floorNow, new Set());
@@ -452,6 +472,9 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
   const [fpPref, setFpPref] = useState(() => { try { return localStorage.getItem("mainframe_view") !== "map"; } catch { return true; } });
   const firstPerson = fpPref && !narrow;
   const [facing, setFacing] = useState<Facing>(2);
+  // the game needs to know which way you look and whether you're in first person (fights on the map)
+  useEffect(() => { if (state.player) dispatch({ type: "SET_FACING", facing }); }, [facing, !!state.player, state.player?.floor]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (state.player) dispatch({ type: "SET_VIEW", firstPerson }); }, [firstPerson, !!state.player]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleView = useCallback(() => setFpPref((v) => {
     try { localStorage.setItem("mainframe_view", v ? "map" : "3d"); } catch { /* fine */ }
     return !v;
@@ -476,7 +499,6 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
   }, [state.player?.x, state.player?.y]); // eslint-disable-line react-hooks/exhaustive-deps
   // ISW-Chan in the corridor: now and then she stands a few tiles ahead. Walk up to her and she
   // glitches out (one of her three pictures, for under half a second) and leaves a whisper.
-  const [peek, setPeek] = useState<{ x: number; y: number; floor: number; age: number } | null>(null);
   const [glitchOut, setGlitchOut] = useState<{ key: string; n: number } | null>(null);
   const [whisper, setWhisper] = useState<{ text: string; n: number } | null>(null);
   const stepsSincePeek = useRef(0);
@@ -494,11 +516,11 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
   const readScribbles = useRef<{ run: unknown; ids: Set<string> }>({ run: null, ids: new Set() });
   // ghosts of your earlier runs: get close and they're gone (once per run)
   const metGhosts = useRef<{ run: unknown; ids: Set<string> }>({ run: null, ids: new Set() });
-  if (metGhosts.current.run !== state.maps) metGhosts.current = { run: state.maps, ids: new Set() };
-  if (readScribbles.current.run !== state.maps) readScribbles.current = { run: state.maps, ids: new Set() };
+  if (metGhosts.current.run !== state.seed) metGhosts.current = { run: state.seed, ids: new Set() };
+  if (readScribbles.current.run !== state.seed) readScribbles.current = { run: state.seed, ids: new Set() };
   // Floor plans (first person): no map until you find the one lying on this floor
   const plans = useRef<{ run: unknown; floors: Set<number> }>({ run: null, floors: new Set() });
-  if (plans.current.run !== state.maps) plans.current = { run: state.maps, floors: new Set() };
+  if (plans.current.run !== state.seed) plans.current = { run: state.seed, floors: new Set() };
   const [notice, setNotice] = useState<{ text: string; n: number } | null>(null);
   useEffect(() => {
     if (!notice) return;
@@ -516,7 +538,7 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
     }
   }, [state.player?.x, state.player?.y, state.player?.floor]); // eslint-disable-line react-hooks/exhaustive-deps
   // E: look at the rack in front of you
-  const [inspecting, setInspecting] = useState<{ x: number; y: number; lines: string[]; lift: boolean; art?: string[] } | null>(null);
+  const [inspecting, setInspecting] = useState<{ x: number; y: number; lines: string[]; lift: boolean; art?: string[]; shrine?: boolean } | null>(null);
   useEffect(() => setInspecting(null), [state.player?.x, state.player?.y, state.player?.floor, facing, state.mode]);
   useEffect(() => {
     const p = state.player;
@@ -532,7 +554,7 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
   const bossesMet = useRef<{ run: unknown; ids: Set<string> }>({ run: null, ids: new Set() });
   const [bossIntro, setBossIntro] = useState<GameState["currentEnemy"]>(null);
   useEffect(() => {
-    if (bossesMet.current.run !== state.maps) bossesMet.current = { run: state.maps, ids: new Set() };
+    if (bossesMet.current.run !== state.seed) bossesMet.current = { run: state.seed, ids: new Set() };
     const e = state.currentEnemy;
     if (state.mode !== "COMBAT" || !e?.isBoss || bossesMet.current.ids.has(e.id)) return;
     bossesMet.current.ids.add(e.id);
@@ -577,6 +599,34 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
 
   // ISW-Chan remembers every finished run (once per run)
   const [memory, setMemory] = useState(loadMemory);
+  // the class screen: sometimes she's already picked for you; in exam season she might send you off to study
+  const [chanPick, setChanPick] = useState<ClassName | null>(null);
+  const [examBlocked, setExamBlocked] = useState(false);
+  const [quizzed, setQuizzed] = useState(false); // passed her exam-season question
+  // "i studied" -> she checks: one programming question (exam.ts)
+  const [quiz, setQuiz] = useState<ReturnType<typeof askQuestion> | null>(null);
+  const [quizResult, setQuizResult] = useState<{ right: boolean; answer: string } | null>(null);
+  useEffect(() => {
+    if (state.mode !== "CLASS_SELECT") return;
+    const now = new Date();
+    const pool = (Object.keys(CLASS_DATA) as ClassName[]).filter((c) => c !== "Social Engineer" && !(LOCKED_CLASSES[c] && !LOCKED_CLASSES[c]!.unlocked(Object.keys(found).length)));
+    setChanPick(Math.random() < 1 / 8 ? pool[Math.floor(Math.random() * pool.length)] : null);
+    setExamBlocked(specialDay(now) === "exams" && runsToday(now) >= EXAM_RUN_LIMIT);
+    setQuizzed(false);
+    setQuiz(null);
+    setQuizResult(null);
+  }, [state.mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  const beginRun = (picked: ClassName) => {
+    const now = new Date();
+    const cls = chanPick ?? picked;
+    countRun(now);
+    dispatch({
+      type: "SELECT_CLASS", className: cls, flagsFound: flags.length, affection: memory.affection, graves: loadFacts().graves,
+      seenDead: loadSeenDead(), rival: Math.random() < RIVAL_CHANCE, polaroid: loadPolaroid(), leaks: leaksFrom(loadFacts()),
+      today: { clock: clockLine(now), day: specialDay(now), chanPicked: !!chanPick, quizzed },
+      narrated: Math.random() < NARRATED_CHANCE,
+    });
+  };
   // each floor hums its own way (regular game only; stops when muted, dead, or back at the menu)
   const ambientFloor = state.player && !state.talk && state.mode !== "GAME_OVER" && state.mode !== "WIN" && !muted ? state.player.floor : null;
   useEffect(() => { setAmbience(ambientFloor); }, [ambientFloor]);
@@ -596,28 +646,19 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
     const id = window.setTimeout(() => setGlitchOut(null), 1400);
     return () => window.clearTimeout(id);
   }, [glitchOut]);
-  // every step: is she here, did you walk up to her, should she show up?
+  // every step: should she pop up? Not a figure in the corridor: she's just suddenly THERE, on your
+  // screen, for a moment, and gone. Rarely: at least 45 steps apart, and only by chance after that.
+  const POP_GAP = 45, POP_CHANCE = 0.05;
   useEffect(() => {
     const p = state.player;
     if (!p || !firstPerson || state.mode !== "EXPLORE" || state.talk) return;
-    if (peek && peek.floor !== p.floor) { setPeek(null); return; }
-    if (peek) {
-      const near = Math.max(Math.abs(peek.x - p.x), Math.abs(peek.y - p.y)) <= 2;
-      if (near) {
-        setPeek(null);
-        setGlitchOut((g) => ({ key: ["isw_chan_glitch", "isw_chan_sad_a", "isw_chan_sad_b"][Math.floor(Math.random() * 3)], n: (g?.n ?? 0) + 1 }));
-        play("scream");
-        const lines = memory.affection >= 60 ? PEEK_WHISPERS.soft : PEEK_WHISPERS.cold;
-        say(lines[Math.floor(Math.random() * lines.length)]);
-      } else if (peek.age >= 8) setPeek(null); // she got bored
-      else setPeek({ ...peek, age: peek.age + 1 });
-      return;
-    }
     stepsSincePeek.current++;
-    if (stepsSincePeek.current >= 10 && Math.random() < 0.18) {
-      const spot = peekSpot(state, facing, Math.random());
-      if (spot) { setPeek({ ...spot, floor: p.floor, age: 0 }); stepsSincePeek.current = 0; }
-    }
+    if (stepsSincePeek.current < POP_GAP || Math.random() >= POP_CHANCE) return;
+    stepsSincePeek.current = 0;
+    setGlitchOut((g) => ({ key: ["isw_chan_glitch", "isw_chan_sad_a", "isw_chan_sad_b"][Math.floor(Math.random() * 3)], n: (g?.n ?? 0) + 1 }));
+    play("scream");
+    const lines = memory.affection >= 60 ? PEEK_WHISPERS.soft : PEEK_WHISPERS.cold;
+    window.setTimeout(() => say(lines[Math.floor(Math.random() * lines.length)]), 900);
   }, [state.player?.x, state.player?.y, state.player?.floor]); // eslint-disable-line react-hooks/exhaustive-deps
   // low on HP: the lamps go her colour, and she says something about it (once per run)
   const lowHp = !!state.player && state.player.stats.hp / state.player.stats.maxHp < 0.3;
@@ -751,13 +792,17 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
                 break;
               }
               if (solidMap(state)[at.y]?.[at.x] !== "#") break;
-              if (inspecting?.lift && inspecting.x === at.x && inspecting.y === at.y) {
+              if (inspecting?.shrine && inspecting.x === at.x && inspecting.y === at.y) {
+                dispatch({ type: "MOVE", dx: step.dx, dy: step.dy }); // push: you're in (engine: SHRINE)
+                setInspecting(null);
+              } else if (inspecting?.lift && inspecting.x === at.x && inspecting.y === at.y) {
                 dispatch({ type: "OPEN_LIFT", ...at });
                 play("lift");
                 setInspecting(null);
               } else {
                 const seen = inspectWall(state, at.x, at.y);
                 setInspecting({ ...at, ...seen });
+                dispatch({ type: "TOUCH_RACK", ...at }); // hide and seek (is she in there?), side-job reboots
                 if (seen.art) window.setTimeout(() => say("you kept it. ...i kept it too."), 1400); // the polaroid
                 // one of hers? she has something to say about you reading it (once per wall per run)
                 const text = wallFeatures(state, state.player.floor).scribbles.get(at.y * 1000 + at.x);
@@ -779,7 +824,13 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
           else if (key === "i") dispatch({ type: "TOGGLE_INVENTORY" });
           else if (key === "x") dispatch({ type: "TOGGLE_STEALTH" });
           break;
+        case "QUIZ":
+          if (key >= "1" && key <= "4") dispatch({ type: "QUIZ_ANSWER", index: parseInt(key) - 1 });
+          break;
         case "COMBAT":
+          // fights on the map: turn (free), step back
+          if (firstPerson && !state.arena && (key === "arrowleft" || key === "arrowright")) { setFacing((f) => turn(f, key === "arrowleft" ? -1 : 1)); break; }
+          if (firstPerson && !state.arena && key === "arrowdown") { dispatch({ type: "STEP_BACK" }); break; }
           // the NEXUS fight: turn to face him, dodge his charge, tell him to sit
           if (state.arena && (key === "arrowleft" || key === "arrowright")) { dispatch({ type: "ARENA_TURN", by: key === "arrowleft" ? -1 : 1 }); break; }
           if (state.arena && key === "arrowdown") { dispatch({ type: "ARENA_DODGE" }); break; }
@@ -839,23 +890,37 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
   );
 
   const view = narrow ? VIEWPORT.narrow : VIEWPORT.wide;
-  const mapLines = state.mode === "EXPLORE" || state.mode === "INVENTORY"
+  const darkHere = !!state.player && !state.talk && ((state.hide?.status === "hiding" && state.hide.floor === floorNow) || state.darkFloor === floorNow || eventActive(state, "blackout"));
+  // the map / 3D view stays up whenever you're not fighting: talking, shopping, hacking a terminal,
+  // picking a perk or answering her quiz used to make it vanish (and the whole screen jump)
+  const calmMode = (["EXPLORE", "INVENTORY", "DIALOGUE", "SHOP", "PUZZLE", "UPLINK", "QUIZ", "PERK"] as string[]).includes(state.mode);
+  const mapLines = calmMode
     ? renderMap(state, view.w, view.h, paranoia?.fake ?? null, seenRef.current.floors.get(floorNow), trail.slice(1), undefined,
-        !state.talk && !plans.current.floors.has(floorNow) ? planSpot(state, floorNow) : null) // trail[0] is where you stand
+        !state.talk && !plans.current.floors.has(floorNow) ? planSpot(state, floorNow) : null, // trail[0] is where you stand
+        darkHere ? DARK_FOG_RADIUS : FOG_RADIUS)
     : [];
   const look = floorLook(floorNow);
-  const exploring = state.mode === "EXPLORE" || state.mode === "INVENTORY";
+  // lights out: she's hiding, or she's cold with you and cut the power on this floor
+  const dark = !!state.player && !state.talk && ((state.hide?.status === "hiding" && state.hide.floor === floorNow) || state.darkFloor === floorNow || eventActive(state, "blackout"));
+  const exploring = calmMode;
   const facingRack = firstPerson && !!state.player && solidMap(state)[state.player.y + FACING_STEP[facing].dy]?.[state.player.x + FACING_STEP[facing].dx] === "#";
   const facingBody = firstPerson && !!state.player && !state.talk && (() => {
     const b = bodyOn(state, state.player!.floor);
     return !!b && b.x === state.player!.x + FACING_STEP[facing].dx && b.y === state.player!.y + FACING_STEP[facing].dy;
   })();
-  const fpView = firstPerson && exploring && state.player ? firstPersonView(state, facing, 64, 20, fpTime, stepBob, [
-      ...(peek && peek.floor === floorNow ? [chanSprite(peek.x, peek.y)] : []),
+  // fights on the map (first person): the fight happens in this view, the combat panel goes compact below it
+  const fightOnMap = firstPerson && !!state.currentEnemy && (state.mode === "COMBAT" || state.mode === "QTE") && !state.arena && !state.talk;
+  const onYou = fightOnMap && state.player ? state.enemies.filter((e) => e.alive && e.floor === state.player!.floor && Math.max(Math.abs(e.x - state.player!.x), Math.abs(e.y - state.player!.y)) === 1) : [];
+  const relDir = (e: { x: number; y: number }) => {
+    const d = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]].findIndex(([dx, dy]) => dx === Math.sign(e.x - state.player!.x) && dy === Math.sign(e.y - state.player!.y));
+    return ["ahead", "ahead-right", "right", "behind-right", "behind", "behind-left", "left", "ahead-left"][(((d - facing) % 8) + 8) % 8];
+  };
+  const fpView = firstPerson && (exploring || fightOnMap) && state.player ? firstPersonView(state, facing, 64, 20, fpTime, stepBob, [
       ...(() => { const spot = !plans.current.floors.has(floorNow) && !state.talk ? planSpot(state, floorNow) : null; return spot ? [planSprite(spot.x, spot.y)] : []; })(),
       ...(() => { const b = !state.talk ? bodyOn(state, floorNow) : null; return b ? [bodySprite(b.x, b.y)] : []; })(),
+      ...(state.sideJob?.kind === "fetch" && !state.sideJob.complete && state.sideJob.floor === floorNow && state.sideJob.item ? [lostSprite(state.sideJob.item.x, state.sideJob.item.y)] : []),
       ...(!state.talk ? ghostsOn(state, floorNow).filter((g) => !metGhosts.current.ids.has(g.id)).map((g) => ghostSprite(g.x, g.y, fpTime)) : []),
-    ], lowHp, {
+    ], lowHp || !!state.birthday, {
       alerted: alertedEnemies(state, state.player.stealthMode ? Math.max(2, AGGRO_RANGE - Math.floor(state.player.stealth / 20)) : AGGRO_RANGE),
       pos: slide ? (e) => {
         const from = slide.from[e.id];
@@ -863,14 +928,21 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
         const t = Math.min(1, (slide.now - slide.at) / SLIDE_MS), k = 1 - (1 - t) * (1 - t); // ease out
         return { x: from.x + (e.x - from.x) * k, y: from.y + (e.y - from.y) * k };
       } : undefined,
-    }) : null;
+    }, dark) : null;
   const hasPlan = plans.current.floors.has(floorNow);
-  const miniMap = fpView && hasPlan ? renderMap(state, 17, 17, paranoia?.fake ?? null, seenRef.current.floors.get(floorNow), trail.slice(1), wallFeatures(state, floorNow)) : [];
-  const zone = state.player ? zoneName(floorNow, state.player.x, state.player.y, state.maps[floorNow]?.[0]?.length ?? 40, state.maps[floorNow]?.length ?? 20) : "";
+  // the plan, if you have it. If she's cold with you, it's been edited (it lies about the stairs and one wall)
+  const lies = hasPlan && moodOf(state.iswAffection) === "cold" ? planLies(state, floorNow) : null;
+  const miniMap = fpView && hasPlan ? renderMap(state, 17, 17, paranoia?.fake ?? null, seenRef.current.floors.get(floorNow), trail.slice(1), wallFeatures(state, floorNow), null, FOG_RADIUS, lies) : [];
+  // on a floor built from rooms: the room you're in (in a doorway: the last one); hand-drawn floors: by area
+  const builtFromRooms = !!state.player && !state.talk && state.maps[floorNow]?.length === GEN_H && state.maps[floorNow]?.[0]?.length === GEN_W;
+  const roomHere = builtFromRooms ? roomNameAt(floorNow, state.seed, FLOOR_MAPS[floorNow], state.player!.x, state.player!.y) : null;
+  const lastRoom = useRef("");
+  if (roomHere) lastRoom.current = roomHere;
+  const zone = state.player ? (builtFromRooms ? roomHere ?? lastRoom.current : zoneName(floorNow, state.player.x, state.player.y, state.maps[floorNow]?.[0]?.length ?? 40, state.maps[floorNow]?.length ?? 20)) : "";
   const icon = ICONS.find((i) => i.id === cosmetics.icon)?.char ?? "@";
   const theme = hasPerk(state.player, "vampiric") ? "game-theme-blood" : cosmetics.theme !== "matrix" ? `game-theme-${cosmetics.theme}` : "";
   const fighting = state.currentEnemy && (state.mode === "COMBAT" || state.mode === "QTE" || state.mode === "LOCKDOWN");
-  const typing = state.mode === "PUZZLE" || state.mode === "LOCKDOWN" || state.mode === "UPLINK" || (state.mode === "SHOP" && state.haggle);
+  const typing = (state.mode === "PUZZLE" && !isClickPuzzle(state.currentPuzzle)) || state.mode === "LOCKDOWN" || state.mode === "UPLINK" || (state.mode === "SHOP" && state.haggle);
   const hudLines = renderHUD(state);
   const oneScreen = !!state.player && state.mode !== "GAME_OVER" && state.mode !== "WIN";
   // The 'stay' ending of the talk run plays its takeover once, on top of everything
@@ -917,7 +989,43 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
 
           {state.mode === "CLASS_SELECT" && introDone && (
             <>
-              <ClassSelect flagsFound={flags.length} onSelect={(c) => dispatch({ type: "SELECT_CLASS", className: c, flagsFound: flags.length, affection: memory.affection, graves: loadFacts().graves, seenDead: loadSeenDead(), rival: Math.random() < RIVAL_CHANCE, polaroid: loadPolaroid(), leaks: leaksFrom(loadFacts()) })} />
+              {examBlocked ? (
+                <div className="border border-pink-400/60 p-4 space-y-3 font-mono text-xs">
+                  <p className="isw-chan-line">[ISW-Chan] that's {EXAM_RUN_LIMIT} runs today. it's exam season.</p>
+                  <p className="isw-chan-line">[ISW-Chan] close the tab. open your notes. go study. i'll still be here tomorrow. (i'm always here.)</p>
+                  {!quiz && (
+                    <button onClick={() => { setQuiz(askQuestion()); setQuizResult(null); }} className="border border-border px-3 py-1 text-muted-foreground hover:border-primary hover:text-primary">i studied. i swear.</button>
+                  )}
+                  {quiz && (
+                    <div className="space-y-2">
+                      <p className="isw-chan-line">[ISW-Chan] oh yeah? prove it. {quiz.q.q}</p>
+                      <div className="grid grid-cols-2 gap-1">
+                        {quiz.options.map((o) => (
+                          <button key={o} disabled={!!quizResult} onClick={() => {
+                            const right = o === quiz.q.answer;
+                            setQuizResult({ right, answer: quiz.q.answer });
+                            if (!right) setMemory((m) => { const next = adjustAffection(m, -1); saveMemory(next); return next; });
+                          }} className={`border px-2 py-1 text-left ${quizResult && o === quiz.q.answer ? "border-green-500 text-green-300" : "border-border hover:border-primary disabled:opacity-60"}`}>{o}</button>
+                        ))}
+                      </div>
+                      {quizResult?.right && (
+                        <>
+                          <p className="isw-chan-line">[ISW-Chan] ...fine. you actually studied. one more run. ONE.</p>
+                          <button onClick={() => { setExamBlocked(false); setQuiz(null); setQuizzed(true); }} className="border border-primary px-3 py-1 text-primary">play</button>
+                        </>
+                      )}
+                      {quizResult && !quizResult.right && (
+                        <>
+                          <p className="isw-chan-line">[ISW-Chan] ...liar. it's "{quizResult.answer}". go study.</p>
+                          <button onClick={() => { setQuiz(askQuestion()); setQuizResult(null); }} className="border border-border px-3 py-1 text-muted-foreground hover:border-primary">another question</button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <ClassSelect flagsFound={flags.length} forced={chanPick} onSelect={beginRun} />
+              )}
               <CosmeticsPicker found={found} choice={cosmetics} onChange={updateCosmetics} />
               <IswChanMemoryPanel memory={memory} onChange={setMemory} />
             </>
@@ -938,6 +1046,26 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
 
           {state.mode === "HER_ROOM" && !ride && <HerRoom onPull={() => dispatch({ type: "PULL_PLUG" })} />}
 
+          {state.mode === "PUZZLE" && isClickPuzzle(state.currentPuzzle) && <TerminalPanel key={state.currentPuzzle!.id} state={state} dispatch={dispatch} />}
+
+          {state.mode === "QUIZ" && state.quiz && (
+            <div className="border border-pink-400/60 p-3 space-y-2 font-mono text-xs">
+              <p className="isw-chan-line">[ISW-Chan] pop quiz. {state.quiz.q}</p>
+              <div className="grid grid-cols-2 gap-1">
+                {state.quiz.options.map((o, i) => (
+                  <button key={o} onClick={() => dispatch({ type: "QUIZ_ANSWER", index: i })} className="border border-border px-2 py-1 text-left hover:border-pink-400">
+                    <span className="text-pink-300">[{i + 1}]</span> {o}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[10px] text-muted-foreground">right: she opens this floor's doors. wrong: she locks you in with something.</p>
+            </div>
+          )}
+
+          {state.mode === "SHRINE" && (
+            <ShrineRoom solvedBefore={!!state.shrineFound} onSolved={() => dispatch({ type: "SHRINE_SOLVED" })} onLeave={() => dispatch({ type: "SHRINE_LEAVE" })} />
+          )}
+
           {descending && state.mode === "EXPLORE" && !ride && (
             <div className="flex flex-col items-center">
               <pre className="text-primary leading-none text-[11px] select-none overflow-hidden max-w-full cursor-pointer" onClick={skipTrip} title="click to skip">
@@ -951,11 +1079,15 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
             <div className="mx-auto w-fit max-w-full">
               <div className={`flex justify-between gap-4 text-[10px] mb-1 ${look.accent}`}>
                 <span className="font-bold">▣ {FLOOR_NAMES[floorNow]} · {zone}</span>
-                <span className="opacity-80">facing {FACING_NAME[facing]} {FACING_ARROW[facing]}</span>
+                {fightOnMap
+                  ? <span className={onYou.some((e) => relDir(e) !== "ahead") ? "text-red-400 font-bold animate-pulse" : "text-red-300"}>
+                      ⚔ {onYou.length} on you: {onYou.map(relDir).join(", ")}
+                    </span>
+                  : <span className="opacity-80">facing {FACING_NAME[facing]} {FACING_ARROW[facing]}</span>}
               </div>
               <div className="flex items-start gap-3">
                 <div className="relative">
-                  <pre className={`rc-view fp-floor-${floorNow} leading-none text-[11px] lg:text-[12px] select-none overflow-hidden`} aria-hidden="true">
+                  <pre className={`rc-view fp-floor-${floorNow} leading-none text-[11px] lg:text-[12px] select-none overflow-hidden ${isNight(new Date()) ? "brightness-75" : ""}`} aria-hidden="true">
                     {fpView.map((row, r) => <div key={r}>{runs(row).map((run, i) => <span key={i} className={run.cls}>{run.text}</span>)}</div>)}
                   </pre>
                   {glitchOut && (
@@ -999,8 +1131,8 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
                 </div>
               </div>
               <div className="text-[10px] text-muted-foreground mt-1 text-center">
-                W/S: step · A/D: turn · V: map view
-                {facingBody ? <span className="text-amber-300"> · [E] look</span> : facingRack && <span className="text-amber-300"> · [E] inspect the rack</span>}
+                {fightOnMap ? <span className="text-red-300">←/→: turn (free) · A: attack what you face · ↓: step back · Q: special · F: flee</span> : "W/S: step · A/D: turn · V: map view"}
+                {!fightOnMap && (facingBody ? <span className="text-amber-300"> · [E] look</span> : facingRack && <span className="text-amber-300"> · [E] inspect the rack</span>)}
               </div>
             </div>
           )}
@@ -1025,7 +1157,7 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
           )}
 
           {fighting && state.currentEnemy && (
-            <CombatPanel state={state} dispatch={dispatch} narrow={narrow} compact={state.mode === "LOCKDOWN"} />
+            <CombatPanel state={state} dispatch={dispatch} narrow={narrow} compact={state.mode === "LOCKDOWN" || fightOnMap} />
           )}
 
           {state.player && (
@@ -1070,11 +1202,13 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
             ref={logRef}
             className={`h-32 md:h-44 overflow-y-auto border-t border-border pt-2 scroll-smooth game-log-scroll ${oneScreen ? "md:h-auto md:flex-1 md:min-h-44 md:shrink-0" : ""}`}
           >
-            {state.log.map((line, i) => (
+            {(state.narrated ? state.log.map(narrate) : state.log).map((line, i) => (
               <div
                 key={i}
                 className={`leading-relaxed whitespace-pre-wrap ${
-                  line.startsWith(ISW_CHAN_TAG)
+                  state.narrated && line && !line.startsWith(ISW_CHAN_TAG) && !line.startsWith("[xX_")
+                    ? "text-pink-200/90 italic" // she's narrating
+                    : line.startsWith(ISW_CHAN_TAG)
                     ? "isw-chan-line"
                     : line.startsWith(">>>") || line.startsWith("╔") || line.startsWith("║") || line.startsWith("╚")
                     ? "text-primary text-glow"
@@ -1099,7 +1233,8 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
             {state.mode === "EXPLORE" && (firstPerson
               ? "W/S: Step | A/D: Turn | E: Inspect | V: Map view | I: Inventory | X: Stealth | Walk into terminals, shops and uplinks to use them"
               : `WASD/Arrows: Move | I: Inventory | X: Stealth | Walk into T for puzzles, $ to shop, U to upload flags${narrow ? "" : " | V: First person"}`)}
-            {state.mode === "COMBAT" && (state.arena ? "←/→: Turn to face him | A: Attack | ↓: Dodge his charge | C: \"Sit.\" | Q/1: Special | 2-3: Skills | 4-9: Items" : "A: Attack | Q/1: Special (QTE) | 2-3: Skills | 4-9: Items | F: Flee")}
+            {state.mode === "COMBAT" && fightOnMap && "←/→: Turn (free) | A: Attack what you face | ↓: Step back | Q/1: Special | 2-3: Skills | 4-9: Items | F: Flee"}
+            {state.mode === "COMBAT" && !fightOnMap && (state.arena ? "←/→: Turn to face him | A: Attack | ↓: Dodge his charge | C: \"Sit.\" | Q/1: Special | 2-3: Skills | 4-9: Items" : "A: Attack | Q/1: Special (QTE) | 2-3: Skills | 4-9: Items | F: Flee")}
             {state.mode === "QTE" && "Quick-time event! Follow the prompt."}
             {state.mode === "SHOP" && !state.haggle && "1-7: Buy | H: Haggle | Esc: Leave"}
             {state.mode === "UPLINK" && "Type a flag | Enter: Upload | Esc: Disconnect"}
@@ -1108,7 +1243,7 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
             {state.mode === "INVENTORY" && "I: Close | 1-9: Use Item"}
             {state.mode === "PERK" && "1-3: Pick a perk"}
             {state.mode === "TALK" && "Type what you do or say · 'help' for commands"}
-            {state.mode === "PUZZLE" && "Type answer | Enter: Submit | Esc: Quit"}
+            {state.mode === "PUZZLE" && (isClickPuzzle(state.currentPuzzle) ? "Click to solve | Esc: Quit" : "Type answer | Enter: Submit | Esc: Quit")}
             {(state.mode === "GAME_OVER" || state.mode === "WIN") && "R: Restart"}
           </div>
 

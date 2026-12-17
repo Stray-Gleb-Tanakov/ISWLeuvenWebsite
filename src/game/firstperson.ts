@@ -10,6 +10,7 @@
 import { raycast, type Cell, type Sprite } from "@/game/raycaster";
 import { PORTRAITS } from "@/game/portraits";
 import { wallFeatures, LIFT } from "@/game/walls";
+import { enemyArt } from "@/game/combatart";
 import type { GameState } from "@/game/types";
 
 export type Facing = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7; // north, north-east, east, ... clockwise in 45° steps
@@ -205,9 +206,7 @@ export function solidMap(state: GameState): string[] {
   );
 }
 
-/* ----- ISW-Chan, in the corridor -----
-   Not a new drawing: her own portrait, shrunk into shaded blocks (dense ink becomes ▓, thin
-   ink becomes : and .). Small it's a pink shape at the end of a hallway; that's the point. */
+/* A portrait shrunk into shaded blocks (dense ink becomes ▓, thin ink becomes : and .): used for NEXUS in his chamber */
 const RAMP = " .:░▒▓█";
 function shrink(art: string[], w: number, h: number): string[] {
   const W = Math.max(...art.map((l) => l.length)), H = art.length;
@@ -220,38 +219,10 @@ function shrink(art: string[], w: number, h: number): string[] {
     return RAMP[Math.min(RAMP.length - 1, Math.floor(((sum / n) * 1.4 * RAMP.length) / 1.05))];
   }).join("").replace(/\s+$/, ""));
 }
-let chanLook: Look | null = null;
-const chanFigure = (): Look => (chanLook ??= {
-  s: [shrink(PORTRAITS.isw_chan, 9, 4)],
-  m: [shrink(PORTRAITS.isw_chan, 17, 8)],
-  n: [shrink(PORTRAITS.isw_chan, 27, 13)],
-});
-export const chanSprite = (x: number, y: number): Sprite => thing(x, y, chanFigure(), "pink", 0);
 export const planSprite = (x: number, y: number): Sprite => thing(x, y, ART.plan, "cyan", 0);
+export const lostSprite = (x: number, y: number): Sprite => ({ x: x + 0.5, y: y + 0.5, art: ["[•]"], mid: ["┌───┐", "│ • │", "└───┘"], near: ["┌─────┐", "│  •  │", "└─────┘", " lost "], color: "cyan" });
 export const bodySprite = (x: number, y: number): Sprite => thing(x, y, ART.body, "bone", 0);
 export const ghostSprite = (x: number, y: number, time: number): Sprite => thing(x, y, ART.ghost, "ghost", time);
-
-/* Where she shows herself: a few tiles down the way you're looking, a step off to one side,
-   on open floor nobody else is standing on. null if the corridor ahead is too short. */
-export function peekSpot(state: GameState, facing: Facing, roll: number): { x: number; y: number } | null {
-  const p = state.player!;
-  const m = solidMap(state);
-  const open = (x: number, y: number) => m[y]?.[x] === "." && !(x === p.x && y === p.y)
-    && !state.enemies.some((e) => e.alive && e.floor === p.floor && e.x === x && e.y === y)
-    && !state.npcs.some((n) => n.floor === p.floor && n.x === x && n.y === y);
-  const { dx, dy } = FACING_STEP[facing];
-  let reach = 0;
-  while (reach < 7 && open(p.x + dx * (reach + 1), p.y + dy * (reach + 1))) reach++;
-  if (reach < 3) return null;
-  const d = 3 + Math.floor(roll * (Math.min(reach, 6) - 2));
-  const cx = p.x + dx * d, cy = p.y + dy * d;
-  const side = roll < 0.5 ? 1 : -1; // left or right of the corridor's middle
-  for (const s of [side, -side, 0]) {
-    const x = cx + -dy * s, y = cy + dx * s;
-    if (open(x, y)) return { x, y };
-  }
-  return null;
-}
 
 /* Floor 6 is hers. She's written on it. */
 const WRITING = ["TURN BACK", "stay.", "i see you", "don't.", "mine", "why are you still walking", "it's warm in here", "you came back"];
@@ -274,6 +245,19 @@ function thing(x: number, y: number, look: Look, color: Sprite["color"], time: n
   const clock = time + Math.round(x) * 3 + Math.round(y);
   const pick = (frames?: string[][]) => frames?.[clock % frames.length];
   return { x: x + 0.5, y: y + 0.5, art: pick(look.s)!, mid: pick(look.m), near: pick(look.n), color };
+}
+
+/* An enemy's real picture, shrunk for the corridor (kept per kind: shrinking isn't free) */
+const looks = new Map<string, { mid: string[]; near: string[] }>();
+function enemyLook(e: { name: string; behavior?: string }): { mid: string[]; near: string[] } {
+  const key = e.behavior === "leech" ? "leech" : e.name.replace(/^ISW-Chan \/\/ /, "").replace(/ swarm$/, "");
+  let l = looks.get(key);
+  if (!l) {
+    const art = enemyArt(e as never).art;
+    l = { mid: shrink(art, 16, 7), near: shrink(art, 26, 11) };
+    looks.set(key, l);
+  }
+  return l;
 }
 
 /* An enemy that has spotted you gets a "!" over its head */
@@ -300,7 +284,9 @@ export function fpSprites(state: GameState, time = 0, view: EnemyView = {}): Spr
   const out: Sprite[] = [];
   here(state.enemies).filter((e) => e.alive).forEach((e) => {
     const at = view.pos?.(e) ?? e;
-    const sp = thing(at.x, at.y, e.isBoss ? ART.boss : ART.enemy, e.isBoss ? "pink" : "red", time);
+    // far: the little blob; close: its real picture (the combat portrait, shrunk), so you know what you're fighting
+    const real = enemyLook(e);
+    const sp = { ...thing(at.x, at.y, e.isBoss ? ART.boss : ART.enemy, e.isBoss ? "pink" : "red", time), mid: real.mid, near: real.near };
     out.push(view.alerted?.has(e.id) ? { ...sp, art: withAlert(sp.art)!, mid: withAlert(sp.mid), near: withAlert(sp.near) } : sp);
   });
   here(state.npcs).forEach((n) => out.push(thing(n.x, n.y, ART.npc, "amber", time)));
@@ -330,13 +316,16 @@ export function fpSprites(state: GameState, time = 0, view: EnemyView = {}): Spr
    `bob` dips the view for a moment when you take a step. */
 export function firstPersonView(
   state: GameState, facing: Facing, width: number, height: number, time = 0, bob = 0,
-  extra: Sprite[] = [], chanLamps = false, enemyView: EnemyView = {},
+  extra: Sprite[] = [], chanLamps = false, enemyView: EnemyView = {}, dark = false,
 ): Cell[][] {
   const p = state.player!;
   const back = FACING_STEP[facing];
   const walls = wallFeatures(state, p.floor);
+  const worn = new Set<number>();
+  state.maps[p.floor].forEach((row, y) => [...row].forEach((ch, x) => { if (ch === "▓") worn.add(y * 1000 + x); }));
   return raycast(solidMap(state), p.x + 0.5 - back.dx * 0.35, p.y + 0.5 - back.dy * 0.35, angle(facing), width, height, [...fpSprites(state, time, enemyView), ...extra], undefined, {
-    time, bob, chanLamps, racks: true, marks: new Set([...walls.scribbles.keys(), ...(walls.polaroid ? [walls.polaroid.y * 1000 + walls.polaroid.x] : [])]), amber: walls.lift ? walls.lift.y * 1000 + walls.lift.x : undefined,
+    time, bob, chanLamps, racks: true, worn, dark,
+    cyan: state.sideJob && !state.sideJob.complete && state.sideJob.floor === p.floor && state.sideJob.targets ? new Set(state.sideJob.targets.map((t) => t.y * 1000 + t.x)) : undefined, marks: new Set([...walls.scribbles.keys(), ...(walls.polaroid ? [walls.polaroid.y * 1000 + walls.polaroid.x] : [])]), amber: walls.lift ? walls.lift.y * 1000 + walls.lift.x : undefined,
   });
 }
 

@@ -47,7 +47,11 @@ export interface RaycastExtras {
   amber?: number;        // the one rack whose LEDs are all amber (the secret lift)
   shaft?: number;        // inside the lift: lights slide up past the gap in the doors (it's going down)
   falling?: number;      // the NEXUS fight, floor broken: every wall is the shaft rushing past
+  worn?: Set<number>;    // her shrine's worn panel (y*1000+x): a different texture, same colour
+  dark?: boolean;        // the lights are out: you see a few tiles around you; past that, only eyes
+  cyan?: Set<number>;    // a side job's hung racks: a steady cyan light
 }
+const DARK_R = 3.2;
 
 /* One cell of a rack face, up close. v: how far down the wall (0 top, 1 bottom); frac: across it. */
 function rackCell(v: number, frac: number, mx: number, my: number, side: number, col: number, r: number, shade: number, extras: RaycastExtras): Cell | null {
@@ -121,8 +125,9 @@ export function raycast(
     // the rack detail only shows when you're standing right against the wall; everywhere else, the lamps
     const close = !!extras.racks && dist < RACK_DIST;
     const liftRack = extras.amber === my * 1000 + mx; // her lift: its panel hums amber, always
-    const lit = extras.time !== undefined && hit && !seam && dist < 14 && !close
-      && (liftRack || (lampSeed % 3 === 0 && (extras.time + (lampSeed >> 3)) % 7 < 3));
+    const hungRack = !!extras.cyan?.has(my * 1000 + mx); // a side job: reboot me
+    const lit = extras.time !== undefined && !extras.dark && hit && !seam && dist < 14 && !close
+      && (liftRack || hungRack || (lampSeed % 3 === 0 && (extras.time + (lampSeed >> 3)) % 7 < 3));
 
     // wall span in half rows
     const lineH = hit ? proj / Math.max(dist, 0.2) : 0;
@@ -135,7 +140,11 @@ export function raycast(
       if (upWall || lowWall) {
         const ch = upWall && lowWall ? "█" : upWall ? "▀" : "▄";
         const shade = wallShade(dist, side, seam);
-        out[r][col] = { ch, cls: door ? "rc-door" : lit ? (liftRack ? "rc-wall-lamp-amber" : extras.chanLamps ? "rc-wall-lamp-chan" : "rc-wall-lamp") : `rc-wall-${shade}` };
+        out[r][col] = { ch, cls: door ? "rc-door" : lit ? (liftRack ? "rc-wall-lamp-amber" : hungRack ? "rc-wall-lamp-cyan" : extras.chanLamps ? "rc-wall-lamp-chan" : "rc-wall-lamp") : `rc-wall-${shade}` };
+        // the worn panel: smoothed by somebody pushing it, a lot (no lamp, no rack: just worn)
+        if (extras.worn?.has(my * 1000 + mx) && hit && (upWall || lowWall)) {
+          out[r][col] = { ch: (r + col) % 3 === 0 ? "▒" : "▓", cls: `rc-wall-worn` };
+        }
         // falling down the shaft: the walls are bands of light rushing upward
         if (extras.falling !== undefined && hit) {
           out[r][col] = (r + Math.floor(extras.falling)) % 4 === 0 ? { ch: "▀", cls: "rc-led-amber" } : { ch: "█", cls: `rc-wall-${Math.min(4, shade + 2)}` };
@@ -149,12 +158,14 @@ export function raycast(
           const detail = rackCell((r * 2 + 1 - top) / (bottom - top), frac, mx, my, side, col, r, shade, extras);
           if (detail) out[r][col] = detail;
         }
+        if (extras.dark && dist > DARK_R) out[r][col] = { ch: " ", cls: "rc-ceil" }; // lights out: it's just black
       } else if (upper >= bottom) {
         // floor: closer = denser
         const rowDist = proj / (2 * (upper - horizon) + 1e-6);
+        if (extras.dark && rowDist > DARK_R) continue;
         const f = rowDist < 2 ? 0 : rowDist < 4 ? 1 : rowDist < 8 ? 2 : 3;
         out[r][col] = { ch: ["=", "-", "·", "."][f], cls: `rc-floor-${f}` };
-      } else if ((col * 7 + r * 13) % 23 === 0 && (extras.time === undefined || (col * 3 + r + extras.time) % 5 !== 0)) {
+      } else if (!extras.dark && (col * 7 + r * 13) % 23 === 0 && (extras.time === undefined || (col * 3 + r + extras.time) % 5 !== 0)) {
         out[r][col] = { ch: "˙", cls: "rc-ceil" }; // a few dim ceiling lights (with time: some blink off now and then)
       }
     }
@@ -182,7 +193,10 @@ export function raycast(
     const screenX = Math.round(((width - 1) / 2) * (1 + tx / depth));
     const bottomRow = Math.min(height - 1, Math.floor((horizon + proj / depth / 2) / 2)); // stands on the floor
     // far: a dot; then the small drawing; closer: the bigger ones, if it has them
-    const art = depth > SPRITE_ART_RANGE ? ["•"] : depth > 3.2 ? s.art : depth > 1.7 ? s.mid ?? s.art : s.near ?? s.mid ?? s.art;
+    // in the dark: past arm's reach you see nothing, except a pair of eyes
+    if (extras.dark && depth > DARK_R && s.color !== "red") continue;
+    const art = extras.dark && depth > DARK_R ? ["• •"]
+      : depth > SPRITE_ART_RANGE ? ["•"] : depth > 3.2 ? s.art : depth > 1.7 ? s.mid ?? s.art : s.near ?? s.mid ?? s.art;
     const artW = Math.max(...art.map((l) => [...l].length));
     const solidInside = art === s.mid || art === s.near; // big drawings: the wall doesn't show through their gaps
     art.forEach((line, dy) => {

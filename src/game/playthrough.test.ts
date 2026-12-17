@@ -21,9 +21,11 @@ function path(s: GameState, goal: (x: number, y: number) => boolean): Pt[] | nul
   const p = s.player!;
   const map = s.maps[p.floor];
   const hasKey = p.hasKeycard;
+  const guarded = s.enemies.some((e) => e.alive && e.isBoss && e.floor === p.floor && e.id.startsWith("miniboss-"));
   const blocked = (x: number, y: number) => {
     const c = map[y]?.[x];
     if (c === undefined || c === "#" || c === "▓") return true;
+    if (c === ">" && guarded) return true; // with the mini-boss alive the stairs throw you back: walk round them
     if (c === "D") { const d = s.doors.find((o) => o.x === x && o.y === y && o.floor === p.floor); return !!d?.locked && !hasKey; }
     if (s.npcs.some((n) => n.floor === p.floor && n.x === x && n.y === y)) return true;
     if (s.merchants.some((m) => m.floor === p.floor && m.x === x && m.y === y)) return true;
@@ -52,8 +54,9 @@ function path(s: GameState, goal: (x: number, y: number) => boolean): Pt[] | nul
 
 interface Run { cls: ClassName; result: string; floor: number; actions: number; fought: Set<string>; problems: string[] }
 
-function play(cls: ClassName, god = false, maxActions = 8000, rival = false): Run {
+function play(cls: ClassName, god = false, maxActions = 8000, rival = false, firstPerson = false): Run {
   let s = gameReducer(createInitialState(), { type: "SELECT_CLASS", className: cls, rival });
+  if (firstPerson) s = gameReducer(s, { type: "SET_VIEW", firstPerson: true }); // fights happen on the map
   // god mode: can't die, hits hard. Tests that every floor can be walked, fought and drawn, not the balance.
   const buff = () => { if (god && s.player) s = { ...s, player: { ...s.player, stats: { ...s.player.stats, hp: 9999, maxHp: 9999, atk: 300 } } }; };
   buff();
@@ -97,6 +100,12 @@ function play(cls: ClassName, god = false, maxActions = 8000, rival = false): Ru
           const art = enemyArt(e);
           if (art.art.length < 4 || art.color === "text-red-300") run.problems.push(`no proper picture for ${e.name}`);
         }
+        // fights on the map: face what you're fighting first
+        if (firstPerson && !s.arena) {
+          const dirs = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
+          const d = dirs.findIndex(([dx, dy]) => dx === Math.sign(e.x - p.x) && dy === Math.sign(e.y - p.y));
+          if (d >= 0 && s.facing !== d) s = gameReducer(s, { type: "SET_FACING", facing: d });
+        }
         // NEXUS: in first person, dodge his charges and face him before swinging
         if (s.arena && s.arena.charge === 1) { act({ type: "ARENA_DODGE" }); break; }
         if (s.arena && s.arena.facing !== s.arena.him) {
@@ -114,6 +123,7 @@ function play(cls: ClassName, god = false, maxActions = 8000, rival = false): Ru
         act({ type: "PUZZLE_SUBMIT" } as GameAction);
         break;
       case "PERK": act({ type: "PICK_PERK", index: 0 }); break;
+      case "QUIZ": act({ type: "QUIZ_ANSWER", index: s.quiz!.options.indexOf(s.quiz!.answer) }); break; // it studied
       case "DIALOGUE":
         act(s.dialogueChoices ? { type: "SELECT_DIALOGUE_CHOICE", choiceIndex: 0 } : { type: "ADVANCE_DIALOGUE" });
         break;
@@ -133,7 +143,8 @@ describe("a bot plays the whole regular game", () => {
 
   it("every class can get through, and nothing crashes, locks up or goes undrawn on the way", () => {
     // the second unkillable run of each class races her fake runner (rival.ts)
-    const runs = classes.flatMap((c) => [play(c), play(c, true), play(c, true, 8000, true)]);
+    // the second unkillable run of each class plays in first person (fights on the map), the third races her
+    const runs = classes.flatMap((c) => [play(c), play(c, true, 8000, false, true), play(c, true, 8000, true)]);
     const report = runs.map((r, i) => `${i % 3 === 0 ? "honest " : "god    "}${r.cls.padEnd(10)} ${r.result.padEnd(9)} floor ${r.floor + 1}  ${r.actions} actions  fought: ${[...r.fought].join(", ")}${r.problems.length ? `\n    PROBLEMS: ${r.problems.join(" | ")}` : ""}`);
     console.log(report.join("\n"));
     // the mini-bosses were met and drawn too

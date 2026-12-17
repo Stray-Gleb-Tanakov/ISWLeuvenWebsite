@@ -121,9 +121,12 @@ describe("website flags", () => {
     const x = map[y].indexOf("▓");
     s = { ...s, player: { ...s.player!, floor: 1, x, y: y - 1 }, enemies: [] };
     s = gameReducer(s, { type: "MOVE", dx: 0, dy: 1 });
-    expect(s.player!.y).toBe(y);
+    expect(s.mode).toBe("SHRINE"); // pushing the panel opens her room (ShrineRoom.tsx)
+    expect(s.shrineFound).toBeFalsy(); // ...but it only counts once you've solved it
+    s = gameReducer(s, { type: "SHRINE_SOLVED" });
     expect(s.shrineFound).toBe(true);
     await expectFlag(s.log.join("\n"), "shrine");
+    expect(gameReducer(s, { type: "SHRINE_LEAVE" }).mode).toBe("EXPLORE");
   });
 
   it("Her Memory: affection caps at 99, a forged and re-signed dump gets the flag", async () => {

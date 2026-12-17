@@ -27,9 +27,14 @@ export const SHOP_STOCK: ShopEntry[] = [
 ];
 
 export const HAGGLE_DISCOUNT = 0.2;
+/* Stat mods: one of each per merchant, and every one you've already bought this run makes the next +50%.
+   (Ten Blade Mods in one shop meant 100-damage basic attacks.) */
+export const MOD_ESCALATION = 0.5;
+export const soldOut = (entry: ShopEntry, merchant: Merchant) => !!entry.stat && (merchant.soldOut ?? []).includes(entry.name);
 
 export function shopPrice(entry: ShopEntry, floor: number, merchant: Merchant, player?: Player | null): number {
-  const scaled = entry.basePrice * (1 + floor * 0.3);
+  const scaled = entry.basePrice * 1.15 * (1 + floor * 0.3) // (harder pass: everything costs 15% more)
+    * (entry.stat ? 1 + MOD_ESCALATION * (player?.modsBought?.[entry.stat.key] ?? 0) : 1); // each mod of a kind costs more
   const haggled = merchant.haggle === "won" ? 1 - HAGGLE_DISCOUNT : 1;
   const contact = hasPerk(player, "black_market") ? 0.7 : 1;
   return Math.round(scaled * haggled * contact);
