@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { generateFloor, roomNameAt, GEN_W, GEN_H, MIN_EXIT } from "./mapgen";
+import { generateFloor, generationSteps, roomNameAt, roomLightAt, GEN_W, GEN_H, MIN_EXIT } from "./mapgen";
 import { FLOOR_MAPS, floorWalls, parseFloor } from "./data";
 import { isWinnable } from "./placement";
 import { createInitialState, gameReducer } from "./engine";
@@ -39,7 +39,8 @@ describe("generated floors", () => {
     for (let seed = 1; seed <= 40; seed++) for (let f = 0; f < 5; f++) {
       const rows = generateFloor(f, seed * 104729, FLOOR_MAPS[f]);
       const a = startOf(rows), b = stairsOf(rows);
-      expect(walk(rows, a, b), `seed ${seed} floor ${f + 1}`).toBeGreaterThanOrEqual(MIN_EXIT);
+      // the normal way (a keycard shortcut is allowed to be quicker: that's what it's for)
+      expect(walk(rows.map((r) => r.replace(/D/g, "#")), a, b), `seed ${seed} floor ${f + 1}`).toBeGreaterThanOrEqual(MIN_EXIT);
       if (f === 0) { starts.add(`${a.x},${a.y}`); exits.add(`${b.x},${b.y}`); }
     }
     expect(starts.size).toBeGreaterThan(12);
@@ -77,7 +78,7 @@ describe("generated floors", () => {
     }
     expect(names.has("?")).toBe(false);
     expect(names.has("Back Hallway")).toBe(false); // you never start in a corridor piece
-    const offices = ["Reception", "Open-Plan Hell", "Corner Office", "Archive", "Private Lift Hall", "Boardroom"];
+    const offices = ["Reception", "Open-Plan Hell", "Corner Office", "Archive", "Private Lift Hall", "Boardroom", "Cubicle Farm", "Executive Wing"];
     for (const n of names) expect(offices).toContain(n);
   });
 
@@ -101,6 +102,70 @@ describe("generated floors", () => {
       const things = [...done.enemies, ...done.npcs, ...done.groundItems, ...done.puzzles, ...done.traps, ...done.merchants, ...done.uplinks];
       expect(things.filter((t) => t.x === front.x && t.y === front.y), `seed ${seed}, finished floor`).toEqual([]);
       for (const f of [2, 3, 4]) expect(generateFloor(f, seed * 31337, FLOOR_MAPS[f]).join("")).toContain("M");
+    }
+  });
+
+  it("the step-by-step recording ends in exactly the floor the game gets", () => {
+    for (const seed of [1, 4242, 99991]) for (let f = 0; f < 5; f++) {
+      const steps = generationSteps(f, seed, FLOOR_MAPS[f]);
+      expect(steps.map((st) => st.label[0])).toEqual(["1", "2", "3", "4", "5", "6"]);
+      expect(steps.at(-1)!.rows).toEqual(generateFloor(f, seed, FLOOR_MAPS[f]));
+    }
+  });
+
+  it("the grid doesn't show: doors off-centre and of different widths, rooms of different shapes", () => {
+    let offCentre = 0, wide = 0, tall = 0, ell = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      const steps = generationSteps(0, seed, FLOOR_MAPS[0]);
+      for (const m of steps[2].marks!) {
+        if (m.x % 14 === 0 ? (m.y - 1) % 10 !== 4 : (m.x - 1) % 14 !== 6) offCentre++;
+        if (steps[2].marks!.some((o) => o !== m && Math.abs(o.x - m.x) + Math.abs(o.y - m.y) === 1)) wide++;
+      }
+      const kinds = steps[0].slots!.map((x) => x.kind);
+      if (kinds.includes("tall")) tall++;
+      if (kinds.includes("L")) ell++;
+    }
+    expect(offCentre).toBeGreaterThan(100);
+    expect(wide).toBeGreaterThan(30);
+    expect(tall).toBeGreaterThan(5);
+    expect(ell).toBeGreaterThan(5);
+  });
+
+  it("locked shortcuts: some floors have a locked door that cuts the walk to the stairs a lot; never needed", () => {
+    let floorsWithShortcut = 0;
+    for (let seed = 1; seed <= 25; seed++) for (let f = 0; f < 5; f++) {
+      const rows = generateFloor(f, seed * 389, FLOOR_MAPS[f]);
+      const a = startOf(rows), b = stairsOf(rows);
+      const locked = rows.map((r) => r.replace(/D/g, "#"));
+      const without = walk(locked, a, b);
+      expect(without, `seed ${seed} floor ${f + 1}: the stairs without a keycard`).toBeGreaterThan(0);
+      const doors: { x: number; y: number }[] = [];
+      rows.forEach((r, y) => [...r].forEach((c, x) => { if (c === "D") doors.push({ x, y }); }));
+      if (doors.length) expect(rows.join("")).toContain("K");
+      const saves = doors.map((d) => without - walk(locked.map((r, y) => (y === d.y ? r.slice(0, d.x) + "." + r.slice(d.x + 1) : r)), a, b));
+      if (saves.some((g) => g >= 12)) floorsWithShortcut++;
+    }
+    expect(floorsWithShortcut).toBeGreaterThan(40); // of 125
+  }, 60_000);
+
+  it("rooms have their own light: mostly normal, some dim, flickering or alarm-red; the start room is normal", () => {
+    const seen: Record<string, number> = {};
+    for (let seed = 1; seed <= 20; seed++) {
+      const rows = generateFloor(1, seed, FLOOR_MAPS[1]);
+      const a = startOf(rows);
+      expect(roomLightAt(1, seed, FLOOR_MAPS[1], a.x, a.y)).toBe("normal");
+      for (let r = 0; r < 4; r++) for (let c = 0; c < 5; c++) {
+        const l = roomLightAt(1, seed, FLOOR_MAPS[1], c * 14 + 7, r * 10 + 5)!;
+        seen[l] = (seen[l] ?? 0) + 1;
+      }
+    }
+    expect(Object.keys(seen).sort()).toEqual(["alarm", "dim", "flicker", "normal"]);
+    expect(seen.normal).toBeGreaterThan(seen.dim + seen.flicker + seen.alarm);
+    // and no floor comes out mostly dim (the first hash clumped)
+    for (let seed = 1; seed <= 40; seed++) {
+      let dim = 0;
+      for (let r = 0; r < 4; r++) for (let c = 0; c < 5; c++) if (roomLightAt(0, seed * 7919, FLOOR_MAPS[0], c * 14 + 7, r * 10 + 5) === "dim") dim++;
+      expect(dim, `seed ${seed}`).toBeLessThan(9);
     }
   });
 

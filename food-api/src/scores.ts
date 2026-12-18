@@ -51,11 +51,39 @@ const RUN_SECRET = realSecret(process.env.SCORE_RUN_SECRET) ? Buffer.from(proces
 const RUN_TTL_MS = 6 * 60 * 60_000;
 // Generous on purpose, so no real player is ever turned away: a perfect win is ~20k game points
 // and takes many minutes, while these allow 100 points a second plus a minute's head start.
-const MIN_SECONDS_PER_FLOOR = 20; // reaching floor N takes at least (N - 1) * this
+const MIN_SECONDS_PER_FLOOR = 30; // reaching floor N takes at least (N - 1) * this (the floors are big now)
 const MAX_POINTS_PER_SECOND = 100;
 const SCORE_HEAD_START_SECONDS = 60;
 
 const usedRuns = new Map<string, number>(); // run id -> when it stops mattering (token expiry)
+
+/** Does this score fit the time the run took? (exported for the tests) */
+export function plausible(gameScore: number, floor: number, seconds: number): boolean {
+  return seconds >= (floor - 1) * MIN_SECONDS_PER_FLOOR && gameScore <= (seconds + SCORE_HEAD_START_SECONDS) * MAX_POINTS_PER_SECOND;
+}
+
+// ---- Who sent it ----
+// The site sits behind proxies that add to X-Forwarded-For; the client can put anything in front of what
+// they add. So count from the right: with TRUSTED_PROXIES=n (the proxies in front of this server, the
+// ones that append), the client is the n-th entry from the end. Unset: 1 (the entry the nearest proxy
+// added). Set it to match the real setup; get it wrong and the per-IP cooldown is either shared by
+// everyone or dodgeable, which is why the board-wide cap below doesn't depend on it.
+const TRUSTED_PROXIES = Math.max(1, Number(process.env.TRUSTED_PROXIES) || 1);
+export function clientIp(forwardedFor: string | undefined, trusted = TRUSTED_PROXIES): string {
+  const hops = (forwardedFor ?? "").split(",").map((h) => h.trim()).filter(Boolean);
+  if (!hops.length) return "unknown";
+  return hops[Math.max(0, hops.length - trusted)];
+}
+
+// ---- The whole board's cap ----
+// However the addresses look, at most this many scores get in per window: spam can't flood the board.
+const BOARD_CAP = 20;
+const BOARD_WINDOW_MS = 10 * 60_000;
+const recentInserts: number[] = [];
+export function boardFull(now: number, recent: number[] = recentInserts, cap = BOARD_CAP, windowMs = BOARD_WINDOW_MS): boolean {
+  while (recent.length && now - recent[0] > windowMs) recent.shift();
+  return recent.length >= cap;
+}
 
 const sign = (payload: string) => createHmac("sha256", RUN_SECRET).update(payload).digest("base64url");
 
@@ -143,8 +171,9 @@ scores.get("/", async (c) => {
 });
 
 scores.post("/", async (c) => {
-  const ip = c.req.header("x-forwarded-for")?.split(",")[0].trim() ?? "unknown";
+  const ip = clientIp(c.req.header("x-forwarded-for"));
   const now = Date.now();
+  if (boardFull(now)) return c.json({ error: "Lots of runners right now. Try again in a minute." }, 429);
   if (now - (lastSubmit.get(ip) ?? 0) < SUBMIT_COOLDOWN_MS) {
     return c.json({ error: "Slow down, runner. Try again in a few seconds." }, 429);
   }
@@ -166,7 +195,7 @@ scores.post("/", async (c) => {
   if (!Array.isArray(flags) || flags.length > 40) return c.json({ error: "Invalid flags" }, 400);
   // The score has to fit the time the run actually took
   const seconds = (now - run.startedAt) / 1000;
-  if (seconds < (floor - 1) * MIN_SECONDS_PER_FLOOR || gameScore > (seconds + SCORE_HEAD_START_SECONDS) * MAX_POINTS_PER_SECOND) {
+  if (!plausible(gameScore, floor, seconds)) {
     console.warn(`scores: implausible run rejected (${gameScore} pts, floor ${floor}, ${Math.round(seconds)} s)`);
     return c.json({ error: "That score doesn't add up for this run." }, 400);
   }
@@ -184,6 +213,7 @@ scores.post("/", async (c) => {
   const score = gameScore + found.size * FLAG_POINTS;
 
   lastSubmit.set(ip, now);
+  recentInserts.push(now);
   // Marked used before the insert, so two uploads of one run at once can't both get in
   usedRuns.set(run.id, run.startedAt + RUN_TTL_MS);
   try {
@@ -195,8 +225,11 @@ scores.post("/", async (c) => {
   } catch (err) {
     usedRuns.delete(run.id); // not saved: the player can try again with the same run
     lastSubmit.delete(ip);
+    recentInserts.pop();
     throw err;
   }
+  // real runs' timings, to tighten the limits above on real data later
+  console.log(`scores: accepted ${gameScore} pts, floor ${floor}${won ? " (won)" : ""}, ${className}, ${Math.round(seconds)} s`);
   const [[{ position }]] = await gameDb.query<RowDataPacket[]>(
     "SELECT COUNT(*) + 1 AS position FROM game_scores WHERE version = ? AND score > ?",
     [SCORE_VERSION, score],

@@ -31,9 +31,9 @@ const SIZE = {
   small: "leading-tight text-[10px] sm:text-[13px]",
 };
 
-interface Props { state: GameState; dispatch: React.Dispatch<any>; narrow: boolean; compact?: boolean }
+interface Props { state: GameState; dispatch: React.Dispatch<any>; narrow: boolean; compact?: boolean; onMap?: boolean }
 
-const CombatPanel = ({ state, dispatch, narrow, compact }: Props) => {
+const CombatPanel = ({ state, dispatch, narrow, compact, onMap }: Props) => {
   const e = state.currentEnemy;
   const p = state.player;
   // hits: re-key the animated bits so each hit plays once
@@ -83,6 +83,64 @@ const CombatPanel = ({ state, dispatch, narrow, compact }: Props) => {
       <span className="text-primary">[{key}]</span> {label}
     </button>
   );
+
+  // fights on the map: the fight is in the 3D view above, so this is a slim strip. Both sides' numbers next
+  // to each other, the last few lines of what happened (rolls, hits, the BRACE cue) and one row of buttons.
+  if (onMap) {
+    const feed = state.log.filter((l) => l.trim() && !l.startsWith("[A]ttack")).slice(-4);
+    return (
+      <div className="relative shrink-0 border border-destructive/40 bg-black/30 px-3 py-2 font-mono text-[11px] overflow-hidden space-y-1.5">
+        {grab && (
+          <div className="absolute inset-x-3 bottom-2 z-10" aria-live="polite" data-tick={tick}>
+            <div className={`border px-2 py-1 bg-black/90 w-fit ${grab.good ? "border-pink-400 text-pink-200" : "border-red-500 text-red-300"}`}>
+              [ISW-Chan] &gt; {grab.text.slice(0, Math.floor((Date.now() - grab.at) / 55))}<span className="animate-pulse">▌</span>
+            </div>
+          </div>
+        )}
+        <div className={`grid ${narrow ? "grid-cols-1" : "grid-cols-2"} gap-x-6 gap-y-1`}>
+          <div key={`e${enemyHit?.n ?? 0}`} className={`min-w-0 ${enemyHit ? "combat-hit" : ""}`}>
+            <div className="flex justify-between gap-2">
+              <span className={`font-bold truncate ${e.isBoss ? "text-purple-300" : "text-destructive"}`}>⚔ {e.name}</span>
+              <span className="text-muted-foreground shrink-0">AC {e.ac}</span>
+            </div>
+            <div className={barColor(e.stats.hp, e.stats.maxHp)}>{bar(e.stats.hp, e.stats.maxHp, 18)} <span className="text-foreground/70">{e.stats.hp}/{e.stats.maxHp}</span>
+              {enemyHit && <span key={`d${enemyHit.n}`} className="text-red-400 font-bold ml-2">-{enemyHit.dmg}</span>}</div>
+            <div className="text-[10px] flex flex-wrap gap-x-3">
+              {e.trait && <span className="text-orange-300">{TRAIT_LABEL[e.trait]}{e.trait === "armored" && (e.armorHits ?? 0) > 0 ? ` (${e.armorHits})` : ""}</span>}
+              {e.swarm && <span className="text-orange-300">✦ swarm: {swarmLeft(e)} of {e.swarm.count} left</span>}
+              {e.shield && <span className="text-sky-300">◈ shield up</span>}
+              {e.intent && <span className={e.intent === "attack" ? "text-muted-foreground" : "text-red-300 font-bold"}>next: {INTENT_LABEL[e.intent]}</span>}
+              {e.statusEffects.length > 0 && <span className="text-amber-300">{e.statusEffects.map((st) => STATUS[st.type] ?? st.type).join(" · ")}</span>}
+            </div>
+          </div>
+          <div key={`p${playerHit?.n ?? 0}`} className={`min-w-0 ${playerHit ? "combat-hurt" : ""}`}>
+            <div className="flex justify-between gap-2">
+              <span className="text-primary font-bold">{p.className} · LV {p.level}</span>
+              {p.comboCount > 0 && <span className="text-yellow-300">⚡ combo x{p.comboCount}</span>}
+            </div>
+            <div className={barColor(p.stats.hp, p.stats.maxHp)}>{bar(p.stats.hp, p.stats.maxHp, 18)} <span className="text-foreground/70">HP {p.stats.hp}/{p.stats.maxHp}</span></div>
+            {p.stats.maxMp > 0 && <div className="text-sky-400">{bar(p.stats.mp, p.stats.maxMp, 18)} <span className="text-foreground/70">MP {p.stats.mp}/{p.stats.maxMp}</span></div>}
+            {p.statusEffects.length > 0 && <div className="text-amber-300 text-[10px]">{p.statusEffects.map((st) => STATUS[st.type] ?? st.type).join(" · ")}</div>}
+          </div>
+        </div>
+        {/* what just happened */}
+        <div className="border-t border-border/60 pt-1 text-[10px] leading-snug" aria-live="polite">
+          {feed.map((l, i) => (
+            <div key={`${state.log.length}-${i}`} className={`truncate ${l.includes("BRACE") ? "text-red-400 font-bold animate-pulse" : l.startsWith("🎲") ? "text-cyan-400" : l.startsWith("═══") ? "text-destructive font-bold" : i === feed.length - 1 ? "text-foreground/90" : "text-foreground/55"}`}>{l}</div>
+          ))}
+        </div>
+        <div className="hidden md:flex flex-wrap gap-1">
+          {act("Attack", "A", { type: "ATTACK" })}
+          {p.skills[0] && act(`${p.skills[0].name}${p.skills[0].currentCooldown ? ` · ${p.skills[0].currentCooldown}t` : ""}`, "Q", { type: "SPECIAL" }, p.skills[0].currentCooldown > 0 || p.stats.mp < p.skills[0].mpCost)}
+          {p.skills.slice(1, 3).map((sk, i) => act(`${sk.name} ${sk.mpCost}MP${sk.currentCooldown ? ` · ${sk.currentCooldown}t` : ""}`, String(i + 2), { type: "SKILL", skillIndex: i + 1 }, p.stats.mp < sk.mpCost || sk.currentCooldown > 0))}
+          {p.inventory.slice(0, 6).map((it, i, all) => all.findIndex((o) => o.name === it.name) !== i ? null
+            : act(`${it.name}${all.filter((o) => o.name === it.name).length > 1 ? ` ×${all.filter((o) => o.name === it.name).length}` : ""}`, String(i + 4), { type: "USE_ITEM", itemIndex: i }))}
+          {act("Step back", "↓", { type: "STEP_BACK" })}
+          {act("Flee", "F", { type: "FLEE" })}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="relative shrink-0 border border-destructive/40 bg-black/30 p-3 font-mono text-xs overflow-hidden">

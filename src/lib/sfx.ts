@@ -61,6 +61,31 @@ export function play(kind: keyof typeof SOUNDS) {
   }
 }
 
+/* Her typing: soft key clicks, a few per line she says (longer lines, more clicks; capped). Quieter than
+   the effects above, and each click a slightly different pitch so it sounds like keys, not a beep. */
+export function typing(chars: number) {
+  if (isMuted()) return;
+  try {
+    ctx ??= new AudioContext();
+    const n = Math.max(3, Math.min(14, Math.round(chars / 4)));
+    let t = ctx.currentTime;
+    for (let i = 0; i < n; i++) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "square";
+      osc.frequency.value = 1700 + Math.random() * 900;
+      gain.gain.setValueAtTime(0.018, t);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.014);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.015);
+      t += 0.035 + Math.random() * 0.035;
+    }
+  } catch {
+    // no audio available: stay silent
+  }
+}
+
 /* ----- Ambience: a quiet loop under each floor of the regular game -----
    Synthesized like the rest. Starts only after the player has pressed something (browsers
    don't allow sound before that), and stops when muted or when there's no run. */

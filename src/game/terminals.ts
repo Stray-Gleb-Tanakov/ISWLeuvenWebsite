@@ -22,10 +22,20 @@ export const isClickPuzzle = (p: Puzzle | null | undefined): boolean => !!p && (
 const FLOOR_KIND: (TerminalKind | "any")[] = ["logic", "memory", "bug", "wires", "any"];
 export const CIPHER_CHANCE = 0.25;
 
+/* No ciphers (a setting on the class screen, kept in this browser): every terminal is a click puzzle, and a
+   boss lockdown is the one cipher anyone can do (the word backwards). For players who aren't into crypto. */
+const NO_CIPHERS_KEY = "mainframe_no_ciphers";
+let noCiphers = (() => { try { return localStorage.getItem(NO_CIPHERS_KEY) === "1"; } catch { return false; } })();
+export const ciphersOff = () => noCiphers;
+export function setCiphersOff(on: boolean) {
+  noCiphers = on;
+  try { localStorage.setItem(NO_CIPHERS_KEY, on ? "1" : "0"); } catch { /* storage blocked: just for this visit */ }
+}
+
 /* Which kind of terminal stands at this spot (null: a cipher, the old way) */
 export function terminalKind(floor: number, rng: () => number = Math.random): TerminalKind | null {
-  const kind = FLOOR_KIND[floor];
-  if (!kind || rng() < CIPHER_CHANCE) return null;
+  const kind = FLOOR_KIND[floor] ?? (noCiphers ? "any" : undefined);
+  if (!kind || (!noCiphers && rng() < CIPHER_CHANCE)) return null;
   return kind === "any" ? CLICK_KINDS[Math.floor(rng() * CLICK_KINDS.length)] : kind;
 }
 

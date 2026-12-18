@@ -26,6 +26,10 @@ spec:
           envFrom:
             - secretRef:
                 name: food-api-secrets
+          # TRUSTED_PROXIES (optional, not set): how many proxies in front of food-api append to
+          # X-Forwarded-For. The score cooldown counts the client from the right by that many. The site
+          # looks to sit behind an edge proxy (Server: openresty, X-Served-By) and then ingress-nginx;
+          # if both append, 2 is right. Unset means 1. (food-api/src/scores.ts clientIp)
           # Game scores go to isw-db (k8s/isw-db.yaml). The password is shared with
           # isw-db's own Secret, so it only lives in one place.
           env:

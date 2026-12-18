@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { clientIp } from "./scores.ts";
 
 // ---- ISW-Chan's AI voice (/api/chan) ----
 // The website only asks when her built-in brain has nothing specific to say. This forwards the
@@ -75,7 +76,7 @@ chan.post("/", async (c) => {
   if (!AI_ENABLED) return c.json({ error: "ISW-Chan's AI is switched off" }, 503);
   if (!WEBHOOK_URL) return c.json({ error: "ISW-Chan's AI is not configured" }, 503);
 
-  const ip = c.req.header("x-forwarded-for")?.split(",")[0].trim() ?? "unknown";
+  const ip = clientIp(c.req.header("x-forwarded-for"));
   const now = Date.now();
   if (now - (lastAsk.get(ip) ?? 0) < COOLDOWN_MS) return c.json({ error: "Slow down, runner." }, 429);
 

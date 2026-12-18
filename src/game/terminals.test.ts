@@ -47,3 +47,15 @@ describe("clicked terminals", () => {
     expect(right.player!.credits).toBeGreaterThan(s.player!.credits);
   });
 });
+
+describe("no ciphers (the class-screen setting)", () => {
+  it("every terminal is a click puzzle, on every floor; off again, ciphers come back", async () => {
+    const { terminalKind, setCiphersOff } = await import("./terminals");
+    setCiphersOff(true);
+    for (let f = 0; f < 6; f++) for (let i = 0; i < 200; i++) expect(terminalKind(f)).not.toBeNull();
+    setCiphersOff(false);
+    let ciphers = 0;
+    for (let i = 0; i < 400; i++) if (terminalKind(0) === null) ciphers++;
+    expect(ciphers).toBeGreaterThan(40);
+  });
+});

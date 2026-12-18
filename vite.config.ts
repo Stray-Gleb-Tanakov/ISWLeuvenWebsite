@@ -1,4 +1,6 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from "vite";
+import { configDefaults } from "vitest/config";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import { componentTagger } from "lovable-tagger";
@@ -28,5 +30,9 @@ export default defineConfig(({ mode }) => ({
     alias: {
       "@": path.resolve(__dirname, "./src"),
     },
+  },
+  // the APIs have their own tests (node's runner: npm --prefix food-api test)
+  test: {
+    exclude: [...configDefaults.exclude, "food-api/**", "members-api/**", "door-api/**"],
   },
 }));

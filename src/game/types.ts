@@ -123,7 +123,7 @@ export interface Item {
   id: string;
   name: string;
   description: string;
-  type: "heal" | "weapon" | "keycard" | "emp" | "armor" | "mana" | "antidote" | "diary" | "gift";
+  type: "heal" | "weapon" | "keycard" | "emp" | "armor" | "mana" | "antidote" | "diary" | "gift" | "stash";
   value: number;
 }
 
@@ -346,6 +346,9 @@ export interface GameState {
   narrated?: boolean;             // a rare run she narrates (narrator.ts)
   floorEvent?: FloorEvent;        // what's going to happen on this floor (events.ts)
   floorSteps?: number;            // steps taken on this floor
+  slammed?: { x: number; y: number; floor: number; at: number }; // she's cold: a door slammed behind you (at: turnCount)
+  camerasOff?: string[];          // cameras whose cable you pulled (cameras.ts ids)
+  powerOut?: { floor: number; x: number; y: number; on: boolean }; // this floor's power is out (power.ts): the breaker's wall
   sideJob?: SideJob;              // this floor's optional job (sidejobs.ts)
   facing?: number;                // which way you look (0-7, clockwise from north), from the screen
   onMap?: boolean;                // first person: fights happen on the map (engine.ts, FIGHTS ON THE MAP)
@@ -373,6 +376,9 @@ export type GameAction =
   | { type: "ENDING_SAY"; text: string }
   | { type: "MOVE"; dx: number; dy: number }
   | { type: "OPEN_LIFT"; x: number; y: number } // the hollow rack: call the secret lift
+  | { type: "OPEN_VENT"; x: number; y: number } // a loose vent grate: crawl through (mapgen.ts vents)
+  | { type: "CUT_CAMERA"; x: number; y: number } // pull a security camera's cable (cameras.ts)
+  | { type: "RESTORE_POWER"; x: number; y: number } // flip the breaker (power.ts)
   | { type: "SYNC_AFFECTION"; affection: number }
   | { type: "PULL_PLUG" }                         // her room: the only way out
   | { type: "ARENA_TURN"; by: 1 | -1 }            // the NEXUS fight: turn to face him (free)
@@ -409,4 +415,5 @@ export type GameAction =
   | { type: "SHOP_HAGGLE" }
   | { type: "SHOP_LEAVE" }
   | { type: "UPLINK_RESULT"; input: string; title: string | null; flagsFound: number }
-  | { type: "RESTART" };
+  | { type: "RESTART" }
+  | { type: "LOAD_RUN"; state: GameState }; // continue a saved run (save.ts)

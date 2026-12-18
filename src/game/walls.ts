@@ -10,8 +10,11 @@
    ==================================================== */
 
 import { floorRng } from "@/game/placement";
+import { roomsNamed, ventsOn, GEN_W, GEN_H } from "@/game/mapgen";
+import { FLOOR_MAPS } from "@/game/data";
 import type { GameState } from "@/game/types";
 import { moodOf } from "@/game/iswchan";
+import { breakerAt } from "@/game/power";
 
 export const LIFT = "L"; // an opened secret lift on the map: walk in, go down
 
@@ -103,8 +106,29 @@ export function wallFeatures(state: GameState, floor: number): WallFeatures {
 }
 
 /* What you see when you look at the wall at (x, y) */
-export function inspectWall(state: GameState, x: number, y: number): { lines: string[]; lift: boolean; art?: string[]; shrine?: boolean } {
+/* a loose vent grate here? (generated floors in the regular game only) */
+export function isVent(state: GameState, floor: number, x: number, y: number): boolean {
+  const map = state.maps[floor];
+  if (state.talk || map?.length !== GEN_H || map[0]?.length !== GEN_W || map[y]?.[x] !== "#") return false;
+  return ventsOn(floor, state.seed, FLOOR_MAPS[floor]).some((v) => v.x === x && v.y === y);
+}
+
+export function inspectWall(state: GameState, x: number, y: number): { lines: string[]; lift: boolean; art?: string[]; shrine?: boolean; vent?: boolean; breaker?: boolean } {
   const floor = state.player!.floor;
+  if (breakerAt(state, floor, x, y)) {
+    return { lift: false, breaker: true, lines: [
+      "A breaker panel, a tiny amber light blinking above it. Every switch is down.",
+      "Someone taped a note across it: 'DON'T.' Someone else crossed it out.",
+      "[E] again to flip them all",
+    ] };
+  }
+  if (isVent(state, floor, x, y)) {
+    return { lift: false, vent: true, lines: [
+      "Down by the floor: a vent grate, loose at one corner. Cold air pulls through it.",
+      "Through the slats you can see light. Another room, right there.",
+      "[E] again to pull it off and crawl through",
+    ] };
+  }
   // her shrine, behind the worn panel (floor 2)
   if (state.maps[floor][y]?.[x] === "▓") {
     return { lift: false, shrine: true, lines: [
@@ -210,7 +234,7 @@ const MEMBERS: Record<number, Omit<Body, "x" | "y">> = {
 };
 
 /* An open tile with a rack behind it, picked from the seed (so they lie against something) */
-function spotAgainstWall(state: GameState, floor: number, salt: number, avoid: { x: number; y: number }[]): { x: number; y: number } | null {
+function spotAgainstWall(state: GameState, floor: number, salt: number, avoid: { x: number; y: number }[], within?: (x: number, y: number) => boolean): { x: number; y: number } | null {
   const map = state.maps[floor];
   const taken = (x: number, y: number) => avoid.some((a) => a.x === x && a.y === y)
     || state.enemies.some((e) => e.floor === floor && e.x === x && e.y === y) || state.npcs.some((n) => n.floor === floor && n.x === x && n.y === y)
@@ -218,7 +242,7 @@ function spotAgainstWall(state: GameState, floor: number, salt: number, avoid: {
     || state.puzzles.some((z) => z.floor === floor && z.x === x && z.y === y) || state.groundItems.some((g) => g.floor === floor && g.x === x && g.y === y);
   const open: { x: number; y: number }[] = [];
   map.forEach((row, y) => [...row].forEach((ch, x) => {
-    if (ch !== "." || x + y <= 6 || taken(x, y)) return;
+    if (ch !== "." || x + y <= 6 || taken(x, y) || (within && !within(x, y))) return;
     if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => map[y + dy]?.[x + dx] === "#")) open.push({ x, y });
   }));
   if (!open.length) return null;
@@ -229,7 +253,12 @@ function spotAgainstWall(state: GameState, floor: number, salt: number, avoid: {
 export function bodyOn(state: GameState, floor: number): Body | null {
   const m = MEMBERS[floor];
   if (!m) return null;
-  const spot = spotAgainstWall(state, floor, 0xb0d1, [planSpot(state, floor)].filter(Boolean) as { x: number; y: number }[]);
+  const avoid = [planSpot(state, floor)].filter(Boolean) as { x: number; y: number }[];
+  // Ive is in the staff kitchen (floor 4 always has one on a generated floor)
+  const map = state.maps[floor];
+  const kitchen = m.who === "Ive" && map?.length === GEN_H && map[0]?.length === GEN_W ? roomsNamed(floor, state.seed, FLOOR_MAPS[floor], "Staff Kitchen") : [];
+  const inKitchen = kitchen.length ? (x: number, y: number) => kitchen.some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h) : undefined;
+  const spot = (inKitchen && spotAgainstWall(state, floor, 0xb0d1, avoid, inKitchen)) || spotAgainstWall(state, floor, 0xb0d1, avoid);
   return spot ? { ...spot, ...m } : null;
 }
 

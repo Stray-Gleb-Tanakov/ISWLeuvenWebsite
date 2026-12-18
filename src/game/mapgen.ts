@@ -2,7 +2,7 @@
    Floors 1-5 are built per run from hand-made rooms
    (rooms.ts) shuffled onto a grid; floor 6, the NEXUS
    chamber, stays hand-made.
-   1. a 5 x 4 grid of slots; a few are left solid, now and
+   1. a 5 x 4 grid of slots, every one a room; now and
       then two side by side become one big room
    2. every slot gets a room from this floor's pool (themed:
       racks, labs, offices...), maybe mirrored
@@ -19,7 +19,7 @@
    ==================================================== */
 
 import { floorRng } from "@/game/placement";
-import { roomPool, bigRoom, mirror, ROOM_W, ROOM_H, CORRIDOR_NAME } from "@/game/rooms";
+import { roomPool, bigRoom, mirror, mazeRoom, shapeRoom, KITCHEN, ROOM_W, ROOM_H, CORRIDOR_NAME, TALL_NAME, L_NAME } from "@/game/rooms";
 
 export const COLS = 5;
 export const ROWS = 4;
@@ -33,7 +33,7 @@ type P = { x: number; y: number };
 
 /* The same floor is asked for more than once per run (the walls at the start, the full floor on the way
    down): keep the last few. Room names too, for the header */
-const made = new Map<string, { rows: string[]; rooms: Room[] }>();
+const made = new Map<string, { rows: string[]; rooms: Room[]; vents: P[] }>();
 function build(floor: number, seed: number, template: string[]) {
   const id = `${floor}|${seed}`;
   const hit = made.get(id);
@@ -46,13 +46,52 @@ function build(floor: number, seed: number, template: string[]) {
 export function generateFloor(floor: number, seed: number, template: string[]): string[] {
   return build(floor, seed, template).rows;
 }
+/* where a room is on a generated floor (all its parts) */
+export function roomsNamed(floor: number, seed: number, template: string[], name: string): { x: number; y: number; w: number; h: number }[] {
+  return build(floor, seed, template).rooms.filter((r) => r.name === name);
+}
+/* Each room has its own light (3D view): mostly normal; some dim, some flickering, a few under the red
+   alarm light. Picked from the run's seed and where the room is, so parts of one tall or L room may differ:
+   that's fine, it's a big room with more than one light. The start room is always normal (the shop's there). */
+export type RoomLight = "normal" | "dim" | "flicker" | "alarm";
+export function roomLightAt(floor: number, seed: number, template: string[], x: number, y: number): RoomLight | null {
+  const built = build(floor, seed, template);
+  const r = built.rooms.find((o) => x >= o.x && x < o.x + o.w && y >= o.y && y < o.y + o.h);
+  if (!r) return null;
+  if (built.rows.slice(r.y, r.y + r.h).some((row) => row.slice(r.x, r.x + r.w).includes("@"))) return "normal";
+  // a properly mixed hash (plain xor of the coordinates clumps: whole floors came out dim)
+  let h = (seed ^ Math.imul(r.x + 1, 0x9e3779b1) ^ Math.imul(r.y + 1, 0x85ebca77) ^ Math.imul(floor + 1, 0xc2b2ae3d)) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x7feb352d) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 0x846ca68b) >>> 0;
+  h = ((h ^ (h >>> 16)) >>> 0) % 100;
+  return h < 60 ? "normal" : h < 75 ? "dim" : h < 90 ? "flicker" : "alarm";
+}
+/* every room on a generated floor (its parts: a tall or L room is several), for labelling the plan */
+export function roomsOn(floor: number, seed: number, template: string[]): { x: number; y: number; w: number; h: number; name: string }[] {
+  return build(floor, seed, template).rooms;
+}
+/* the loose vent grates on a generated floor (mapgen 5c): wall until you find and open them */
+export function ventsOn(floor: number, seed: number, template: string[]): { x: number; y: number }[] {
+  return build(floor, seed, template).vents;
+}
 /* the name of the room you're standing in (null between rooms, in a doorway) */
 export function roomNameAt(floor: number, seed: number, template: string[], x: number, y: number): string | null {
   const r = build(floor, seed, template).rooms.find((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
   return r?.name ?? null;
 }
 
-function buildFloor(floor: number, seed: number, template: string[]): { rows: string[]; rooms: Room[] } {
+/* One step of the build, for explaining it (generationSteps). Marks: doors made by the tree / for loops,
+   rooms far enough for the stairs. */
+export interface BuildStep { label: string; rows: string[]; dist?: number[][]; marks?: { x: number; y: number; kind: string }[]; slots?: { c: number; r: number; kind: string; name?: string }[] }
+/* The same build, with a snapshot after every step (nothing is cached; for showing how it works) */
+export function generationSteps(floor: number, seed: number, template: string[]): BuildStep[] {
+  const steps: BuildStep[] = [];
+  buildFloor(floor, seed, template, (st) => steps.push(st));
+  return steps;
+}
+
+function buildFloor(floor: number, seed: number, template: string[], snap?: (s: BuildStep) => void): { rows: string[]; rooms: Room[]; vents: P[] } {
+  const rows = () => g.map((r) => r.join(""));
   const rng = floorRng(seed ^ 0x6a9e, floor);
   const rnd = (lo: number, hi: number) => lo + Math.floor(rng() * (hi - lo + 1));
   const pick = <T,>(xs: T[]) => xs[Math.floor(rng() * xs.length)];
@@ -60,83 +99,106 @@ function buildFloor(floor: number, seed: number, template: string[]): { rows: st
   const g: string[][] = Array.from({ length: H }, () => Array(W).fill("#"));
   const slot = (c: number, r: number) => r * COLS + c;
 
-  // 1. which slots are solid, which pairs are big rooms. The rest must stay joined up.
-  const filled = (empty: Set<number>) => {
-    const open = [...Array(COLS * ROWS).keys()].filter((i) => !empty.has(i));
-    const seen = new Set([open[0]]);
-    const q = [open[0]];
-    while (q.length) {
-      const i = q.shift()!;
-      const c = i % COLS, r = Math.floor(i / COLS);
-      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const nc = c + dc, nr = r + dr, n = slot(nc, nr);
-        if (nc < 0 || nr < 0 || nc >= COLS || nr >= ROWS || empty.has(n) || seen.has(n)) continue;
-        seen.add(n); q.push(n);
-      }
-    }
-    return seen.size === open.length;
-  };
-  let empty = new Set<number>();
-  for (let tries = 0; tries < 50; tries++) {
-    const e = new Set<number>();
-    const n = rnd(2, 4);
-    while (e.size < n) e.add(rnd(0, COLS * ROWS - 1));
-    if (filled(e)) { empty = e; break; }
+  // 1. rooms that take more than one slot: wide (2 side by side), tall (2 stacked), an L (3 of a 2 x 2)
+  type Multi = { kind: "big" | "tall" | "L"; slots: number[]; c: number; r: number; miss?: number };
+  const owner = new Map<number, Multi>();
+  const multis: Multi[] = [];
+  const kinds: Multi["kind"][] = (["big", "tall", "L"] as const).filter(() => rng() < 0.6);
+  if (!kinds.length) kinds.push(pick(["big", "tall", "L"] as const));
+  for (const kind of kinds) for (let t = 0; t < 30; t++) {
+    const c = rnd(0, kind === "tall" ? COLS - 1 : COLS - 2), r = rnd(0, kind === "big" ? ROWS - 1 : ROWS - 2);
+    let ss: number[], miss: number | undefined;
+    if (kind === "big") ss = [slot(c, r), slot(c + 1, r)];
+    else if (kind === "tall") ss = [slot(c, r), slot(c, r + 1)];
+    else { miss = rnd(0, 3); ss = [slot(c, r), slot(c + 1, r), slot(c, r + 1), slot(c + 1, r + 1)].filter((_, k) => k !== miss); }
+    if (ss.some((i) => owner.has(i))) continue;
+    const m: Multi = { kind, slots: ss, c, r, miss };
+    multis.push(m);
+    ss.forEach((i) => owner.set(i, m));
+    break;
   }
-  const bigs: number[] = []; // left slot of each big room
-  for (let i = 0, want = rnd(1, 2); i < 30 && bigs.length < want; i++) {
-    const c = rnd(0, COLS - 2), r = rnd(0, ROWS - 1), a = slot(c, r);
-    const taken = (k: number) => empty.has(k) || bigs.some((b) => b === k || b + 1 === k);
-    if (!taken(a) && !taken(a + 1)) bigs.push(a);
-  }
-  const bigLeftOf = (i: number) => bigs.find((b) => b === i || b + 1 === i);
+  snap?.({ label: "1. the grid", rows: rows(), slots: [...Array(COLS * ROWS).keys()].map((i) => ({ c: i % COLS, r: Math.floor(i / COLS), kind: owner.get(i)?.kind ?? "room" })) });
 
   // 2. a room in every slot (no two the same side by side, if the pool allows)
   const pool = roomPool(floor);
   const rooms: Room[] = [];
   const nameOf = new Map<number, string>();
-  const stamp = (rows: string[], x0: number, y0: number) => rows.forEach((row, y) => [...row].forEach((ch, x) => { g[y0 + y][x0 + x] = ch; }));
-  for (let i = 0; i < COLS * ROWS; i++) {
-    if (empty.has(i)) continue;
-    const c = i % COLS, r = Math.floor(i / COLS), x0 = c * SX + 1, y0 = r * SY + 1;
-    const big = bigLeftOf(i);
-    if (big !== undefined) {
-      if (big !== i) continue;
+  const stamp = (rows: string[], x0: number, y0: number) => rows.forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== " ") g[y0 + y][x0 + x] = ch; }));
+  const slotRect = (i: number, name: string): Room => ({ x: (i % COLS) * SX + 1, y: Math.floor(i / COLS) * SY + 1, w: ROOM_W, h: ROOM_H, name });
+  for (const m of multis) {
+    const x0 = m.c * SX + 1, y0 = m.r * SY + 1;
+    if (m.kind === "big") {
       const def = bigRoom(floor);
       stamp(mirror(def.rows, rng() < 0.5, rng() < 0.5), x0, y0);
       rooms.push({ x: x0, y: y0, w: SX + ROOM_W, h: ROOM_H, name: def.name });
-      continue;
+    } else if (m.kind === "tall") {
+      stamp(shapeRoom(floor, 1, 2, [true, true]), x0, y0);
+      m.slots.forEach((i) => rooms.push(slotRect(i, TALL_NAME[Math.min(floor, TALL_NAME.length - 1)])));
+    } else {
+      stamp(shapeRoom(floor, 2, 2, [0, 1, 2, 3].map((k) => k !== m.miss)), x0, y0);
+      m.slots.forEach((i) => rooms.push(slotRect(i, L_NAME[Math.min(floor, L_NAME.length - 1)])));
     }
+  }
+  // floor 4 always has the staff kitchen (in one of the plain slots)
+  const kitchenAt = floor === 3 ? pick([...Array(COLS * ROWS).keys()].filter((i) => !owner.has(i))) : -1;
+  for (let i = 0; i < COLS * ROWS; i++) {
+    if (owner.has(i)) continue;
+    const x0 = (i % COLS) * SX + 1, y0 = Math.floor(i / COLS) * SY + 1;
+    if (i === kitchenAt) { stamp(KITCHEN.rows, x0, y0); nameOf.set(i, KITCHEN.name); rooms.push({ x: x0, y: y0, w: ROOM_W, h: ROOM_H, name: KITCHEN.name }); continue; }
     const nearby = [nameOf.get(i - 1), nameOf.get(i - COLS)];
     let def = pick(pool);
     for (let t = 0; t < 6 && nearby.includes(def.name); t++) def = pick(pool);
     nameOf.set(i, def.name);
-    stamp(mirror(def.rows, rng() < 0.5, rng() < 0.5), x0, y0);
+    // corridor slots are a fresh thin-walled maze each time (no big blocks of wall)
+    stamp(def.name === CORRIDOR_NAME[floor] ? mazeRoom(rng) : mirror(def.rows, rng() < 0.5, rng() < 0.5), x0, y0);
     rooms.push({ x: x0, y: y0, w: ROOM_W, h: ROOM_H, name: def.name });
   }
 
-  // 3. doors: a random tree through the slots, plus some loops
+  snap?.({ label: "2. rooms", rows: rows(), slots: rooms.map((r) => ({ c: Math.floor((r.x - 1) / SX), r: Math.floor((r.y - 1) / SY), kind: r.w > ROOM_W ? "big" : "room", name: r.name })) });
+
+  // 3. doors: a random tree through the rooms, plus some loops. A door goes anywhere along the shared wall
+  //    where both sides are floor: mostly one tile, sometimes two or three. Now and then the whole wall
+  //    between two rooms comes out instead, and they flow into each other.
   const parent = Array.from({ length: COLS * ROWS }, (_, i) => i);
   const root = (i: number): number => (parent[i] === i ? i : (parent[i] = root(parent[i])));
-  for (const b of bigs) parent[root(b + 1)] = root(b);
+  for (const m of multis) for (const i of m.slots) parent[root(i)] = root(m.slots[0]);
   const edges: [number, number][] = [];
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
     const i = slot(c, r);
-    if (empty.has(i)) continue;
-    if (c + 1 < COLS && !empty.has(i + 1) && !(bigLeftOf(i) === i && bigs.includes(i))) edges.push([i, i + 1]);
-    if (r + 1 < ROWS && !empty.has(i + COLS)) edges.push([i, i + COLS]);
+    const same = (j: number) => owner.has(i) && owner.get(i) === owner.get(j);
+    if (c + 1 < COLS && !same(i + 1)) edges.push([i, i + 1]);
+    if (r + 1 < ROWS && !same(i + COLS)) edges.push([i, i + COLS]);
   }
   for (let i = edges.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [edges[i], edges[j]] = [edges[j], edges[i]]; }
-  const door = ([a, b]: [number, number]) => {
+  const doorMarks: { x: number; y: number; kind: string }[] = [];
+  const door = ([a, b]: [number, number], kind: string) => {
     const c = a % COLS, r = Math.floor(a / COLS);
-    if (b === a + 1) g[r * SY + 1 + 4][(c + 1) * SX] = ".";
-    else g[(r + 1) * SY][c * SX + 1 + 6] = ".";
+    const across = b === a + 1; // the wall between them runs up and down
+    const spots: P[] = across
+      ? Array.from({ length: ROOM_H }, (_, k) => ({ x: (c + 1) * SX, y: r * SY + 1 + k }))
+      : Array.from({ length: ROOM_W }, (_, k) => ({ x: c * SX + 1 + k, y: (r + 1) * SY }));
+    const ok = spots.map((p) => (across ? g[p.y][p.x - 1] === "." && g[p.y][p.x + 1] === "." : g[p.y - 1][p.x] === "." && g[p.y + 1][p.x] === "."));
+    const cand = spots.map((p, k) => ({ p, k })).filter((o) => ok[o.k]);
+    let chosen: P[];
+    if (!cand.length) { // can't happen with these rooms (their doorway spots are floor), but never leave rooms cut off
+      const mid = spots[Math.floor(spots.length / 2)];
+      chosen = [mid];
+      if (across) { g[mid.y][mid.x - 1] = "."; g[mid.y][mid.x + 1] = "."; } else { g[mid.y - 1][mid.x] = "."; g[mid.y + 1][mid.x] = "."; }
+    } else if (kind === "open") chosen = cand.map((o) => o.p);
+    else {
+      const width = rng() < 0.6 ? 1 : rng() < 0.7 ? 2 : 3;
+      const first = pick(cand).k;
+      chosen = [];
+      for (let k = first; k < spots.length && k < first + width && ok[k]; k++) chosen.push(spots[k]);
+    }
+    for (const p of chosen) { g[p.y][p.x] = "."; doorMarks.push({ ...p, kind }); }
   };
   for (const e of edges) {
     const ra = root(e[0]), rb = root(e[1]);
-    if (ra !== rb) { parent[ra] = rb; door(e); }
-    else if (rng() < 0.22) door(e); // an extra door: a loop
+    if (ra !== rb) { parent[ra] = rb; door(e, rng() < 0.15 ? "open" : "tree"); }
+    else if (rng() < 0.22) door(e, rng() < 0.3 ? "open" : "loop"); // an extra way through: a loop
   }
+  snap?.({ label: "3. doors", rows: rows(), marks: doorMarks });
 
   // the floor tile of a room nearest its middle
   const centre = (r: Room): P => {
@@ -179,13 +241,23 @@ function buildFloor(floor: number, seed: number, template: string[]): { rows: st
   };
 
   // 4. start: any room. Stairs: a random room at least MIN_EXIT steps away on foot (else the furthest)
-  const startRoom = pick(rooms.filter((r) => r.name !== CORRIDOR_NAME[floor])); // a proper room: the shop and uplink wait there
+  // (a proper room: the shop and uplink wait there. Never a corridor maze for either end.) A start room
+  // with nothing far enough away (it's a well-connected floor) is passed over for another.
+  const proper = rooms.filter((r) => r.name !== CORRIDOR_NAME[floor]);
+  const order = [...proper];
+  for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+  let best: { startRoom: Room; d0: number[][]; far: { r: Room; d: number }[]; furthest: { r: Room; d: number } } | null = null;
+  for (const sr of order) {
+    const dd = distFrom(centre(sr));
+    const away = proper.filter((r) => r !== sr && r.name !== sr.name).map((r) => ({ r, d: dd[centre(r).y][centre(r).x] }));
+    const far = away.filter((a) => a.d >= MIN_EXIT);
+    const furthest = away.reduce((a, b) => (b.d > a.d ? b : a), away[0]);
+    if (!best || far.length > 0 || furthest.d > best.furthest.d) best = { startRoom: sr, d0: dd, far, furthest };
+    if (far.length) break;
+  }
+  const { startRoom, d0, far } = best!;
   const start = centre(startRoom);
-  const d0 = distFrom(start);
-  // (never in a corridor piece: the stairs would sit in the only way through)
-  const away = rooms.filter((r) => r !== startRoom && r.name !== CORRIDOR_NAME[floor]).map((r) => ({ r, d: d0[centre(r).y][centre(r).x] }));
-  const far = away.filter((a) => a.d >= MIN_EXIT);
-  const exitRoom = far.length ? pick(far).r : away.sort((a, b) => b.d - a.d)[0].r;
+  const exitRoom = far.length ? pick(far).r : best!.furthest.r;
   // the stairs tile: near the room's middle, and never one you'd have to walk over to get anywhere
   // (with a mini-boss alive the stairs throw you back, so you can't pass them)
   const exitTiles: P[] = [];
@@ -203,6 +275,7 @@ function buildFloor(floor: number, seed: number, template: string[]): { rows: st
   }
   g[start.y][start.x] = "@";
   g[exit.y][exit.x] = ">";
+  snap?.({ label: "4. start and stairs", rows: rows(), dist: d0, marks: far.map((a) => ({ x: centre(a.r).x, y: centre(a.r).y, kind: "far" })) });
 
   // the shop and the uplink wait in the start room, against a wall, like on the hand-drawn floors
   const startWall: P[] = [];
@@ -227,6 +300,7 @@ function buildFloor(floor: number, seed: number, template: string[]): { rows: st
   };
   const wantsDoors = count("D") > 0;
   let doors = 0;
+  const lootRooms: Room[] = [];
   if (wantsDoors) {
     for (const r of rooms) {
       if (doors >= 2 || r === startRoom || r === exitRoom) continue;
@@ -235,14 +309,60 @@ function buildFloor(floor: number, seed: number, template: string[]): { rows: st
       if (ways.length !== 1 || onPath(c.x, c.y) || onPath(ways[0].x, ways[0].y)) continue;
       g[ways[0].y][ways[0].x] = "D";
       doors++;
+      lootRooms.push(r);
     }
   }
+
+  // 5b. shortcuts: a locked door straight through a wall where it would save a long walk to the stairs.
+  //     The keycard opens one door, so it's a choice: the loot room, or the quick way in.
+  const walkLen = () => {
+    const d = distFrom(start);
+    let best = Infinity;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const v = d[exit.y + dy]?.[exit.x + dx]; if (v !== undefined && v >= 0) best = Math.min(best, v + 1); }
+    return best;
+  };
+  const inLoot = (x: number, y: number) => lootRooms.some((r) => x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h);
+  const baseLen = walkLen();
+  const shortcutOptions: { p: P; gain: number }[] = [];
+  for (const [a, b] of edges) {
+    const c = a % COLS, r = Math.floor(a / COLS), across = b === a + 1;
+    const spots: P[] = across
+      ? Array.from({ length: ROOM_H }, (_, k) => ({ x: (c + 1) * SX, y: r * SY + 1 + k }))
+      : Array.from({ length: ROOM_W }, (_, k) => ({ x: c * SX + 1 + k, y: (r + 1) * SY }));
+    if (spots.some((p) => g[p.y][p.x] !== "#")) continue; // this wall already has a way through
+    const sides = (p: P) => (across ? [{ x: p.x - 1, y: p.y }, { x: p.x + 1, y: p.y }] : [{ x: p.x, y: p.y - 1 }, { x: p.x, y: p.y + 1 }]);
+    const cand = spots.filter((p) => sides(p).every((q) => g[q.y][q.x] === "." && !inLoot(q.x, q.y)));
+    if (!cand.length) continue;
+    const p = pick(cand);
+    g[p.y][p.x] = ".";
+    const gain = baseLen - walkLen();
+    g[p.y][p.x] = "#";
+    if (gain >= 12) shortcutOptions.push({ p, gain });
+  }
+  shortcutOptions.sort((x, y) => y.gain - x.gain);
+  const shortcuts = shortcutOptions.slice(0, rnd(1, 2));
+  for (const sc of shortcuts) g[sc.p.y][sc.p.x] = "D";
+
+  // 5c. vents: a loose grate in a wall between two rooms (still wall on the map). Inspect the wall to find
+  //     it, then crawl through. Free, unlike the shortcuts, but you have to look.
+  const ventOptions = shortcutOptions.filter((o) => g[o.p.y][o.p.x] === "#");
+  for (const [a, b] of edges) { // and some that just save a bit of walking
+    if (ventOptions.length >= 6) break;
+    const c = a % COLS, r = Math.floor(a / COLS), across = b === a + 1;
+    const spots: P[] = across
+      ? Array.from({ length: ROOM_H }, (_, k) => ({ x: (c + 1) * SX, y: r * SY + 1 + k }))
+      : Array.from({ length: ROOM_W }, (_, k) => ({ x: c * SX + 1 + k, y: (r + 1) * SY }));
+    if (spots.some((p) => g[p.y][p.x] !== "#")) continue;
+    const both = spots.filter((p) => (across ? [[p.x - 1, p.y], [p.x + 1, p.y]] : [[p.x, p.y - 1], [p.x, p.y + 1]]).every(([x, y]) => g[y][x] === "." && !inLoot(x, y)));
+    if (both.length) ventOptions.push({ p: pick(both), gain: 0 });
+  }
+  const vents = ventOptions.filter((o, i) => i === 0 || rng() < 0.5).slice(0, 2).map((o) => o.p);
 
   // her shrine (floor 2): a worn panel in a wall with a corridor right in front of it (north side)
   if (template.join("").includes("▓")) {
     const spots: P[] = [];
     for (let y = 2; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
-      if (g[y][x] === "#" && g[y - 1][x] === "." && g[y][x - 1] === "#" && g[y][x + 1] === "#" && !onPath(x, y - 1)) spots.push({ x, y });
+      if (g[y][x] === "#" && g[y - 1][x] === "." && g[y][x - 1] === "#" && g[y][x + 1] === "#" && !onPath(x, y - 1) && !vents.some((v) => v.x === x && v.y === y)) spots.push({ x, y });
     }
     const s = spots[Math.floor(rng() * spots.length)];
     if (s) g[s.y][s.x] = "▓";
@@ -266,6 +386,8 @@ function buildFloor(floor: number, seed: number, template: string[]): { rows: st
     placeSolid("M", [...(big ? [centre(big)] : []), ...inRooms(0.5, 0.9)], start);
   }
 
+  snap?.({ label: "5. locks, people, her shrine", rows: rows() });
+
   // the movable things: about 1.6x the hand-drawn floor's numbers (it's bigger), placed anywhere for now;
   // shuffleFloor() puts them properly
   const scale: Record<string, number> = { E: 1.7, "+": 1.6, W: 1, A: 1, X: 2, T: 1.5, "?": 1, K: 1 };
@@ -273,11 +395,32 @@ function buildFloor(floor: number, seed: number, template: string[]): { rows: st
   // (never on the tile in front of her shrine panel: you have to stand there to push it)
   for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) if (g[y][x] === "." && g[y + 1][x] !== "▓") loose.push({ x, y });
   for (const [ch, k] of Object.entries(scale)) {
-    const n = ch === "K" ? (doors > 0 ? 1 : 0) : Math.round(count(ch) * k);
+    const n = ch === "K" ? (doors + shortcuts.length > 0 ? 1 : 0) : Math.round(count(ch) * k);
     for (let i = 0; i < n && loose.length; i++) {
       const at = loose.splice(Math.floor(rng() * loose.length), 1)[0];
       g[at.y][at.x] = ch;
     }
   }
-  return { rows: g.map((r) => r.join("")), rooms };
+  // dead ends always have something: a stash (a little story, or a random find; stash.ts). The ones
+  // furthest off the way to the stairs first, a few per floor.
+  const deadEnds: { p: P; off: number }[] = [];
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    if (g[y][x] !== ".") continue;
+    const ways = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => g[y + dy][x + dx] !== "#" && g[y + dy][x + dx] !== "▓").length;
+    if (ways !== 1 || g[y + 1][x] === "▓" || d0[y][x] < 0) continue;
+    deadEnds.push({ p: { x, y }, off: d0[y][x] + dExit[y][x] - total });
+  }
+  deadEnds.sort((a, b) => b.off - a.off || (rng() - 0.5));
+  // at most one per room, so they're spread over the floor
+  const stashRooms = new Set<number>();
+  for (const de of deadEnds) {
+    if (stashRooms.size >= 4) break;
+    const room = Math.floor((de.p.y - 1) / SY) * COLS + Math.floor((de.p.x - 1) / SX);
+    if (stashRooms.has(room)) continue;
+    stashRooms.add(room);
+    g[de.p.y][de.p.x] = "S";
+  }
+
+  snap?.({ label: "6. the stuff", rows: rows() });
+  return { rows: g.map((r) => r.join("")), rooms, vents };
 }

@@ -12,7 +12,8 @@ import { PERKS, applyPerk, hasPerk, rollPerkChoices } from "./perks";
 import { taunt, moodOf, setMood, ISW_CHAN_TAG, type TauntKind } from "./iswchan";
 import { chanAiReply, startTalk, talkReducer } from "./talk";
 import { xorReveal } from "./flags";
-import { wallFeatures, LIFT } from "./walls";
+import { wallFeatures, LIFT, isVent } from "./walls";
+import { openStash } from "./stash";
 import { spawnRival, stepRival, bumpRival, rivalOnDescend, racing } from "./rival";
 import { startHide, tickHide, seek } from "./hide";
 import { dayLines } from "./calendar";
@@ -25,6 +26,9 @@ import { DIARY } from "./diary";
 import { openConvo, chanTalk, hangUpLine } from "./chanconvo";
 import { qualifiesForEnding, openEnding, endingReply, endingFlag, ENDING_TITLES } from "./ending";
 import { bannedFor, KICKED_BY } from "./chanban";
+import { ciphersOff } from "./terminals";
+import { checkCameras, cameraAt } from "./cameras";
+import { planPower, breakerAt } from "./power";
 
 /* Mini CTF: "Dev Mode". A leftover dev backdoor at the flag uplink; the command
    only exists here as char codes, and it is also the key to its flag. */
@@ -647,7 +651,7 @@ export function chanMeddles(prev: GameState, next: GameState, action: GameAction
 
 function startLockdown(state: GameState, p: Player, enemy: Enemy, log: string[]): GameState {
   const phase = enemy.lockdownPhase!; // already incremented
-  const type = LOCKDOWN_CIPHERS[Math.floor(Math.random() * LOCKDOWN_CIPHERS.length)];
+  const type = ciphersOff() ? "reverse" : LOCKDOWN_CIPHERS[Math.floor(Math.random() * LOCKDOWN_CIPHERS.length)];
   const puzzle = createPuzzle(0, -1, -1, `lockdown-${phase}`, type);
   const seconds = LOCKDOWN_MS[phase - 1] / 1000;
   return {
@@ -1121,6 +1125,46 @@ function stepBack(s: GameState): GameState {
   return { ...next, currentEnemy: { ...keep, stats: { ...keep.stats }, statusEffects: [...keep.statusEffects] } };
 }
 
+export const SLAM_CHANCE = 0.3;
+export const SLAM_GAP = 40;
+function slamBehind(before: GameState, after: GameState): GameState {
+  const was = before.player, now = after.player;
+  if (!was || !now || was.floor !== now.floor || (was.x === now.x && was.y === now.y) || after.talk) return after;
+  if (moodOf(after.iswAffection) !== "cold") return after;
+  if (after.slammed && after.turnCount - after.slammed.at < SLAM_GAP) return after;
+  const map = after.maps[was.floor];
+  if (map.length !== 41 || map[0]?.length !== 71) return after; // generated floors only (rooms on a grid)
+  const { x, y } = was;
+  if (map[y]?.[x] !== ".") return after;
+  // a one-tile doorway in the wall between two rooms
+  const vertical = x % 14 === 0 && x > 0 && x < 70, horizontal = y % 10 === 0 && y > 0 && y < 40;
+  if (!(vertical ? map[y - 1]?.[x] === "#" && map[y + 1]?.[x] === "#" : horizontal ? map[y]?.[x - 1] === "#" && map[y]?.[x + 1] === "#" : false)) return after;
+  if (after.enemies.some((e) => e.alive && e.floor === was.floor && e.x === x && e.y === y)) return after;
+  if (Math.random() >= SLAM_CHANCE) return after;
+  // still a way to the stairs from where you are, with it shut (and other locked doors shut)?
+  const shut = map.map((row, ry) => (ry === y ? row.slice(0, x) + "#" + row.slice(x + 1) : row));
+  const seen = new Set([now.y * 1000 + now.x]);
+  const q = [[now.x, now.y]];
+  let free = false;
+  while (q.length && !free) {
+    const [cx, cy] = q.shift()!;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = cx + dx, ny = cy + dy, c = shut[ny]?.[nx];
+      if (c === ">") { free = true; break; }
+      if (!c || c === "#" || c === "▓" || c === "D" || seen.has(ny * 1000 + nx)) continue;
+      seen.add(ny * 1000 + nx); q.push([nx, ny]);
+    }
+  }
+  if (!free) return after;
+  const maps = after.maps.map((m, i) => (i !== was.floor ? m : m.map((row, ry) => (ry === y ? row.slice(0, x) + "D" + row.slice(x + 1) : row))));
+  return {
+    ...after, maps,
+    doors: [...after.doors, { x, y, floor: was.floor, locked: true }],
+    slammed: { x, y, floor: was.floor, at: after.turnCount },
+    log: [...after.log, "", "SLAM. The door behind you shuts. The lock clicks.", "[ISW-Chan] oops. the wind. :)", "(A keycard would open it. Or find another way.)", ""].slice(-LOG_LIMIT),
+  };
+}
+
 export function gameReducer(state: GameState, action: GameAction): GameState {
   pendingFx = null;
   tally = { dealt: 0, taken: 0, stolen: 0, spent: 0, braces: 0, perfectBraces: 0 };
@@ -1177,6 +1221,9 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     return state.log[state.log.length - 1] === line ? state : { ...state, log: [...state.log, line].slice(-LOG_LIMIT) };
   }
   if (next === state) return state;
+  // she's cold: now and then the doorway you just walked through slams shut behind you, and locks (a keycard
+  // opens it). Never if it would leave you no way to the stairs, never more than once every 40 steps.
+  if (action.type === "MOVE" && state.mode === "EXPLORE" && next.mode === "EXPLORE") next = slamBehind(state, next);
   // fights on the map: after your turn, the others next to you swing, and the rest close in
   if (onMapFight(state) && ARENA_TURN_ACTIONS.has(action.type) && next.mode === "COMBAT" && next.player) {
     next = othersCloseIn(othersAttack(next));
@@ -1207,8 +1254,8 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
   // floor events (events.ts): planned when a floor starts, sprung when you've walked far enough
   if (action.type === "SELECT_CLASS" && next.mode === "EXPLORE") next = planSideJob(planEvent(next, 0), 0);
   if (action.type === "MOVE" && state.player && next.player && !next.talk) {
-    if (next.player.floor > state.player.floor) next = planSideJob(planEvent(next, next.player.floor), next.player.floor);
-    else if (next.player.x !== state.player.x || next.player.y !== state.player.y) next = stepOn(stepEvent(next));
+    if (next.player.floor > state.player.floor) next = planPower(planSideJob(planEvent(next, next.player.floor), next.player.floor), next.player.floor);
+    else if (next.player.x !== state.player.x || next.player.y !== state.player.y) next = checkCameras(stepOn(stepEvent(next)));
   }
   // side job "clear": count what went down on this floor
   if (next.sideJob && next.player && !next.talk) {
@@ -1420,6 +1467,34 @@ function reduce(state: GameState, action: GameAction): GameState {
         cold ? "[ISW-Chan] go on. get in. :)" : "[ISW-Chan] ...who told you about that one. it skips the checkpoint, you know. no free heal.", "") };
     }
 
+    case "RESTORE_POWER": {
+      if (state.mode !== "EXPLORE" || !state.player) return state;
+      const p = state.player;
+      if (!breakerAt(state, p.floor, action.x, action.y) || Math.abs(p.x - action.x) + Math.abs(p.y - action.y) !== 1) return state;
+      return { ...state, powerOut: { ...state.powerOut!, on: true }, log: addLog(state, "", "CLUNK. CLUNK. CLUNK. The lights come on, one row at a time.", "[ISW-Chan] ...you found it. i was going to turn them on anyway.", "") };
+    }
+
+    case "CUT_CAMERA": {
+      if (state.mode !== "EXPLORE" || !state.player) return state;
+      const p = state.player;
+      const cam = cameraAt(state, p.floor, action.x, action.y);
+      if (!cam || Math.max(Math.abs(p.x - cam.x), Math.abs(p.y - cam.y)) > 1) return state;
+      return { ...state, camerasOff: [...(state.camerasOff ?? []), cam.id], log: addLog(state, "You reach up and yank the camera's cable. Its red light dies.") };
+    }
+
+    case "OPEN_VENT": {
+      if (state.mode !== "EXPLORE" || !state.player) return state;
+      const p = state.player;
+      const { x, y } = action;
+      if (!isVent(state, p.floor, x, y) || Math.abs(p.x - x) + Math.abs(p.y - y) !== 1) return state;
+      const maps = state.maps.map((m, i) => i !== p.floor ? m : m.map((row, ry) => ry !== y ? row : row.substring(0, x) + "." + row.substring(x + 1)));
+      // you crawl through and come out on the other side (or, if something's standing there, in the vent)
+      const beyond = { x: x + (x - p.x), y: y + (y - p.y) };
+      const opened = { ...state, maps };
+      const out = isWalkable(opened, beyond.x, beyond.y, p.floor) && isTileFree(opened, beyond.x, beyond.y, p.floor) ? beyond : { x, y };
+      return { ...opened, player: { ...p, ...out }, log: addLog(state, "You pry the grate off and crawl in. Dust, cables, the dark. You come out the other side.") };
+    }
+
     case "MOVE": {
       if (state.mode !== "EXPLORE" || !state.player) return state;
       const p = state.player;
@@ -1594,6 +1669,12 @@ function reduce(state: GameState, action: GameAction): GameState {
           const page = DIARY[gItem.value];
           newLog = addLog({ ...state, log: newLog }, "", `📖 ${gItem.name} — ISW-Chan's diary, ${page.date}`, ...page.lines.map((l) => `   ${l}`), "");
           diaryFound = [...new Set([...(diaryFound ?? []), gItem.value])];
+        } else if (gItem.type === "stash") {
+          const found = openStash(gItem.value, p.floor);
+          if (found.kind === "story") newLog = addLog({ ...state, log: newLog }, "", "✉ Tucked away at the end of the dead end:", ...found.lines.map((l) => `   ${l}`), "");
+          else if (found.kind === "credits") { movedPlayer.credits += found.amount; newLog = addLog({ ...state, log: newLog }, `✉ A forgotten cash card at the end of the dead end. 💰 +${found.amount} credits`); }
+          else if (found.kind === "item") { movedPlayer.inventory = [...movedPlayer.inventory, found.item]; newLog = addLog({ ...state, log: newLog }, `✉ ${found.line}`, `Picked up: ${found.item.name}`); }
+          else newLog = addLog({ ...state, log: newLog }, `✉ ${found.line}`);
         } else if (gItem.type === "keycard") {
           movedPlayer.hasKeycard = true;
           newLog = addLog({ ...state, log: newLog }, `Picked up: ${gItem.name}`);
@@ -2210,6 +2291,12 @@ function reduce(state: GameState, action: GameAction): GameState {
     /* === RESTART === */
     case "RESTART": {
       return createInitialState();
+    }
+
+    case "LOAD_RUN": {
+      // only from the class screen, and only a regular-game run with someone in it
+      if (state.mode !== "CLASS_SELECT" || !action.state?.player || action.state.talk) return state;
+      return action.state;
     }
 
     default:

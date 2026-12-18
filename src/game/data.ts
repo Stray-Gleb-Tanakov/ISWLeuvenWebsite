@@ -1367,6 +1367,13 @@ export function parseFloor(floor: number, seed?: number) {
           doors.push({ x, y, floor, locked: true });
           cleaned += "D";
           break;
+        case "S": // a stash at the end of a dead end (stash.ts): what's in it comes from where it is
+          groundItems.push({
+            id: `stash-${floor}-${x}-${y}`, name: "Something tucked away", description: "Somebody left something here.",
+            type: "stash", value: (((seed ?? 0) ^ (x * 73856093) ^ (y * 19349663) ^ (floor * 83492791)) >>> 0) % 100000, x, y, floor, picked: false,
+          });
+          cleaned += ".";
+          break;
         case "?": // ISW-Chan's diary page (diary.ts)
           groundItems.push({
             id: `diary-${floor}`, name: `Diary page ${floor + 1}/6`, description: "A page from ISW-Chan's diary.",

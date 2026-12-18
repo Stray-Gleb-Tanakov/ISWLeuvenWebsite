@@ -272,3 +272,48 @@ describe("her memory leaks between the two games", () => {
     expect(gameReducer(createInitialState(), { type: "SELECT_CLASS", className: "Social Engineer" }).log.join(" ")).not.toContain("got you on floor");
   });
 });
+
+describe("the board, dead, on generated floors", () => {
+  it("Jonas, Thomas and Ive are always there, and Ive is in floor 4's staff kitchen", async () => {
+    const { createInitialState, gameReducer } = await import("./engine");
+    const { bodyOn } = await import("./walls");
+    const { roomNameAt } = await import("./mapgen");
+    const { FLOOR_MAPS } = await import("./data");
+    for (let i = 0; i < 20; i++) {
+      const s = gameReducer(createInitialState(), { type: "SELECT_CLASS", className: "Cyborg" });
+      for (const f of [1, 2, 3]) { const b = bodyOn(s, f); expect(b && s.maps[f][b.y][b.x]).toBe("."); }
+      const ive = bodyOn(s, 3)!;
+      expect(ive.who).toBe("Ive");
+      expect(roomNameAt(3, s.seed, FLOOR_MAPS[3], ive.x, ive.y)).toBe("Staff Kitchen");
+    }
+  });
+});
+
+describe("vents", () => {
+  it("most generated floors have a loose grate; inspect it, then crawl through", async () => {
+    const { createInitialState, gameReducer } = await import("./engine");
+    const { ventsOn } = await import("./mapgen");
+    const { FLOOR_MAPS } = await import("./data");
+    let floors = 0, withVent = 0;
+    for (let i = 0; i < 12; i++) {
+      const s = gameReducer(createInitialState(), { type: "SELECT_CLASS", className: "Cyborg" });
+      for (let f = 0; f < 5; f++) { floors++; if (ventsOn(f, s.seed, FLOOR_MAPS[f]).length) withVent++; }
+      const v = ventsOn(0, s.seed, FLOOR_MAPS[0])[0];
+      if (!v) continue;
+      expect(s.maps[0][v.y][v.x]).toBe("#");
+      // stand next to it, on whichever side is floor
+      const side = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => ({ x: v.x + dx, y: v.y + dy })).find((p) => s.maps[0][p.y][p.x] === ".")!;
+      const here = { ...s, player: { ...s.player!, x: side.x, y: side.y }, enemies: [] };
+      expect(inspectWall(here, v.x, v.y).vent).toBe(true);
+      const open = gameReducer(here, { type: "OPEN_VENT", x: v.x, y: v.y });
+      expect(open.maps[0][v.y][v.x]).toBe(".");
+      // you crawled through: now on the far side (or in the vent, if something stood there)
+      const beyond = { x: v.x + (v.x - side.x), y: v.y + (v.y - side.y) };
+      expect([`${beyond.x},${beyond.y}`, `${v.x},${v.y}`]).toContain(`${open.player!.x},${open.player!.y}`);
+      // from across the room: nothing
+      const far = gameReducer({ ...here, player: { ...here.player!, x: 1, y: 1 } }, { type: "OPEN_VENT", x: v.x, y: v.y });
+      expect(far.maps[0][v.y][v.x]).toBe("#");
+    }
+    expect(withVent / floors).toBeGreaterThan(0.6);
+  });
+});

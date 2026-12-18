@@ -12,6 +12,8 @@ import { PORTRAITS } from "@/game/portraits";
 import { wallFeatures, LIFT } from "@/game/walls";
 import { enemyArt } from "@/game/combatart";
 import type { GameState } from "@/game/types";
+import { camerasOn, cameraOff, spottedBy } from "@/game/cameras";
+import { powerDark, POWER_DARK_R } from "@/game/power";
 
 export type Facing = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7; // north, north-east, east, ... clockwise in 45° steps
 export const FACING_STEP: Record<Facing, { dx: number; dy: number }> = {
@@ -183,6 +185,28 @@ const ART: Record<string, Look> = {
       [" ▄▄   ▄▄ ", "█▓▓█▄█▓▓█", " █▓▓▓▓▓█ ", "  ▀▓▓▓▀  "],
     ],
   },
+  camera: {
+    s: [
+      ["◉"],
+    ],
+    m: [
+      ["┌─◉─┐", "  ║  ", "     ", "     ", "     "],
+    ],
+    n: [
+      ["╔══╗──┐", "║◉ ║  │", "╚══╝  ", "       ", "       ", "       ", "       "],
+    ],
+  },
+  stash: {
+    s: [
+      ["[✉]"],
+    ],
+    m: [
+      ["┌──────┐", "│╲    ╱│", "│ ╲__╱ │", "└──────┘"],
+    ],
+    n: [
+      ["┌──────────┐", "│╲        ╱│", "│ ╲      ╱ │", "│  ╲____╱  │", "│          │", "└──────────┘"],
+    ],
+  },
   diary: {
     s: [
       ["[?]"],
@@ -293,12 +317,15 @@ export function fpSprites(state: GameState, time = 0, view: EnemyView = {}): Spr
   here(state.merchants).forEach((m) => out.push(thing(m.x, m.y, ART.shop, "amber", time)));
   here(state.uplinks).forEach((u) => out.push(thing(u.x, u.y, ART.uplink, "cyan", time)));
   here(state.puzzles).filter((z) => !z.solved).forEach((z) => out.push(thing(z.x, z.y, ART.terminal, "cyan", time)));
+  // security cameras, up in the corners: red when they've got you in view
+  const spotter = spottedBy(state);
+  camerasOn(state, p.floor).filter((c) => !cameraOff(state, c)).forEach((c) => out.push(thing(c.x, c.y, ART.camera, spotter === c ? "red" : "amber", time)));
   // an item with an enemy standing on it is hidden behind the enemy (drawing both mashes them together)
   const occupied = new Set(here(state.enemies).filter((e) => e.alive).map((e) => e.y * 1000 + e.x));
   here(state.groundItems).filter((i) => !i.picked && !occupied.has(i.y * 1000 + i.x)).forEach((i) => out.push(thing(
     i.x, i.y,
-    i.type === "diary" ? ART.diary : i.type === "keycard" ? ART.key : i.type === "weapon" ? ART.weapon : i.type === "armor" ? ART.armor : ART.heal,
-    i.type === "diary" ? "pink" : i.type === "keycard" ? "cyan" : "green", time,
+    i.type === "stash" ? ART.stash : i.type === "diary" ? ART.diary : i.type === "keycard" ? ART.key : i.type === "weapon" ? ART.weapon : i.type === "armor" ? ART.armor : ART.heal,
+    i.type === "diary" || i.type === "stash" ? (i.type === "stash" ? "amber" : "pink") : i.type === "keycard" ? "cyan" : "green", time,
   )));
   state.maps[p.floor].forEach((row, y) => [...row].forEach((ch, x) => {
     if (ch === ">") out.push(thing(x, y, ART.stairs, "green", time));
@@ -324,7 +351,8 @@ export function firstPersonView(
   const worn = new Set<number>();
   state.maps[p.floor].forEach((row, y) => [...row].forEach((ch, x) => { if (ch === "▓") worn.add(y * 1000 + x); }));
   return raycast(solidMap(state), p.x + 0.5 - back.dx * 0.35, p.y + 0.5 - back.dy * 0.35, angle(facing), width, height, [...fpSprites(state, time, enemyView), ...extra], undefined, {
-    time, bob, chanLamps, racks: true, worn, dark,
+    time, bob, chanLamps, racks: true, worn, dark: dark || powerDark(state),
+    darkR: powerDark(state) ? POWER_DARK_R : undefined, beacon: powerDark(state) ? state.powerOut!.y * 1000 + state.powerOut!.x : undefined,
     cyan: state.sideJob && !state.sideJob.complete && state.sideJob.floor === p.floor && state.sideJob.targets ? new Set(state.sideJob.targets.map((t) => t.y * 1000 + t.x)) : undefined, marks: new Set([...walls.scribbles.keys(), ...(walls.polaroid ? [walls.polaroid.y * 1000 + walls.polaroid.x] : [])]), amber: walls.lift ? walls.lift.y * 1000 + walls.lift.x : undefined,
   });
 }

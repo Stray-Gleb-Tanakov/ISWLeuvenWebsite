@@ -49,6 +49,8 @@ export interface RaycastExtras {
   falling?: number;      // the NEXUS fight, floor broken: every wall is the shaft rushing past
   worn?: Set<number>;    // her shrine's worn panel (y*1000+x): a different texture, same colour
   dark?: boolean;        // the lights are out: you see a few tiles around you; past that, only eyes
+  darkR?: number;        // ...how far (default DARK_R); a power cut is darker still
+  beacon?: number;       // one wall (y * 1000 + x) shows a small amber light even in the dark (the breaker)
   cyan?: Set<number>;    // a side job's hung racks: a steady cyan light
 }
 const DARK_R = 3.2;
@@ -158,11 +160,13 @@ export function raycast(
           const detail = rackCell((r * 2 + 1 - top) / (bottom - top), frac, mx, my, side, col, r, shade, extras);
           if (detail) out[r][col] = detail;
         }
-        if (extras.dark && dist > DARK_R) out[r][col] = { ch: " ", cls: "rc-ceil" }; // lights out: it's just black
+        if (extras.dark && dist > (extras.darkR ?? DARK_R)) out[r][col] = { ch: " ", cls: "rc-ceil" }; // lights out: it's just black
+        // the breaker: a small amber light on its wall, seen through any dark
+        if (extras.beacon === my * 1000 + mx && hit && Math.abs(r * 2 + 1 - horizon) < 2.5 && !seam) out[r][col] = { ch: "▬", cls: "rc-wall-lamp-amber" };
       } else if (upper >= bottom) {
         // floor: closer = denser
         const rowDist = proj / (2 * (upper - horizon) + 1e-6);
-        if (extras.dark && rowDist > DARK_R) continue;
+        if (extras.dark && rowDist > (extras.darkR ?? DARK_R)) continue;
         const f = rowDist < 2 ? 0 : rowDist < 4 ? 1 : rowDist < 8 ? 2 : 3;
         out[r][col] = { ch: ["=", "-", "·", "."][f], cls: `rc-floor-${f}` };
       } else if (!extras.dark && (col * 7 + r * 13) % 23 === 0 && (extras.time === undefined || (col * 3 + r + extras.time) % 5 !== 0)) {
@@ -194,8 +198,8 @@ export function raycast(
     const bottomRow = Math.min(height - 1, Math.floor((horizon + proj / depth / 2) / 2)); // stands on the floor
     // far: a dot; then the small drawing; closer: the bigger ones, if it has them
     // in the dark: past arm's reach you see nothing, except a pair of eyes
-    if (extras.dark && depth > DARK_R && s.color !== "red") continue;
-    const art = extras.dark && depth > DARK_R ? ["• •"]
+    if (extras.dark && depth > (extras.darkR ?? DARK_R) && s.color !== "red") continue;
+    const art = extras.dark && depth > (extras.darkR ?? DARK_R) ? ["• •"]
       : depth > SPRITE_ART_RANGE ? ["•"] : depth > 3.2 ? s.art : depth > 1.7 ? s.mid ?? s.art : s.near ?? s.mid ?? s.art;
     const artW = Math.max(...art.map((l) => [...l].length));
     const solidInside = art === s.mid || art === s.near; // big drawings: the wall doesn't show through their gaps
