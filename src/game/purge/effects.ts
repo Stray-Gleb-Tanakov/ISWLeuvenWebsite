@@ -2,7 +2,7 @@
 
 import { BEAM_TIME } from "./beamView";
 import { PLAYER, TURN } from "./config";
-import { distanceBetween } from "./geometry";
+import { distanceBetween, stepsToSlope } from "./geometry";
 import { isBlowing } from "./hazards";
 import { isOutside } from "./indoors";
 import { dyingView } from "./dying";
@@ -557,7 +557,8 @@ export class Effects {
       this.eyeHeight = game.player.z + dying.eyeHeight;
       return;
     }
-    const target = eyesOf(game.player).z;
+    const { player, level } = game;
+    const target = eyesOf(player).z + stepsToSlope(level, player, PLAYER.body.radius);
     const isFarOff = Math.abs(target - this.eyeHeight) > 1.5;
     const share = isFarOff ? 1 : Math.min(1, seconds * 20);
     this.eyeHeight += (target - this.eyeHeight) * share;

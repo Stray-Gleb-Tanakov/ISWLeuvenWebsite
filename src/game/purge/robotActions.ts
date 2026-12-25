@@ -5,8 +5,10 @@ import { crossesVoid, followSteps, slopeTo } from "./geometry";
 import { leadAngle } from "./lessons";
 import { chestOf } from "./player";
 import { isFlying, robotCentre, walkSafely } from "./robotBody";
+import { placeSeenFrom } from "./seam";
 import { isFreeFalling } from "./shaft";
 import type { Game, Robot, Shot, ShotKind } from "./types";
+import { HOUSE_SPEED } from "./specialConfig";
 
 /* What a robot knows about the player in this step. */
 export interface View {
@@ -18,7 +20,7 @@ export interface View {
 const OVERCLOCKED_SPEED = 1.3;
 
 export function robotSpeed(robot: Robot): number {
-  const { speed } = ROBOTS[robot.kind];
+  const speed = ROBOTS[robot.kind].speed * (robot.size > 1 ? HOUSE_SPEED : 1);
   if (robot.isBroken) return speed * WAY_UP.brokenSpeed;
   return robot.isOverclocked ? speed * OVERCLOCKED_SPEED : speed;
 }
@@ -53,7 +55,8 @@ export function shoot(
   { speed, damage, radius }: ShotStats,
 ) {
   const centre = robotCentre(robot);
-  const slope = slopeTo(centre, chestOf(game.player));
+  const chest = chestOf(game.player);
+  const slope = slopeTo(centre, { ...chest, ...placeSeenFrom(game.level.seam, centre, chest) });
   const aim = angle + leadAngle(game, centre, speed);
   addRobotShot(game, robot, aim, {
     kind,

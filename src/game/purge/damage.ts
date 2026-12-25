@@ -24,7 +24,8 @@ import { hurtOff } from "./off";
 import { isPeaceful } from "./peace";
 import { chestOf } from "./player";
 import { isBehindFirewall } from "./officeRobots";
-import { robotCentre } from "./robotBody";
+import { heightOf, robotCentre } from "./robotBody";
+import { placeSeenFrom } from "./seam";
 import { breakCamerasNear } from "./securityCameras";
 import { isBehindBlade, isUnderSnow } from "./snowRobots";
 import { createRobot, dropLoot } from "./spawn";
@@ -101,7 +102,7 @@ export function damageRobot(
     return;
   }
   if (caughtUnaware) startHunting(game, robot);
-  pushRobot(robot, source, push);
+  pushRobot(robot, placeSeenFrom(game.level.seam, robot, source), push);
   staggerRobot(game, robot, damage);
 }
 
@@ -116,7 +117,7 @@ function damageShield(game: Game, robot: Robot, damage: number) {
 }
 
 function middleHeight(robot: Robot): number {
-  return robot.z + ROBOTS[robot.kind].height / 2;
+  return robot.z + heightOf(robot) / 2;
 }
 
 function pushRobot(robot: Robot, source: Point, push: number) {
@@ -247,7 +248,8 @@ export function explode(
 
   const reach = radius + 0.2;
   const isInBlast = (target: Point3) => {
-    const distance = Math.hypot(distanceBetween(centre, target), target.z - centre.z);
+    const place = placeSeenFrom(game.level.seam, centre, target);
+    const distance = Math.hypot(distanceBetween(centre, place), target.z - centre.z);
     return distance < reach && hasLineOfSight(game.level, centre, target);
   };
   breakCamerasNear(game, centre, reach, "explosion");
@@ -258,7 +260,8 @@ export function explode(
     }
   }
   if (hurtsPlayer && isInBlast(chestOf(game.player))) {
-    const falloff = 1 - (distanceBetween(centre, game.player) / reach) * 0.5;
+    const place = placeSeenFrom(game.level.seam, centre, game.player);
+    const falloff = 1 - (distanceBetween(centre, place) / reach) * 0.5;
     damagePlayer(game, Math.round(damage * falloff), centre, killer);
   }
   hurtInternNear(game, centre, reach);
@@ -300,10 +303,11 @@ export function damagePlayer(game: Game, baseDamage: number, source: Point, kill
   game.damageTaken += damage;
   loseStyle(game);
   hurtTorch(game);
+  const place = placeSeenFrom(game.level.seam, player, source);
   game.events.push({
     type: "playerHurt",
     damage,
-    fromAngle: normalizeAngle(angleTo(player, source) - player.angle),
+    fromAngle: normalizeAngle(angleTo(player, place) - player.angle),
   });
 
   if (player.health <= 0) killPlayer(game, source, killer);

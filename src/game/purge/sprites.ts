@@ -1024,7 +1024,7 @@ export const PROP_SPRITES: Record<Prop["kind"], Sprite> = {
   ),
   hallDoor: createSprite([112, 88, 70], 0.95, 1, drawings.HOME_DOOR),
   radiator: createSprite([176, 172, 160], 0.6, 0.3, houseDrawings.RADIATOR),
-  stove: createSprite([150, 152, 152], 0.44, 0.5, houseDrawings.STOVE, houseDrawings.COLD_STOVE),
+  stove: createSprite([150, 152, 152], 0.3, 0.5, houseDrawings.POT, houseDrawings.NO_POT),
   kitchenTable: createSprite([176, 74, 62], 0.68, 0.36, houseDrawings.KITCHEN_TABLE),
   key: createSprite([255, 186, 66], 0.2, 0.4, houseDrawings.KEY),
   swing: createSprite([86, 128, 150], 1.4, 0.95, houseDrawings.SWING, houseDrawings.SWING_BACK),

@@ -1,78 +1,134 @@
-/* The inside of an apartment block: nine floors, the stairs between them, and the kitchens that can be
-   walked into.
+/* The inside of an apartment block: nine floors above each other, the stairs between them, and the kitchens
+   that can be walked into. One tile is about a metre and a half in here.
 
-   A level only has one floor per tile, so nothing can be on top of anything else. That's why the stairs
-   run through the map like a snake: every floor lies south of the one below it. Nobody can tell, because
-   from any place only one landing can be seen.
+   Every storey is a layer of twelve rows, see seam.ts:
 
-       kitchen   doors   landing    stairs    halfway, with a window
-       x 3-6     x 7     x 8-10     x 11-13   x 14-15                                                    */
+       row 1-3         kitchen on the right
+       row 4           its door
+       row 5   landing   stairs from below   corner
+       row 6   landing   the lift            corner, with the window
+       row 7   landing   stairs to the next  corner
+       row 8           the door of the kitchen on the left
+       row 9-11        kitchen on the left
+
+   The door in the middle is in the west wall of the landing. The seam is between row 5 and 6 of the corner:
+   row 5 still belongs to the storey below. */
 
 import { flatsOfStairwell, hasRoom } from "./flats";
-import { createLevel, setTile, tileIndex, type Level, type Surface } from "./level";
+import { createLevel, setTile, STAIR_RISE, tileIndex, type Level, type Surface } from "./level";
 import type { Flat, Point, Prop } from "./types";
-import { PANELKI } from "./specialConfig";
+import { boxAround, STOVE } from "./wallFurniture";
+import { HOUSE_SCALE, PANELKI } from "./specialConfig";
 
-const WIDTH = 17;
-/* From one floor to the next, on the map and in height. */
-const PITCH = 6;
-const STEP = 0.2;
-const STEPS_PER_FLIGHT = 4;
-export const STOREY_HEIGHT = STEP * STEPS_PER_FLIGHT * 2;
+const PITCH = 12;
+const WIDTH = 13;
 const HEIGHT = PANELKI.storeys * PITCH + 1;
-/* The player's eyes are at 0.62, so that is what 1.65 metres looks like in here. */
-export const DOOR_HEIGHT = 0.9;
-const HEADROOM = 1.35;
-const ROOM_HEIGHT = 1.25;
+const LANDING = { left: 7, right: 8 };
+const STAIRS = { left: 9, right: 10 };
+const CORNER = 11;
+export const WINDOW_COLUMN = 12;
+const NORTH_ROW = 5;
+const MIDDLE_ROW = 6;
+const SOUTH_ROW = 7;
 
-export const DOOR_COLUMN = 7;
-const LANDING = { left: 8, right: 10 };
-const STAIRS = { left: 11, right: 13 };
-const HALFWAY = { left: 14, right: 15 };
-export const WINDOW_COLUMN = 16;
-/* Three rows deep, with the door in one of them. */
-const KITCHEN = { left: 3, right: DOOR_COLUMN - 1, depth: 3 };
-/* The lift that nobody takes is between the two flights of stairs. */
-export const BLOCK_LIFT_COLUMN = STAIRS.left;
+const FLIGHT_HEIGHT = STAIR_RISE * (STAIRS.right - STAIRS.left + 1);
+export const STOREY_HEIGHT = FLIGHT_HEIGHT * 2;
+/* As high as in the drawings in houseView.ts, where the player's eyes are at 0.62. */
+export const DOOR_HEIGHT = 0.9;
+const HEADROOM = 1.25 * HOUSE_SCALE;
+const ROOM_HEIGHT = 1.2 * HOUSE_SCALE;
+/* A kitchen is this many tiles wide and deep. */
+const KITCHEN_SIZE = 3;
+
+export const layerTop = (storey: number) => storey * PITCH;
+export const storeyOfRow = (row: number) => Math.floor(row / PITCH);
+/* From 0 to 11. */
+export const rowInLayer = (row: number) => row - storeyOfRow(row) * PITCH;
+export const layersBetween = (from: Point, to: Point) => {
+  return storeyOfRow(Math.floor(to.y)) - storeyOfRow(Math.floor(from.y));
+};
+/* How far the same spot one storey up is, on the map. */
+export const LAYER_DISTANCE = PITCH;
 
 /* Where the player comes in, and the front door behind them. */
-export const HALL: Point = { x: 14.3, y: 2 };
-export const FRONT_DOOR_INSIDE: Point = { x: 15.7, y: 2 };
+export const HALL: Point = { x: STAIRS.right + 0.1, y: NORTH_ROW + 0.5 };
+export const FRONT_DOOR_INSIDE: Point = { x: STAIRS.right + 0.85, y: NORTH_ROW + 0.5 };
+/* Where nobody is in the way: in front of the lift. */
+export const HALL_CORNER: Point = { x: LANDING.right + 0.62, y: MIDDLE_ROW + 0.5 };
 
-/* The first row of a landing. It is five rows deep. */
-export const landingRow = (storey: number) => 1 + storey * PITCH;
-export const storeyOfRow = (row: number) => Math.floor((row - 1) / PITCH);
-export const windowRow = (storey: number) => landingRow(storey) + 5;
-export const blockLiftRow = (storey: number) => landingRow(storey) + 2;
-
-/* Somebody who looks at the doors looks west, so the left one is in the south. */
-export function doorTile({ storey, side }: Pick<Flat, "storey" | "side">): Point {
-  return { x: DOOR_COLUMN, y: landingRow(storey) + (2 - side) * 2 };
-}
-
-/* In front of the door. */
-export function doorFront(flat: Pick<Flat, "storey" | "side">): Point {
-  return { x: LANDING.left, y: doorTile(flat).y + 0.5 };
-}
-
-const kitchenTop = ({ storey, side }: Pick<Flat, "storey" | "side">) => {
-  return landingRow(storey) + 2 - side;
+export const landingMiddle = (storey: number): Point => {
+  return { x: LANDING.right, y: layerTop(storey) + MIDDLE_ROW + 0.5 };
+};
+export const isWindowTile = (x: number, y: number) => x === WINDOW_COLUMN && rowInLayer(y) === MIDDLE_ROW;
+/* The lift that nobody takes is between the two flights of stairs. */
+export const isLiftTile = (x: number, y: number) => x === STAIRS.left && rowInLayer(y) === MIDDLE_ROW;
+export const liftFront = (storey: number): Point => {
+  return { x: STAIRS.left, y: layerTop(storey) + MIDDLE_ROW + 0.5 };
 };
 
-export function kitchenMiddle(flat: Pick<Flat, "storey" | "side">): Point {
-  return { x: (KITCHEN.left + DOOR_COLUMN) / 2, y: kitchenTop(flat) + KITCHEN.depth / 2 };
+/* ---------- doors ---------- */
+
+type Door = Pick<Flat, "storey" | "side">;
+
+/* For the doors on the left, in the middle and on the right: where the tile is in its layer, and the way
+   somebody walks who goes in. */
+const DOORS = [
+  { x: LANDING.left, row: SOUTH_ROW + 1, into: { x: 0, y: 1 } },
+  { x: LANDING.left - 1, row: MIDDLE_ROW, into: { x: -1, y: 0 } },
+  { x: LANDING.left, row: NORTH_ROW - 1, into: { x: 0, y: -1 } },
+];
+
+export function doorTile({ storey, side }: Door): Point {
+  const { x, row } = DOORS[side];
+  return { x, y: layerTop(storey) + row };
 }
+
+export const intoFlat = ({ side }: Pick<Flat, "side">): Point => DOORS[side].into;
+
+/* To the right, for somebody who goes in. */
+export function rightOfDoor(door: Pick<Flat, "side">): Point {
+  const { x, y } = intoFlat(door);
+  return { x: -y, y: x };
+}
+
+/* The storey and the side of the door on this tile. Null if there can't be one. */
+export function doorAtTile(tileX: number, tileY: number): Door | null {
+  const row = rowInLayer(tileY);
+  const side = DOORS.findIndex((door) => door.x === tileX && door.row === row);
+  return side < 0 ? null : { storey: storeyOfRow(tileY), side };
+}
+
+/* A spot in the kitchen: this far in, and this far to the right of the door. */
+export function placeInKitchen(door: Door, depth: number, beside: number): Point {
+  const tile = doorTile(door);
+  const into = intoFlat(door);
+  const right = rightOfDoor(door);
+  return {
+    x: tile.x + 0.5 + into.x * (0.5 + depth) + right.x * beside,
+    y: tile.y + 0.5 + into.y * (0.5 + depth) + right.y * beside,
+  };
+}
+
+/* Right in front of the door, on the landing. */
+export function doorFront(door: Door): Point {
+  return placeInKitchen(door, -1.02, 0);
+}
+
+export const kitchenMiddle = (door: Door): Point => placeInKitchen(door, KITCHEN_SIZE / 2, 0);
+
+/* Which of the three kitchens this tile is in, or null. */
+export function kitchenSideAt(tileX: number, tileY: number): number | null {
+  const row = rowInLayer(tileY);
+  if (tileX < LANDING.left - 1 && row >= NORTH_ROW && row <= SOUTH_ROW) return 1;
+  if (row >= 1 && row < NORTH_ROW - 1) return 2;
+  return row > SOUTH_ROW + 1 ? 0 : null;
+}
+
+/* ---------- building ---------- */
 
 export interface Stairwell {
   level: Level;
   props: Prop[];
-}
-
-interface TileArea {
-  left: number;
-  right: number;
-  top: number;
-  bottom: number;
 }
 
 interface TileLook {
@@ -82,17 +138,13 @@ interface TileLook {
   light: number;
 }
 
-function openArea(level: Level, { left, right, top, bottom }: TileArea, look: TileLook) {
-  for (let y = top; y <= bottom; y++) {
-    for (let x = left; x <= right; x++) {
-      setTile(level, x, y, ".");
-      const index = tileIndex(level, x, y);
-      level.floors[index] = look.floor;
-      level.ceilings[index] = look.floor + look.room;
-      level.surfaces[index] = look.surface;
-      level.light[index] = look.light;
-    }
-  }
+function openTile(level: Level, x: number, y: number, look: TileLook) {
+  setTile(level, x, y, ".");
+  const index = tileIndex(level, x, y);
+  level.floors[index] = look.floor;
+  level.ceilings[index] = look.floor + look.room;
+  level.surfaces[index] = look.surface;
+  level.light[index] = look.light;
 }
 
 export function createStairwell(
@@ -101,14 +153,10 @@ export function createStairwell(
   random: () => number,
 ): Stairwell {
   const level = createLevel(WIDTH, HEIGHT);
+  level.seam = { column: CORNER, row: MIDDLE_ROW, pitch: PITCH };
   const props: Prop[] = [{ kind: "hallDoor", ...FRONT_DOOR_INSIDE }];
   const stairwell: Stairwell = { level, props };
-  /* The light in the hall always works. */
-  openArea(
-    level,
-    { left: STAIRS.left, right: HALFWAY.right, top: 1, bottom: 2 },
-    { floor: 0, room: HEADROOM, surface: "stairwell", light: PANELKI.stairLight },
-  );
+  addHall(level);
   for (let storey = 0; storey < PANELKI.storeys; storey++) {
     const hasLight = storey === 0 || random() < PANELKI.lampsThatWork;
     addLanding(level, storey, hasLight);
@@ -117,31 +165,55 @@ export function createStairwell(
   for (const flat of flatsOfStairwell({ flats }, stairwellIndex)) {
     addDoor(level, flat);
     if (hasRoom(flat)) addKitchen(stairwell, flat);
-    if (flat.neighbour === "child") {
-      const { x, y } = doorFront(flat);
-      props.push({ kind: "sled", x: x + 0.35, y: y + 0.75 });
-    }
+    if (flat.neighbour === "child") props.push({ kind: "sled", ...placeInKitchen(flat, -1.2, 0.5) });
   }
   return stairwell;
 }
 
+/* Where the stairs from below would be, if there was anything below. The light always works. */
+function addHall(level: Level) {
+  const look = { floor: 0, room: HEADROOM, surface: "stairwell" as Surface, light: PANELKI.stairLight };
+  for (let x = STAIRS.left; x <= STAIRS.right; x++) openTile(level, x, NORTH_ROW, look);
+}
+
 function addLanding(level: Level, storey: number, hasLight: boolean) {
-  const top = landingRow(storey);
-  openArea(
-    level,
-    { ...LANDING, top, bottom: top + 4 },
-    {
-      floor: storey * STOREY_HEIGHT,
-      room: HEADROOM,
-      surface: "stairwell",
-      light: hasLight ? PANELKI.stairLight : PANELKI.darkStairs,
-    },
-  );
+  const light = hasLight ? PANELKI.stairLight : PANELKI.darkStairs;
+  const floor = storey * STOREY_HEIGHT;
+  for (let row = NORTH_ROW; row <= SOUTH_ROW; row++) {
+    for (let x = LANDING.left; x <= LANDING.right; x++) {
+      openTile(level, x, layerTop(storey) + row, { floor, room: HEADROOM, surface: "stairwell", light });
+    }
+  }
+}
+
+/* East up to the corner with the window, and then west to the next landing. */
+function addStairs({ level, props }: Stairwell, storey: number, hasLight: boolean, random: () => number) {
+  const top = layerTop(storey);
+  const nextTop = layerTop(storey + 1);
+  const bottom = storey * STOREY_HEIGHT;
+  const halfway = bottom + FLIGHT_HEIGHT;
+  const isBroken = random() < PANELKI.brokenWindows;
+  const lampLight = hasLight ? PANELKI.stairLight * 0.75 : PANELKI.darkStairs;
+  const light = isBroken ? Math.max(lampLight, PANELKI.brokenWindowLight) : lampLight;
+  const look = { room: HEADROOM, light };
+
+  for (let x = STAIRS.left; x <= STAIRS.right; x++) {
+    const climbed = (x - STAIRS.left) * STAIR_RISE;
+    openTile(level, x, top + SOUTH_ROW, { ...look, floor: bottom + climbed, surface: "stairEast" });
+    const climbedAgain = (STAIRS.right - x) * STAIR_RISE;
+    openTile(level, x, nextTop + NORTH_ROW, { ...look, floor: halfway + climbedAgain, surface: "stairWest" });
+  }
+  const surface: Surface = isBroken ? "snow" : "stairwell";
+  for (const row of [top + MIDDLE_ROW, top + SOUTH_ROW, nextTop + NORTH_ROW]) {
+    openTile(level, CORNER, row, { ...look, floor: halfway, surface });
+  }
+  if (hasRadiator(storey)) props.push({ kind: "radiator", ...radiatorSpot(storey) });
 }
 
 const hasRadiator = (storey: number) => storey % PANELKI.radiatorEvery === 1;
+/* Under the window. */
 const radiatorSpot = (storey: number): Point => {
-  return { x: HALFWAY.right + 0.62, y: landingRow(storey) + 3.9 };
+  return { x: CORNER + 0.62, y: layerTop(storey) + MIDDLE_ROW + 0.5 };
 };
 
 /* Where there could be a radiator, but there isn't. Null where there is a real one. */
@@ -150,58 +222,20 @@ export function falseRadiatorSpot(storey: number): Point | null {
   return hasWindow && !hasRadiator(storey) ? radiatorSpot(storey) : null;
 }
 
-/* Up to the window, around the corner, and up again. */
-function addStairs({ level, props }: Stairwell, storey: number, hasLight: boolean, random: () => number) {
-  const top = landingRow(storey);
-  const bottomFloor = storey * STOREY_HEIGHT;
-  const light = hasLight ? PANELKI.stairLight * 0.7 : PANELKI.darkStairs;
-  const look = { room: HEADROOM, surface: "stairwell" as Surface, light };
-  const halfway = bottomFloor + STOREY_HEIGHT / 2;
-  const nextLanding = landingRow(storey + 1);
-
-  /* The last step is the landing itself. */
-  for (let step = 1; step < STEPS_PER_FLIGHT; step++) {
-    const up = STAIRS.left + step - 1;
-    const upAgain = STAIRS.right - step + 1;
-    const firstFlight = { left: up, right: up, top: top + 3, bottom: top + 4 };
-    const secondFlight = { left: upAgain, right: upAgain, top: nextLanding, bottom: nextLanding + 1 };
-    openArea(level, firstFlight, { ...look, floor: bottomFloor + step * STEP });
-    openArea(level, secondFlight, { ...look, floor: halfway + step * STEP });
-  }
-  openArea(level, { ...HALFWAY, top: top + 3, bottom: nextLanding + 1 }, { ...look, floor: halfway });
-
-  if (random() < PANELKI.brokenWindows) blowSnowIn(level, storey);
-  if (hasRadiator(storey)) props.push({ kind: "radiator", ...radiatorSpot(storey) });
-}
-
-/* The window is broken: there is snow on the floor, and a bit of light from outside. */
-function blowSnowIn(level: Level, storey: number) {
-  const row = windowRow(storey);
-  for (let y = row - 1; y <= row + 1; y++) {
-    for (let x = HALFWAY.left; x <= HALFWAY.right; x++) {
-      const isNearWindow = x === HALFWAY.right || y === row;
-      const index = tileIndex(level, x, y);
-      if (isNearWindow) level.surfaces[index] = "snow";
-      level.light[index] = Math.max(level.light[index], 0.2);
-    }
-  }
-}
-
+/* There is snow on the floor in front of it. */
 export function isWindowBroken(level: Level, storey: number): boolean {
-  return level.surfaces[tileIndex(level, HALFWAY.right, windowRow(storey))] === "snow";
+  return level.surfaces[tileIndex(level, CORNER, layerTop(storey) + MIDDLE_ROW)] === "snow";
 }
-
-/* ---------- doors and kitchens ---------- */
 
 function addDoor(level: Level, flat: Flat) {
   const { x, y } = doorTile(flat);
-  const index = tileIndex(level, x, y);
-  const floor = flat.storey * STOREY_HEIGHT;
+  openTile(level, x, y, {
+    floor: flat.storey * STOREY_HEIGHT,
+    room: DOOR_HEIGHT * HOUSE_SCALE + 0.05,
+    surface: "linoleum",
+    light: flat.isLit ? PANELKI.kitchenLight : PANELKI.darkStairs,
+  });
   setTile(level, x, y, "A");
-  level.floors[index] = floor;
-  level.ceilings[index] = floor + DOOR_HEIGHT + 0.03;
-  level.surfaces[index] = "stairwell";
-  level.light[index] = flat.isLit ? PANELKI.kitchenLight : PANELKI.darkStairs;
 }
 
 export function openDoorTile(level: Level, flat: Flat) {
@@ -210,40 +244,38 @@ export function openDoorTile(level: Level, flat: Flat) {
 }
 
 function addKitchen({ level, props }: Stairwell, flat: Flat) {
-  const top = kitchenTop(flat);
-  const bottom = top + KITCHEN.depth;
-  openArea(
-    level,
-    { left: KITCHEN.left, right: KITCHEN.right, top, bottom: bottom - 1 },
-    {
-      floor: flat.storey * STOREY_HEIGHT,
-      room: ROOM_HEIGHT,
-      surface: "linoleum",
-      light: flat.isLit ? PANELKI.kitchenLight : PANELKI.darkStairs,
-    },
-  );
-  const { y } = kitchenMiddle(flat);
-  const table = { x: KITCHEN.left + 0.95, y };
+  const look: TileLook = {
+    floor: flat.storey * STOREY_HEIGHT,
+    room: ROOM_HEIGHT,
+    surface: "linoleum",
+    light: flat.isLit ? PANELKI.kitchenLight : PANELKI.darkStairs,
+  };
+  for (let depth = 0; depth < KITCHEN_SIZE; depth++) {
+    for (const beside of [-1, 0, 1]) {
+      const { x, y } = placeInKitchen(flat, depth + 0.5, beside);
+      openTile(level, Math.floor(x), Math.floor(y), look);
+    }
+  }
+  const stove = placeInKitchen(flat, 2.72, 1.12);
+  const table = placeInKitchen(flat, 2.25, -0.2);
   props.push(
-    { kind: "stove", x: KITCHEN.left + 0.3, y: top + 0.35 },
+    { kind: "stove", ...stove },
     { kind: "kitchenTable", ...table },
-    { kind: "chair", x: table.x - 0.1, y: y - 0.62 },
-    { kind: "chair", x: table.x - 0.45, y: y + 0.6 },
+    { kind: "chair", ...placeInKitchen(flat, 1.5, -0.6) },
+    { kind: "chair", ...placeInKitchen(flat, 2.6, -0.95) },
   );
-  if (flat.isLit) props.push({ kind: "radiator", x: KITCHEN.left + 0.2, y: bottom - 0.45 });
-  if (flat.kind === "caretaker") props.push({ kind: "key", x: table.x + 0.05, y: y + 0.05 });
+  level.obstacles.push(boxAround(stove, STOVE.width, STOVE.width), boxAround(table, 0.62, 0.62));
+  if (flat.isLit) props.push({ kind: "radiator", ...placeInKitchen(flat, 1.5, 1.4) });
+  if (flat.kind === "caretaker") props.push({ kind: "key", ...placeInKitchen(flat, 2.19, -0.15) });
 }
 
 /* The apartment whose kitchen this point is in. */
-export function kitchenAt(
-  flats: (Flat | null)[],
-  stairwellIndex: number,
-  { x, y }: Point,
-): Flat | null {
-  if (x >= DOOR_COLUMN) return null;
+export function kitchenAt(flats: (Flat | null)[], stairwellIndex: number, { x, y }: Point): Flat | null {
+  const side = kitchenSideAt(Math.floor(x), Math.floor(y));
+  if (side === null) return null;
   const storey = storeyOfRow(Math.floor(y));
   const flat = flatsOfStairwell({ flats }, stairwellIndex).find((candidate) => {
-    return candidate.storey === storey && hasRoom(candidate);
+    return candidate.storey === storey && candidate.side === side && hasRoom(candidate);
   });
   return flat ?? null;
 }

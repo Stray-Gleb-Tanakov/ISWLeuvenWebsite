@@ -9,7 +9,9 @@ import { componentTagger } from "lovable-tagger";
 export default defineConfig(({ mode }) => ({
   server: {
     host: "::",
-    port: 8080,
+    // Not 8080: VMware listens there too and never answers, so the page would load forever
+    port: 5173,
+    strictPort: true,
     hmr: {
       overlay: false,
     },

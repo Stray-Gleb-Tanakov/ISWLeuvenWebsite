@@ -17,21 +17,21 @@ import { updateSnowman } from "./snowman";
 import { noticePlaces } from "./snowPlaces";
 import { createRobot, dropItem } from "./spawn";
 import {
-  BLOCK_LIFT_COLUMN,
-  blockLiftRow,
   createStairwell,
   doorFront,
   falseRadiatorSpot,
   FRONT_DOOR_INSIDE,
   HALL,
-  landingRow,
+  HALL_CORNER,
+  landingMiddle,
+  liftFront,
   storeyOfRow,
 } from "./stairwell";
 import { STREETS } from "./streets";
 import type { Game, ItemKind, Panelki, PlaceMemory, Point, Prop, RobotKind, SnowPlace } from "./types";
 import { findHiddenPlaces } from "./waves";
 import { updateWeather } from "./weather";
-import { PANELKI } from "./specialConfig";
+import { HOUSE_SCALE, PANELKI } from "./specialConfig";
 
 /* In a stairwell there is no way to the basement. */
 const NO_EXIT: Point = { x: -100, y: -100 };
@@ -151,7 +151,7 @@ export function goInside(game: Game, stairwell: number) {
   const place = panelki.stairwells[stairwell] ?? buildStairs(game, panelki, stairwell);
   panelki.stairwell = stairwell;
   goTo(game, place);
-  Object.assign(game.player, HALL, { angle: Math.PI });
+  Object.assign(game.player, HALL, { angle: Math.PI, size: HOUSE_SCALE });
   if (isNew) placeStairRobots(game);
   startFloor(game);
   const isHome = stairwellOf(findFlat(panelki, "home")) === stairwell;
@@ -169,7 +169,7 @@ export function goOutside(game: Game) {
   const angle = FRONT_ANGLES[front];
   const x = entrance.x + Math.cos(angle) * 0.4;
   const y = entrance.y + Math.sin(angle) * 0.4;
-  Object.assign(game.player, { x, y, angle });
+  Object.assign(game.player, { x, y, angle, size: 1 });
   startFloor(game);
   game.events.push({ type: "houseLeft" });
   const isFirstTimeWithKey = panelki.hasKey && !game.liftPowered;
@@ -189,8 +189,8 @@ function buildStairs(game: Game, { flats }: Panelki, stairwell: number): PlaceMe
 /* The man who sits in the player's doorway at night. He has a mug, and he never moves. */
 function doorkeeper(): Prop[] {
   return [
-    { kind: "nightShift", x: 11.8, y: 1.35 },
-    { kind: "mug", x: 12.2, y: 1.7 },
+    { kind: "nightShift", ...HALL_CORNER },
+    { kind: "mug", x: HALL_CORNER.x - 0.4, y: HALL_CORNER.y + 0.25 },
   ];
 }
 
@@ -202,7 +202,9 @@ function placeStairRobots(game: Game) {
   for (let count = 0; count < amount; count++) {
     const storey = 2 + Math.floor(game.random() * (PANELKI.storeys - 2));
     const kind = STAIR_ROBOTS[Math.floor(game.random() * STAIR_ROBOTS.length)];
-    const onLanding = { x: 9 + game.random(), y: landingRow(storey) + 1.5 + game.random() * 2 };
+    const middle = landingMiddle(storey);
+    const beside = () => (game.random() - 0.5) * 1.1;
+    const onLanding = { x: middle.x + beside(), y: middle.y + beside() };
     const position = kind === "radiator" ? pickRadiatorSpot(storey) : onLanding;
     game.robots.push(createRobot(game, kind, position));
   }
@@ -245,7 +247,7 @@ export function takeKey(game: Game) {
 export function isAtBlockLift({ panelki, player }: Game): boolean {
   if (!panelki || panelki.stairwell === null) return false;
   const storey = storeyOfRow(Math.floor(player.y));
-  const lift = { x: BLOCK_LIFT_COLUMN, y: blockLiftRow(storey) + 0.5 };
+  const lift = liftFront(storey);
   const isLooking = angleDifference(angleTo(player, lift), player.angle) < 0.7;
   return isLooking && player.x < lift.x && distanceBetween(player, lift) < USE_REACH;
 }

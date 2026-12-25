@@ -96,6 +96,8 @@ export interface Robot extends Point3 {
   speedZ: number;
   id: number;
   kind: RobotKind;
+  /* Like the player's. */
+  size: number;
   health: number;
   maxHealth: number;
   /* Knockback speed, in tiles per second. */
@@ -649,6 +651,8 @@ export interface Hook extends Point3 {
 
 export interface Player extends Point3 {
   angle: number;
+  /* 1, or HOUSE_SCALE in a stairwell. */
+  size: number;
   /* How far the player looks up or down, as a slope. 0 is level. */
   pitch: number;
   speedZ: number;

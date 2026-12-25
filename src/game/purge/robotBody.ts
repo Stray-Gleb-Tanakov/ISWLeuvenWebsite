@@ -12,14 +12,16 @@ export const isFlying = ({ kind }: Robot) => kind === "drone" || kind === "calle
 /* How fast a flying robot goes up and down, in tiles per second. */
 const DRONE_CLIMB_SPEED = 2.4;
 
+export const heightOf = ({ kind, size }: Robot) => ROBOTS[kind].height * size;
+
 export function robotBody(robot: Robot): BodySize {
   const { radius, height } = ROBOTS[robot.kind];
-  return { radius, height: Math.min(height, 1.1) };
+  return { radius, height: Math.min(height, 1.1) * robot.size };
 }
 
 /* The point it sees and shoots from, and that the player's shots aim for. */
 export function robotCentre(robot: Robot): Point3 {
-  return { x: robot.x, y: robot.y, z: robot.z + ROBOTS[robot.kind].height * 0.55 };
+  return { x: robot.x, y: robot.y, z: robot.z + heightOf(robot) * 0.55 };
 }
 
 /* Returns true if something was in the way. */
@@ -61,11 +63,11 @@ export function updateRobotHeight(game: Game, robot: Robot, seconds: number) {
   }
   const isOverVoid = isVoid(game.level, robot.x, robot.y);
   const floor = isOverVoid ? robot.z : floorAt(game.level, robot.x, robot.y);
-  const { floats, height } = ROBOTS[robot.kind];
+  const floats = ROBOTS[robot.kind].floats * robot.size;
   const hover = isOverVoid ? floor : floor + floats;
   const isHunting = robot.awareness === "hunting";
   const wanted = isHunting ? Math.max(hover, game.player.z + floats) : hover;
-  const highest = ceilingAt(game.level, robot.x, robot.y) - height;
+  const highest = ceilingAt(game.level, robot.x, robot.y) - heightOf(robot);
   const maxChange = DRONE_CLIMB_SPEED * seconds;
   const change = Math.min(wanted, highest) - robot.z;
   robot.z += Math.max(-maxChange, Math.min(maxChange, change));

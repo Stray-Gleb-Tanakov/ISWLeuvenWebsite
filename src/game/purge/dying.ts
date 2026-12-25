@@ -78,7 +78,7 @@ function shareBetween(time: number, from: number, to: number): number {
 }
 
 /* Null as long as the player is alive. With reduced motion the head doesn't turn. */
-export function dyingView({ bodyFall, isFalling }: Game, isCalm: boolean): DyingView | null {
+export function dyingView({ bodyFall, isFalling, player }: Game, isCalm: boolean): DyingView | null {
   if (!bodyFall) return null;
   const { time, side, isThrown } = bodyFall;
   const kneeling = shareBetween(time, 0, KNEES_AT);
@@ -91,7 +91,7 @@ export function dyingView({ bodyFall, isFalling }: Game, isCalm: boolean): Dying
   const spin = isThrown ? shareBetween(time, 0, SPIN_TIME) * (Math.PI * 2 + LYING_ROLL) : 0;
   const tumble = isFalling ? time * 1.1 : lying * LYING_ROLL;
   const roll = isCalm ? 0 : side * (isThrown ? spin : tumble);
-  return { eyeHeight, roll, eyelids: eyelidsAt(time) };
+  return { eyeHeight: eyeHeight * player.size, roll, eyelids: eyelidsAt(time) };
 }
 
 /* Down, up again for a moment, and then shut for good. */

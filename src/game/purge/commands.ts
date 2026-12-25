@@ -5,7 +5,7 @@ import { makeNoise } from "./awareness";
 import { LOUDNESS, PLAYER, ROBOTS, TERMINAL } from "./config";
 import { breakDoor, damageRobot } from "./damage";
 import { acceptDeal, maybeOfferDeal } from "./deals";
-import { angleDifference, angleTo, distanceBetween, normalizeAngle } from "./geometry";
+import { angleTo, canReach, distanceBetween, normalizeAngle } from "./geometry";
 import { tileIndex } from "./level";
 import { closedDoors, doorCentre, isDoorShut, moveMetalDoor } from "./metalDoors";
 import type { Game, Robot, RobotKind, Terminal } from "./types";
@@ -85,11 +85,8 @@ const COMMANDS: Record<string, Command> = {
 };
 
 export function terminalInReach(game: Game): Terminal | null {
-  const { player } = game;
   const terminal = game.terminals.find((candidate) => {
-    const isClose = distanceBetween(player, candidate) < PLAYER.useReach;
-    const angle = angleDifference(angleTo(player, candidate), player.angle);
-    return isTerminalUseful(game, candidate) && isClose && angle < 0.9;
+    return isTerminalUseful(game, candidate) && canReach(game.player, candidate, PLAYER.useReach);
   });
   return terminal ?? null;
 }

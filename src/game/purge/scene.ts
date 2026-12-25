@@ -3,13 +3,24 @@
 import { mirrored } from "./busSprite";
 import { drawHyperBeam } from "./beamView";
 import { drawHookCable, drawLooseCable } from "./cableView";
-import { createCamera, leanSideways, Light, project, rowAtHeight } from "./camera";
+import {
+  columnAtSide,
+  createCamera,
+  heightAtRow,
+  leanSideways,
+  Light,
+  project,
+  rowAtHeight,
+  scaleAt,
+  straightenPicture,
+} from "./camera";
 import { PHONE } from "./config";
 import type { Effects, Particle } from "./effects";
 import { castRay } from "./geometry";
 import { canHook } from "./hook";
 import { dyingView } from "./dying";
-import { isOutside } from "./indoors";
+import { drawHouse } from "./houseRays";
+import { isInHouse, isOutside } from "./indoors";
 import { floorAt } from "./level";
 import { isPeaceful } from "./peace";
 import { robotCentre } from "./robotBody";
@@ -32,6 +43,7 @@ import { isPointingRight } from "./snowman";
 import { paletteOf } from "./snowPalette";
 import { fogAt, mixWithFog, drawSnowfield } from "./snowView";
 import { isArena } from "./spawn";
+import { LAYER_DISTANCE, layersBetween } from "./stairwell";
 import { carSprite } from "./streetView";
 import {
   BLADE_SPRITE,
@@ -57,7 +69,7 @@ import {
   findWatchedTiles,
   type WorldView,
 } from "./world";
-import { BUS, STUCK_LIFT } from "./specialConfig";
+import { BUS, HOUSE_SCALE, STUCK_LIFT } from "./specialConfig";
 
 const NEAR_LIMIT = 0.25;
 const FAR_LIMIT = 34;
@@ -73,7 +85,7 @@ interface View extends WorldView {
 
 export function drawScene(screen: Screen, game: Game, effects: Effects) {
   const camera = createCamera(game, effects);
-  const light = new Light(effects);
+  const light = new Light(effects, camera);
   const watchedTiles = findWatchedTiles(game);
   const vents = findVentSides(game);
   const metalDoors = findMetalDoors(game);
@@ -89,8 +101,10 @@ export function drawScene(screen: Screen, game: Game, effects: Effects) {
     isCalm: effects.reducedMotion,
   };
   if (game.level.terrain) drawSnowfield({ ...view, footprints: effects.footprints });
+  else if (isInHouse(game)) drawHouse(view);
   else drawWorld(view);
   drawObjects(view);
+  straightenPicture(screen, camera);
   const hookEnd = game.player.hook ?? effects.hookEnd;
   if (hookEnd) drawHookCable(view, hookEnd);
   drawDashLines(view);
@@ -132,14 +146,25 @@ const DEBRIS_SPRITES: Record<Debris["kind"], Sprite> = {
 function drawObjects(view: View) {
   const { game, effects } = view;
   const objects: SceneObject[] = [];
+  const isInStairwell = isInHouse(game);
+  /* Things on another storey are somewhere else on the map, but right above or below the player. */
+  const placeOf = (point: Point): Point => {
+    if (!isInStairwell) return point;
+    return { x: point.x, y: point.y + layersBetween(point, game.player) * LAYER_DISTANCE };
+  };
   const addSprite = (position: Point, options: SpriteOptions) => {
-    const { depth, column } = project(view.camera, position);
+    const { depth, side } = project(view.camera, placeOf(position));
     const farLimit = game.level.terrain ? FAR_LIMIT_OUTSIDE : FAR_LIMIT;
     if (depth < NEAR_LIMIT || depth > farLimit) return;
     const roomLight = roomLightAt(game, position);
-    objects.push({ depth, draw: () => drawSprite(view, column, depth, { ...options, roomLight }) });
+    objects.push({ depth, draw: () => drawSprite(view, side, depth, { ...options, roomLight }) });
   };
 
+  /* For everything that doesn't know by itself how big it is in a stairwell. */
+  const inRoomSize = <Options extends SpriteOptions>(options: Options): Options => {
+    const scale = isInStairwell ? HOUSE_SCALE : 1;
+    return { ...options, width: options.width * scale, height: options.height * scale };
+  };
   const onFloor = ({ x, y }: Point) => floorAt(game.level, x, y);
 
   const hasExit = !isArena(game) || (game.wayUp !== null && game.liftPowered);
@@ -171,14 +196,15 @@ function drawObjects(view: View) {
       bottom: onFloor(phone),
     });
   }
-  if (game.intern) addSprite(game.intern, internSprite(game, game.intern));
+  if (game.intern) addSprite(game.intern, inRoomSize(internSprite(game, game.intern)));
   if (game.wayUp?.dog) addSprite(game.wayUp.dog, dogSprite(game, game.wayUp.dog));
   for (const debris of game.shaft?.debris ?? []) {
     const sprite = DEBRIS_SPRITES[debris.kind];
     addSprite(debris, { ...sprite, rows: sprite.frames[0], lampsGlow: false, bottom: debris.z });
   }
   for (const prop of game.props) {
-    addSprite(prop, { ...propSprite(game, prop), bottom: onFloor(prop) });
+    if (isInStairwell && prop.kind === "radiator") continue;
+    addSprite(prop, inRoomSize({ ...propSprite(game, prop), bottom: onFloor(prop) }));
   }
   if (game.stuckLift?.technician?.hasTorn) {
     const technician = game.robots.find((robot) => robot.kind === "roof" && robot.z > 0);
@@ -208,7 +234,7 @@ function drawObjects(view: View) {
   for (const wreck of game.wrecks) {
     const { color, width } = ROBOT_SPRITES[wreck.kind];
     const size = { width: width * 0.8, height: 0.16 };
-    addSprite(wreck, { rows: WRECK_ROWS, color, ...size, bottom: onFloor(wreck) });
+    addSprite(wreck, inRoomSize({ rows: WRECK_ROWS, color, ...size, bottom: onFloor(wreck) }));
   }
   for (const item of game.items) {
     const sprite = ITEM_SPRITES[item.kind];
@@ -221,7 +247,9 @@ function drawObjects(view: View) {
     /* OFF isn't there when there is light on it. */
     const isInLight = robot.kind === "off" && isLitByTorch(game, robotCentre(robot));
     const isOnRoof = robot.kind === "roof" && robot.z > 0;
-    const isGone = isInLight || isOnRoof;
+    /* As long as it's asleep it hangs on the wall, see wallFurniture.ts. */
+    const isOnWall = isInStairwell && robot.kind === "radiator" && robot.awareness === "asleep";
+    const isGone = isInLight || isOnRoof || isOnWall;
     if (!isGone) addSprite(robot, robotSprite(game, robot));
     if (robot.kind === "projector" && robot.windup > 0) addBeam(view, robot, objects);
   }
@@ -232,12 +260,12 @@ function drawObjects(view: View) {
   }
 
   for (const shot of game.shots) {
-    const { depth, column } = project(view.camera, shot);
+    const { depth, column } = project(view.camera, placeOf(shot));
     if (depth < NEAR_LIMIT) continue;
     objects.push({ depth, draw: () => drawShot(view, column, depth, shot) });
   }
   for (const particle of effects.particles) {
-    const { depth, column } = project(view.camera, particle);
+    const { depth, column } = project(view.camera, placeOf(particle));
     if (depth < NEAR_LIMIT || depth > FAR_LIMIT) continue;
     objects.push({ depth, draw: () => drawParticle(view, column, depth, particle) });
   }
@@ -283,27 +311,29 @@ const FLASH: Color = [255, 210, 180];
 /* Lamps shine through the fog. */
 const LAMP_FOG = 0.4;
 
-function drawSprite(view: View, centre: number, depth: number, options: SpriteOptions) {
+/* side is how far its middle is to the right. */
+function drawSprite(view: View, side: number, depth: number, options: SpriteOptions) {
   const { screen, camera } = view;
-  const { rows, color, bottom } = options;
-  const width = (options.width / depth) * camera.columnsPerTile;
-  const height = (options.height / depth) * camera.rowsPerTile;
-  const left = centre - width / 2;
-  const top = rowAtHeight(camera, bottom, depth) - height;
+  const { rows, color, bottom, width, height } = options;
+  const left = side - width / 2;
+  const top = bottom + height;
   const fogHere = view.game.level.terrain ? fogAt(depth, view.game) : 0;
   const fog = Math.min(fogHere, options.mostFog ?? 1);
   const air = paletteOf(view.game).fog;
 
-  const firstColumn = Math.max(0, Math.ceil(left - 0.5));
-  const lastColumn = Math.min(COLUMNS - 1, Math.ceil(left + width - 0.5) - 1);
-  const firstRow = Math.max(0, Math.ceil(top - 0.5));
-  const lastRow = Math.min(ROWS - 1, Math.ceil(top + height - 0.5) - 1);
+  const firstColumn = Math.max(0, Math.ceil(columnAtSide(camera, left, depth) - 0.5));
+  const lastEdge = columnAtSide(camera, left + width, depth);
+  const lastColumn = Math.min(COLUMNS - 1, Math.ceil(lastEdge - 0.5) - 1);
+  const firstRow = Math.max(0, Math.ceil(rowAtHeight(camera, top, depth) - 0.5));
+  const lastRow = Math.min(ROWS - 1, Math.ceil(rowAtHeight(camera, bottom, depth) - 0.5) - 1);
 
   for (let column = firstColumn; column <= lastColumn; column++) {
-    const spriteColumn = Math.floor(((column + 0.5 - left) / width) * rows[0].length);
+    const fromLeft = camera.sides[column] * depth - left;
+    const spriteColumn = Math.floor((fromLeft / width) * rows[0].length);
     for (let row = firstRow; row <= lastRow; row++) {
       if (!isVisible(screen, column, row, depth)) continue;
-      const spriteRow = Math.floor(((row + 0.5 - top) / height) * rows.length);
+      const belowTop = top - heightAtRow(camera, row, depth);
+      const spriteRow = Math.floor((belowTop / height) * rows.length);
       const material = MATERIALS[rows[spriteRow]?.[spriteColumn]];
       if (!material) continue;
       const light = view.light.at(row * COLUMNS + column, depth, options.roomLight ?? 0);
@@ -390,9 +420,10 @@ function drawShot(view: View, centreColumn: number, depth: number, shot: Shot) {
   const isReflected = shot.fromPlayer && shot.kind !== "ping";
   const color = isReflected ? REFLECTED_COLOR : SHOT_COLORS[shot.kind];
   const size = (shot.radius * 1.3) / Math.max(SHOT_FULL_SIZE_DEPTH, depth);
-  const radiusX = Math.max(0.8, size * camera.columnsPerTile);
-  const radiusY = Math.max(0.6, size * camera.rowsPerTile * (isPaper ? 0.35 : 1));
   const centreRow = rowAtHeight(camera, shot.z, depth);
+  const scale = scaleAt(camera, centreColumn, centreRow);
+  const radiusX = Math.max(0.8, size * scale.columns);
+  const radiusY = Math.max(0.6, size * scale.rows * (isPaper ? 0.35 : 1));
 
   for (let row = Math.floor(centreRow - radiusY); row <= centreRow + radiusY; row++) {
     const firstColumn = Math.floor(centreColumn - radiusX);

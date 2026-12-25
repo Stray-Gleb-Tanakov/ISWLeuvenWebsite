@@ -8,7 +8,6 @@ import {
   LOUDNESS,
   MISSES_BEFORE_MOCKING,
   PING,
-  PLAYER,
   ROBOTS,
   SHOT_OWNER,
   SHREDDER,
@@ -27,9 +26,10 @@ import {
 import { findCameraOnLine, findRobotOnLine, pointAhead } from "./aiming";
 import { ceilingAt, floorAt, isSolid, tileAt } from "./level";
 import { fireHyperBeam } from "./iswlibur";
-import { chestOf, eyesOf } from "./player";
-import { robotCentre } from "./robotBody";
+import { bodyOf, chestOf, eyesOf } from "./player";
+import { heightOf, robotCentre } from "./robotBody";
 import { breakCamera, breakCamerasNear } from "./securityCameras";
+import { placeSeenFrom, shiftOnTheWay } from "./seam";
 import { addStyle } from "./style";
 import type { Game, HitMethod, Point, Point3, Robot, Shot } from "./types";
 import { OFF } from "./specialConfig";
@@ -118,12 +118,14 @@ function swingBlade(game: Game) {
 function isInSwing(game: Game, robot: Robot, reach: number, arc: number): boolean {
   const { player } = game;
   if (robot.health <= 0) return false;
-  if (distanceBetween(player, robot) > reach + ROBOTS[robot.kind].radius) return false;
-  if (angleDifference(angleTo(player, robot), player.angle) > arc) return false;
+  const place = placeSeenFrom(game.level.seam, player, robot);
+  const distance = distanceBetween(player, place);
+  if (distance > reach + ROBOTS[robot.kind].radius) return false;
+  if (angleDifference(angleTo(player, place), player.angle) > arc) return false;
   /* The swing goes where the player looks, up or down. */
   const centre = robotCentre(robot);
-  const bladeHeight = chestOf(player).z + player.pitch * distanceBetween(player, robot);
-  const reachUpDown = BLADE.verticalReach + ROBOTS[robot.kind].height / 2;
+  const bladeHeight = chestOf(player).z + player.pitch * distance;
+  const reachUpDown = BLADE.verticalReach + heightOf(robot) / 2;
   if (Math.abs(centre.z - bladeHeight) > reachUpDown) return false;
   return hasLineOfSight(game.level, eyesOf(player), centre);
 }
@@ -215,11 +217,19 @@ function moveBladeOut(game: Game, seconds: number) {
       makeNoise(game, blade, LOUDNESS.bladeOnWall);
     }
   } else {
+    const nextY = blade.y + blade.speedY * seconds;
+    blade.y = nextY + shiftOnTheWay(level.seam, blade.x, blade.y, nextY);
     blade.x += blade.speedX * seconds;
-    blade.y += blade.speedY * seconds;
     blade.z += blade.speedZ * seconds;
   }
   if (isBlocked || blade.age > BLADE.throwTime) blade.returning = true;
+}
+
+/* When the player has gone up or down the stairs in the meantime. */
+function comeToPlayersStorey({ level }: Game, blade: Point3, hand: Point3) {
+  if (!level.seam) return;
+  const { pitch } = level.seam;
+  if (Math.abs(hand.y - blade.y) > pitch / 2) blade.y += Math.sign(hand.y - blade.y) * pitch;
 }
 
 /* Flies straight to the player's hand, through anything in between. True once it's caught. */
@@ -227,6 +237,7 @@ function moveBladeBack(game: Game, seconds: number): boolean {
   const { player } = game;
   const blade = game.blade!;
   const hand = chestOf(player);
+  comeToPlayersStorey(game, blade, hand);
   const distance = Math.hypot(hand.x - blade.x, hand.y - blade.y, hand.z - blade.z);
   if (distance < 0.5) {
     game.blade = null;
@@ -249,9 +260,9 @@ function hitRobotsWithThrownBlade(game: Game) {
 
   for (const robot of [...game.robots]) {
     if (robot.health <= 0) continue;
-    const { radius, height } = ROBOTS[robot.kind];
+    const { radius } = ROBOTS[robot.kind];
     if (distanceBetween(blade, robot) > radius + 0.35) continue;
-    if (Math.abs(robotCentre(robot).z - blade.z) > height / 2 + 0.35) continue;
+    if (Math.abs(robotCentre(robot).z - blade.z) > heightOf(robot) / 2 + 0.35) continue;
     const lastHit = blade.hitTimes[robot.id] ?? -Infinity;
     if (blade.age - lastHit < BLADE.rehitTime) continue;
     blade.hitTimes[robot.id] = blade.age;
@@ -337,7 +348,8 @@ export function useSudo(game: Game) {
   game.shots = game.shots.filter((shot) => shot.fromPlayer);
 
   for (const robot of [...game.robots]) {
-    const isInRange = distanceBetween(player, robot) < SUDO.range;
+    const place = placeSeenFrom(game.level.seam, player, robot);
+    const isInRange = distanceBetween(player, place) < SUDO.range;
     if (robot.health <= 0 || !isInRange) continue;
     if (!hasLineOfSight(game.level, eyesOf(player), robotCentre(robot))) continue;
     const damage = sudoDamageFor(robot);
@@ -368,9 +380,10 @@ function isInsideWall(game: Game, { x, y, z }: Point3): boolean {
 
 function moveShot(game: Game, shot: Shot, seconds: number) {
   if (shot.gravity) shot.speedZ -= shot.gravity * seconds;
+  const nextY = shot.y + shot.speedY * seconds;
   const next = {
     x: shot.x + shot.speedX * seconds,
-    y: shot.y + shot.speedY * seconds,
+    y: nextY + shiftOnTheWay(game.level.seam, shot.x, shot.y, nextY),
     z: shot.z + shot.speedZ * seconds,
   };
   if (isInsideWall(game, next)) {
@@ -415,8 +428,8 @@ function explodeShot(game: Game, shot: Shot) {
 function hitRobotWithShot(game: Game, shot: Shot) {
   breakCamerasNear(game, shot, CAMERA.radius + shot.radius, "ping");
   const target = game.robots.find((robot) => {
-    const { radius, height } = ROBOTS[robot.kind];
-    const isSameHeight = Math.abs(robotCentre(robot).z - shot.z) < height / 2 + 0.2;
+    const { radius } = ROBOTS[robot.kind];
+    const isSameHeight = Math.abs(robotCentre(robot).z - shot.z) < heightOf(robot) / 2 + 0.2;
     const isClose = distanceBetween(robot, shot) < radius + shot.radius;
     return robot.health > 0 && isClose && isSameHeight;
   });
@@ -433,7 +446,7 @@ function hitRobotWithShot(game: Game, shot: Shot) {
 function hitPlayerWithShot(game: Game, shot: Shot) {
   const { player } = game;
   const isDashing = player.dashTime > 0;
-  const { radius, height } = player.crouching ? PLAYER.crouchedBody : PLAYER.body;
+  const { radius, height } = bodyOf(player);
   const isBeside = distanceBetween(player, shot) > radius + shot.radius;
   const isAboveOrBelow = shot.z < player.z || shot.z > player.z + height + shot.radius;
   if (isDashing || isBeside || isAboveOrBelow) return;

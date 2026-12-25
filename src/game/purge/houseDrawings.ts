@@ -16,33 +16,18 @@ export const RADIATOR = [
   " @@  @@  @@  @@  @@  @@  @@  @@  ",
 ];
 
-/* With a pot on it, and the gas on. */
-export const STOVE = [
+/* A pot of soup, with the gas on. The stove under it is a box, see wallFurniture.ts. */
+export const POT = [
   "       kkk              ",
   "  aaaaaaaaaaaa          ",
   "k aaaaaaaaaaaa k        ",
   "kkaaaaaaaaaaaakk        ",
   "  aaaaaaaaaaaa          ",
   "   cc cccc cc           ",
-  "%%%%%%%%%%%%%%%%%%%%%%%%",
-  "%wwwwwwwwwwwwwwwwwwwwww@",
-  "%wwkkwwwkkwwwkkwwwkkwww@",
-  "%wwkkwwwkkwwwkkwwwkkwww@",
-  "%wwwwwwwwwwwwwwwwwwwwww@",
-  "%@@@@@@@@@@@@@@@@@@@@@@@",
-  "%wwwwwwwwwwwwwwwwwwwwww@",
-  "%wwkkkkkkkkkkkkkkkkkkww@",
-  "%wwkkkkkkkkkkkkkkkkkkww@",
-  "%wwkkkkkkkkkkkkkkkkkkww@",
-  "%wwkkkkkkkkkkkkkkkkkkww@",
-  "%wwkkkkkkkkkkkkkkkkkkww@",
-  "%wwwwwwwwwwwwwwwwwwwwww@",
-  "%wwwwwwwwwwwwwwwwwwwwww@",
-  "@@@@@@@@@@@@@@@@@@@@@@@@",
-  " kk                  kk ",
+  ...Array<string>(12).fill(" ".repeat(24)),
 ];
 /* Nobody has cooked here for a long time. */
-export const COLD_STOVE = STOVE.map((row, index) => (index < 6 ? " ".repeat(row.length) : row));
+export const NO_POT = POT.map((row) => " ".repeat(row.length));
 
 /* A tablecloth, a cup and a bowl. */
 export const KITCHEN_TABLE = [

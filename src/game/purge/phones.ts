@@ -2,7 +2,7 @@
    letting it ring is a good distraction. Picking it up is a gamble: it can be anybody. */
 
 import { MISSING_ROBOT_NAME, PHONE, ROBOTS } from "./config";
-import { angleDifference, angleTo, distanceBetween } from "./geometry";
+import { canReach, distanceBetween } from "./geometry";
 import { closedDoors, doorCentre, moveMetalDoor } from "./metalDoors";
 import { dropItem } from "./spawn";
 import { pickUpInLift } from "./stuckLift";
@@ -47,11 +47,8 @@ function lure(robot: Robot, phone: Phone) {
 }
 
 export function phoneInReach(game: Game): Phone | null {
-  const { player } = game;
   const phone = game.phones.find((candidate) => {
-    const angle = angleDifference(angleTo(player, candidate), player.angle);
-    const isClose = distanceBetween(player, candidate) < PHONE.reach;
-    return candidate.ringsFor > 0 && isClose && angle < 0.9;
+    return candidate.ringsFor > 0 && canReach(game.player, candidate, PHONE.reach);
   });
   return phone ?? null;
 }

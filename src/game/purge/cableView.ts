@@ -1,6 +1,6 @@
 /* Draws everything that hangs on a cable: the loose ones on the ceiling, and the player's hook. */
 
-import { project, rowAtHeight } from "./camera";
+import { placeInPicture, project, rowAtHeight } from "./camera";
 import { CABLE } from "./config";
 import { ceilingAt, floorAt } from "./level";
 import { COLUMNS, ROWS, type Color } from "./screen";
@@ -117,9 +117,9 @@ function drawLightning(view: WorldView, end: Point3, floor: number, isCalm: bool
 
 /* From the player's left hand to where the plug is stuck. */
 export function drawHookCable({ screen, camera }: WorldView, end: Point3) {
-  const { depth, column } = project(camera, end);
+  const { depth, column, row } = placeInPicture(camera, end);
   if (depth < NEAR_LIMIT) return;
-  const target = { x: column, y: rowAtHeight(camera, end.z, depth) };
+  const target = { x: column, y: row };
   const hand = { x: COLUMNS * 0.3, y: ROWS + 2 };
   const length = Math.hypot(target.x - hand.x, target.y - hand.y);
   for (let index = 0; index < length; index++) {

@@ -1,5 +1,6 @@
 /* A level: a grid of tiles that each have their own floor and ceiling height. */
 
+import type { Seam } from "./seam";
 import { terrainHeight, type Terrain } from "./terrain";
 import type { Point, Point3 } from "./types";
 
@@ -27,6 +28,9 @@ export type Surface =
   | "kiosk"
   | "stairwell"
   | "linoleum"
+  /* Small steps that go up to the east or to the west. floors has the height at the bottom of the tile. */
+  | "stairEast"
+  | "stairWest"
   /* Nothing at all. Falling in is deadly. */
   | "void";
 
@@ -93,6 +97,18 @@ export interface Level {
   metalDoors: MetalDoor[];
   /* Hills instead of flat tiles. Then floors only has the average height of every tile. */
   terrain: Terrain | null;
+  /* Only in a stairwell, where the floors are above each other. */
+  seam: Seam | null;
+  /* Furniture that nobody can walk through. */
+  obstacles: Obstacle[];
+}
+
+/* A box on the floor, seen from above. */
+export interface Obstacle {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
 }
 
 /* What's left when the lights are off. */
@@ -113,6 +129,8 @@ export function createLevel(width: number, height: number): Level {
     lifts: [],
     metalDoors: [],
     terrain: null,
+    seam: null,
+    obstacles: [],
   };
 }
 
@@ -134,11 +152,41 @@ export function isSolid(level: Level, x: number, y: number): boolean {
 
 export function floorAt(level: Level, x: number, y: number): number {
   if (level.terrain) return terrainHeight(level.terrain, x, y);
-  return level.floors[tileIndex(level, x, y)] ?? 0;
+  const index = tileIndex(level, x, y);
+  return (level.floors[index] ?? 0) + stepHeight(level.surfaces[index], x);
 }
 
 export function ceilingAt(level: Level, x: number, y: number): number {
-  return level.ceilings[tileIndex(level, x, y)] ?? 0;
+  const index = tileIndex(level, x, y);
+  return (level.ceilings[index] ?? 0) + stepHeight(level.surfaces[index], x);
+}
+
+/* ---------- stairs with small steps ---------- */
+
+/* On every tile of a flight of stairs. */
+export const STAIR_STEPS = 6;
+export const STAIR_RISE = 0.6;
+
+export const isStair = (surface: Surface) => surface === "stairEast" || surface === "stairWest";
+
+/* How much higher the stairs are at this place than at the bottom of the tile, as a straight line. inTile
+   goes from 0 in the west to 1 in the east. */
+export function stairProgress(surface: Surface, inTile: number): number {
+  return (surface === "stairEast" ? inTile : 1 - inTile) * STAIR_RISE;
+}
+
+/* The floor of a tile as if stairs were a slope. */
+export function smoothFloorAt(level: Level, tileX: number, tileY: number, x: number): number {
+  const index = tileIndex(level, tileX, tileY);
+  const surface = level.surfaces[index];
+  return level.floors[index] + (isStair(surface) ? stairProgress(surface, x - tileX) : 0);
+}
+
+function stepHeight(surface: Surface, x: number): number {
+  if (!isStair(surface)) return 0;
+  const climbed = stairProgress(surface, x - Math.floor(x)) / STAIR_RISE;
+  const step = Math.min(STAIR_STEPS, Math.floor(climbed * STAIR_STEPS) + 1);
+  return (step / STAIR_STEPS) * STAIR_RISE;
 }
 
 export function surfaceAt(level: Level, x: number, y: number): Surface {
@@ -159,6 +207,8 @@ const WALKING_SURFACES: Surface[] = [
   "road",
   "stairwell",
   "linoleum",
+  "stairEast",
+  "stairWest",
 ];
 
 /* Surfaces that somebody can normally stand on. */

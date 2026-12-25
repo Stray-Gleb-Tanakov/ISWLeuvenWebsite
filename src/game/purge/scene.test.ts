@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { FLOOR_COUNT, WEAPON_ORDER } from "./config";
+import { FLOOR_COUNT, PLAYER, WEAPON_ORDER } from "./config";
 import { Effects } from "./effects";
+import { flatsOfStairwell } from "./flats";
 import { createGame, updateGame } from "./game";
+import { floorAt, isSolid } from "./level";
 import { drawMap } from "./mapView";
+import { goInside } from "./panelki";
 import { drawScene } from "./scene";
 import { GLYPHS, Screen } from "./screen";
 import { paintChanScreen } from "./chanScreen";
@@ -10,6 +13,7 @@ import * as sprites from "./sprites";
 import { createDog } from "./dog";
 import { createRobot } from "./spawn";
 import { enterSpecialFloor } from "./specialFloors";
+import { openDoorTile } from "./stairwell";
 import { TestPlayer } from "./testPlayer";
 import { walkingBus } from "./busSprite";
 import type { RobotKind, SpecialFloor } from "./types";
@@ -60,6 +64,37 @@ describe("the picture", () => {
       expectFullPicture(screen);
     }
     console.log(`${typicalTime(frameTimes).toFixed(2)} ms per frame`);
+    expect(typicalTime(frameTimes)).toBeLessThan(MAX_MILLISECONDS_PER_FRAME);
+  }, 60_000);
+
+  it("is complete on the stairs and in the kitchens, wherever the player looks", () => {
+    const game = createGame(77, 1);
+    enterSpecialFloor(game, "panelki");
+    goInside(game, 4);
+    const { level, player, random } = game;
+    for (const flat of flatsOfStairwell(game.panelki!, 4)) {
+      const isLeftShut = flat.side === 0 && flat.storey % 2 === 0;
+      if (isLeftShut) continue;
+      flat.door = "open";
+      openDoorTile(level, flat);
+    }
+    const effects = new Effects();
+    const screen = new Screen();
+    const frameTimes: number[] = [];
+    while (frameTimes.length < 500) {
+      const x = random() * level.width;
+      const y = random() * level.height;
+      if (isSolid(level, x, y)) continue;
+      const angle = random() * Math.PI * 2;
+      const pitch = (random() * 2 - 1) * PLAYER.maxPitch;
+      Object.assign(player, { x, y, z: floorAt(level, x, y), angle, pitch });
+      effects.update(game, FRAME);
+      const start = performance.now();
+      drawScene(screen, game, effects);
+      frameTimes.push(performance.now() - start);
+      expectFullPicture(screen);
+    }
+    console.log(`stairs: ${typicalTime(frameTimes).toFixed(2)} ms per frame`);
     expect(typicalTime(frameTimes)).toBeLessThan(MAX_MILLISECONDS_PER_FRAME);
   }, 60_000);
 

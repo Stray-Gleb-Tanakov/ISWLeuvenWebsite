@@ -74,7 +74,7 @@ You need Node 22.18 or newer (the APIs run their `.ts` files directly, without a
 
 ```sh
 npm install
-npm run dev          # website on http://localhost:8080
+npm run dev          # website on http://localhost:5173
 npm test             # all tests (vitest)
 npm run build        # production build into dist/
 ```

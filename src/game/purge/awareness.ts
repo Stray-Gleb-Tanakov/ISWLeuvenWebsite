@@ -13,6 +13,7 @@ import { dialUpHears } from "./dialUp";
 import { floorAt } from "./level";
 import { chestOf } from "./player";
 import { isFlying, robotCentre, walkSafely } from "./robotBody";
+import { placeSeenFrom } from "./seam";
 import { isRoomLit, isTorchWorking } from "./torch";
 import type { Game, Point, Robot } from "./types";
 
@@ -79,15 +80,16 @@ export function visibilityRange(game: Game): number {
 
 function canSeePlayer(game: Game, robot: Robot): boolean {
   if (robot.awareness === "asleep") return false;
-  if (distanceBetween(robot, game.player) > visibilityRange(game)) return false;
-  const angleToPlayer = angleTo(robot, game.player);
+  const player = placeSeenFrom(game.level.seam, robot, game.player);
+  if (distanceBetween(robot, player) > visibilityRange(game)) return false;
+  const angleToPlayer = angleTo(robot, player);
   if (angleDifference(angleToPlayer, robot.facing) > AWARENESS.sightAngle) return false;
   return hasLineOfSight(game.level, robotCentre(robot), chestOf(game.player));
 }
 
 /* How fast suspicion grows, per second. The closer the player, the faster. */
 function suspicionRate(game: Game, robot: Robot): number {
-  const distance = distanceBetween(robot, game.player);
+  const distance = distanceBetween(robot, placeSeenFrom(game.level.seam, robot, game.player));
   const isTouching = distance < AWARENESS.touchRange && !game.player.crouching;
   if (isTouching) return robot.awareness === "asleep" ? 0.8 : 2;
   if (!canSeePlayer(game, robot)) return 0;
@@ -112,7 +114,8 @@ export function updateUnawareRobot(game: Game, robot: Robot, seconds: number) {
       game.events.push({ type: "robotSuspicious", x: robot.x, y: robot.y });
     }
     if (isSuspicious && robot.awareness === "patrol") {
-      turnTowards(robot, angleTo(robot, game.player), seconds * 4);
+      const player = placeSeenFrom(game.level.seam, robot, game.player);
+      turnTowards(robot, angleTo(robot, player), seconds * 4);
       return;
     }
   }

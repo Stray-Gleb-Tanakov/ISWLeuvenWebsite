@@ -5,11 +5,15 @@ import {
   floorAt,
   isInside,
   isSolid,
+  isStair,
   isVoid,
+  smoothFloorAt,
+  STAIR_RISE,
   tileAt,
   tileIndex,
   type Level,
 } from "./level";
+import { layerOf, placeSeenFrom, shiftAtSeam, shiftOnTheWay } from "./seam";
 import type { Point, Point3 } from "./types";
 
 /* The highest step that can be walked up without jumping. */
@@ -47,6 +51,16 @@ export function angleDifference(first: number, second: number): number {
   return Math.abs(normalizeAngle(first - second));
 }
 
+/* So close that it's more or less under their feet. */
+const ON_TOP_OF_IT = 0.35;
+
+/* Close enough to use, and in front of them. Somebody who stands on top of it can't look at it. */
+export function canReach(player: Point & { angle: number }, thing: Point, reach: number): boolean {
+  const distance = distanceBetween(player, thing);
+  if (distance < ON_TOP_OF_IT) return true;
+  return distance < reach && angleDifference(angleTo(player, thing), player.angle) < 0.9;
+}
+
 /* ---------- rays ---------- */
 
 export interface RayHit {
@@ -78,12 +92,16 @@ export function castRay(
   let nextX = (directionX < 0 ? from.x - tileX : tileX + 1 - from.x) * distancePerTileX;
   let nextY = (directionY < 0 ? from.y - tileY : tileY + 1 - from.y) * distancePerTileY;
   let entered = 0;
+  /* On stairs these are the lowest floor and the lowest ceiling of the tile. */
+  const lowestFloor = () => level.floors[tileIndex(level, tileX, tileY)] ?? 0;
+  const lowestCeiling = () => level.ceilings[tileIndex(level, tileX, tileY)] ?? 0;
 
   while (entered < maxDistance) {
     const left = Math.min(nextX, nextY, maxDistance);
     const heightOnLeaving = from.z + slope * left;
-    const floor = floorAt(level, tileX, tileY);
-    const ceiling = ceilingAt(level, tileX, tileY);
+    const floor = lowestFloor();
+    const isOnStairs = isStair(level.surfaces[tileIndex(level, tileX, tileY)]);
+    const ceiling = lowestCeiling() + (isOnStairs ? STAIR_RISE : 0);
     if (heightOnLeaving < floor) {
       const distance = Math.max(entered, (floor - from.z) / slope);
       return { distance, tileX, tileY, surface: "floor" };
@@ -99,12 +117,13 @@ export function castRay(
       tileX += stepX;
     } else {
       nextY += distancePerTileY;
-      tileY += stepY;
+      tileY += stepY + shiftAtSeam(level.seam, tileX, tileY, tileY + stepY);
     }
+    const isNextOnStairs = isStair(level.surfaces[tileIndex(level, tileX, tileY)]);
     const isBlocked =
       isSolid(level, tileX, tileY) ||
-      heightOnLeaving < floorAt(level, tileX, tileY) ||
-      heightOnLeaving > ceilingAt(level, tileX, tileY);
+      heightOnLeaving < lowestFloor() ||
+      heightOnLeaving > lowestCeiling() + (isNextOnStairs ? STAIR_RISE : 0);
     if (isBlocked && entered < maxDistance) {
       return { distance: entered, tileX, tileY, surface: "wall" };
     }
@@ -143,10 +162,14 @@ function castRayOverHills(
 }
 
 export function hasLineOfSight(level: Level, from: Point3, to: Point3): boolean {
-  const distance = distanceBetween(from, to);
+  const { seam } = level;
+  const place = placeSeenFrom(seam, from, to);
+  const distance = distanceBetween(from, place);
   if (distance < 0.05) return true;
   const slope = (to.z - from.z) / distance;
-  const hit = castRay(level, from, angleTo(from, to), slope, distance);
+  const hit = castRay(level, from, angleTo(from, place), slope, distance);
+  /* Next to each other on the map doesn't have to mean on the same storey. */
+  if (seam && layerOf(seam, hit.tileY) !== layerOf(seam, to.y)) return false;
   return hit.distance >= distance - 0.05;
 }
 
@@ -193,9 +216,24 @@ function cornersOf(x: number, y: number, radius: number): Point[] {
   ];
 }
 
+/* The same, for a body that stands on a seam: some of its corners are already on the other storey. */
+function cornersInLevel({ seam }: Level, x: number, y: number, radius: number): Point[] {
+  const corners = cornersOf(x, y, radius);
+  if (!seam) return corners;
+  return corners.map((corner) => ({ x: corner.x, y: corner.y + shiftOnTheWay(seam, x, y, corner.y) }));
+}
+
+function isInFurniture({ obstacles }: Level, x: number, y: number, radius: number): boolean {
+  return obstacles.some(({ left, right, top, bottom }) => {
+    const isBesideX = x + radius > left && x - radius < right;
+    return isBesideX && y + radius > top && y - radius < bottom;
+  });
+}
+
 /* The body stands on the highest floor it touches, so that has to fit under every ceiling. */
 function bodyFits(level: Level, x: number, y: number, z: number, body: BodySize): boolean {
-  const corners = cornersOf(x, y, body.radius);
+  if (isInFurniture(level, x, y, body.radius)) return false;
+  const corners = cornersInLevel(level, x, y, body.radius);
   if (corners.some((corner) => isSolid(level, corner.x, corner.y))) return false;
 
   const highestFloor = Math.max(...corners.map((corner) => floorAt(level, corner.x, corner.y)));
@@ -221,7 +259,8 @@ export function moveWithCollision(
   for (let step = 0; step < steps; step++) {
     if (bodyFits(level, mover.x + stepX, mover.y, mover.z, body)) mover.x += stepX;
     else isBlocked = true;
-    if (bodyFits(level, mover.x, mover.y + stepY, mover.z, body)) mover.y += stepY;
+    const nextY = mover.y + stepY + shiftOnTheWay(level.seam, mover.x, mover.y, mover.y + stepY);
+    if (bodyFits(level, mover.x, nextY, mover.z, body)) mover.y = nextY;
     else isBlocked = true;
   }
   return isBlocked;
@@ -240,15 +279,22 @@ export function moveAtAngle(
 }
 
 /* The floor under a body: the highest tile it touches that it could be standing on. */
-export function groundBelow(level: Level, mover: Point3, radius: number): number {
-  let ground = floorAt(level, mover.x, mover.y);
-  for (const corner of cornersOf(mover.x, mover.y, radius)) {
-    const floor = floorAt(level, corner.x, corner.y);
+export function groundBelow(level: Level, mover: Point3, radius: number, heightAt = floorAt): number {
+  let ground = heightAt(level, mover.x, mover.y);
+  for (const corner of cornersInLevel(level, mover.x, mover.y, radius)) {
+    const floor = heightAt(level, corner.x, corner.y);
     if (!isSolid(level, corner.x, corner.y) && floor <= mover.z + STEP_HEIGHT) {
       ground = Math.max(ground, floor);
     }
   }
   return ground;
+}
+
+/* Feet go up the stairs step by step, but eyes go up a slope. This is how far apart the two are. */
+export function stepsToSlope(level: Level, mover: Point3, radius: number): number {
+  if (!level.seam) return 0;
+  const slopeAt = (_: Level, x: number, y: number) => smoothFloorAt(level, Math.floor(x), Math.floor(y), x);
+  return groundBelow(level, mover, radius, slopeAt) - groundBelow(level, mover, radius);
 }
 
 export interface FallResult {
@@ -268,7 +314,8 @@ export function applyGravity(
   seconds: number,
 ): FallResult {
   const ground = groundBelow(level, mover, body.radius);
-  const reach = level.terrain ? DOWNHILL_REACH : 0.02;
+  const isOnSlope = level.terrain !== null || level.seam !== null;
+  const reach = isOnSlope ? DOWNHILL_REACH : 0.02;
   const isStanding = mover.speedZ <= 0 && mover.z <= ground + reach;
   if (isStanding) {
     mover.z = ground;
@@ -295,7 +342,8 @@ export function applyGravity(
 
 /* Between the middles of two tiles. */
 const STEEPEST_HILL = 0.7;
-const highestClimb = (level: Level) => (level.terrain ? STEEPEST_HILL : STEP_HEIGHT);
+/* In a stairwell the small steps on one tile are together higher than one normal step. */
+const highestClimb = ({ terrain, seam }: Level) => (terrain || seam ? STEEPEST_HILL : STEP_HEIGHT);
 
 function canWalkBetween(level: Level, from: number, to: number): boolean {
   const { floors, ceilings, surfaces } = level;
@@ -327,8 +375,9 @@ function countSteps(level: Level, target: Point, direction: "towards" | "away"):
     const x = index % width;
     const y = Math.floor(index / width);
     for (const [offsetX, offsetY] of NEIGHBOURS) {
-      const neighbour = (y + offsetY) * width + x + offsetX;
-      if (isSolid(level, x + offsetX, y + offsetY) || steps[neighbour] >= 0) continue;
+      const nextY = y + offsetY + shiftAtSeam(level.seam, x, y, y + offsetY);
+      const neighbour = nextY * width + x + offsetX;
+      if (isSolid(level, x + offsetX, nextY) || steps[neighbour] >= 0) continue;
       const canWalk =
         direction === "towards"
           ? canWalkBetween(level, neighbour, index)
@@ -361,12 +410,13 @@ export function followSteps(
 
   let bestAngle: number | null = null;
   for (const [offsetX, offsetY] of NEIGHBOURS_WITH_DIAGONALS) {
+    const isDiagonal = offsetX !== 0 && offsetY !== 0;
+    const shift = shiftAtSeam(level.seam, tileX, tileY, tileY + offsetY);
+    if (isDiagonal && shift !== 0) continue;
     const x = tileX + offsetX;
-    const y = tileY + offsetY;
+    const y = tileY + offsetY + shift;
     const index = y * level.width + x;
     if (isSolid(level, x, y) || !canWalkBetween(level, fromIndex, index)) continue;
-
-    const isDiagonal = offsetX !== 0 && offsetY !== 0;
     if (isDiagonal && !isDiagonalFree(level, tileX, tileY, x, y)) continue;
 
     const tileSteps = steps[index];
@@ -374,7 +424,7 @@ export function followSteps(
     const isBetter = goal === "closer" ? tileSteps < bestSteps : tileSteps > bestSteps;
     if (!isBetter) continue;
     bestSteps = tileSteps;
-    bestAngle = angleTo(from, { x: x + 0.5, y: y + 0.5 });
+    bestAngle = angleTo(from, { x: x + 0.5, y: y - shift + 0.5 });
   }
   return bestAngle;
 }

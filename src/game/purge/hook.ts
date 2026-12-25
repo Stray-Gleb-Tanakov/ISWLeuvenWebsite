@@ -8,6 +8,7 @@ import { angleTo, applyGravity, castRay, distanceBetween, moveWithCollision } fr
 import { floorAt, isSolid } from "./level";
 import { bodyOf, chestOf, eyesOf } from "./player";
 import { robotCentre } from "./robotBody";
+import { placeSeenFrom } from "./seam";
 import { addStyle } from "./style";
 import type { Game, Input, Point3, Robot } from "./types";
 
@@ -114,8 +115,9 @@ function hookRobot(game: Game, robot: Robot) {
   }
 
   /* A push fades out quickly: it moves something a seventh of its speed. */
-  const distance = Math.max(0, distanceBetween(robot, player) - HOOK.pullsUpTo);
-  const angle = angleTo(robot, player);
+  const place = placeSeenFrom(game.level.seam, robot, player);
+  const distance = Math.max(0, distanceBetween(robot, place) - HOOK.pullsUpTo);
+  const angle = angleTo(robot, place);
   robot.pushX = Math.cos(angle) * distance * 7;
   robot.pushY = Math.sin(angle) * distance * 7;
   robot.speedZ = 2;

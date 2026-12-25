@@ -10,9 +10,12 @@ import { goInside } from "./panelki";
 import { robotSprite } from "./sceneSprites";
 import { createSnow } from "./snowLevel";
 import { isUnderSnow } from "./snowRobots";
+import { createRobot } from "./spawn";
 import { enterSpecialFloor } from "./specialFloors";
+import { falseRadiatorSpot } from "./stairwell";
 import { PROP_SPRITES } from "./sprites";
 import { addRobot, createEmptyRoom, hold } from "./testRoom";
+import { furnitureOnTheWalls } from "./wallFurniture";
 import type { Game, GameEvent, Robot, RobotKind } from "./types";
 
 const WINTER_ROBOTS: RobotKind[] = ["auger", "plow", "caller", "kettle", "radiator"];
@@ -119,10 +122,18 @@ describe("a Radiator", () => {
     const robot = robotSprite(game, radiator);
     const real = PROP_SPRITES.radiator;
     expect(robot.rows.slice(-real.frames[0].length)).toEqual(real.frames[0]);
-    expect(robot.width).toBe(real.width);
     expect(robot.color).toEqual(real.color);
-    const share = real.frames[0].length / robot.rows.length;
-    expect(robot.height * share).toBeCloseTo(real.height, 5);
+    /* In a stairwell it hangs on the wall, like the others. */
+    const house = createGame(3, 1);
+    enterSpecialFloor(house, "panelki");
+    goInside(house, 1);
+    house.robots = [];
+    const before = furnitureOnTheWalls(house).length;
+    const spot = falseRadiatorSpot(2)!;
+    house.robots = [createRobot(house, "radiator", spot, "asleep")];
+    expect(furnitureOnTheWalls(house)).toHaveLength(before + 1);
+    house.robots[0].awareness = "hunting";
+    expect(furnitureOnTheWalls(house)).toHaveLength(before);
   });
 
   it("stands up after a while, and wants a hug", () => {

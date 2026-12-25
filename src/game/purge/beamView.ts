@@ -1,7 +1,7 @@
 /* The hyper beam: white in the middle, pink around it, and violet at the edge. Every layer is a row of
    discs from the sword to where it ends. */
 
-import { project, rowAtHeight, type Camera } from "./camera";
+import { placeInPicture, type Camera } from "./camera";
 import { COLUMNS, ROWS, type Color, type Screen } from "./screen";
 import type { Point3 } from "./types";
 
@@ -29,10 +29,9 @@ export function drawHyperBeam(
   isCalm: boolean,
 ) {
   const strength = Math.min(1, timeLeft / (BEAM_TIME * 0.7)) * (isCalm ? 0.5 : 1);
-  const sideLength = Math.hypot(camera.sideX, camera.sideY);
   const tip: Point3 = {
-    x: camera.x + camera.directionX * TIP.forward + (camera.sideX / sideLength) * TIP.right,
-    y: camera.y + camera.directionY * TIP.forward + (camera.sideY / sideLength) * TIP.right,
+    x: camera.x + camera.directionX * TIP.forward + camera.rightX * TIP.right,
+    y: camera.y + camera.directionY * TIP.forward + camera.rightY * TIP.right,
     z: camera.z - TIP.down,
   };
   const length = Math.hypot(end.x - tip.x, end.y - tip.y);
@@ -42,11 +41,11 @@ export function drawHyperBeam(
       const point = {
         x: tip.x + (end.x - tip.x) * share,
         y: tip.y + (end.y - tip.y) * share,
+        z: tip.z + (end.z - tip.z) * share,
       };
-      const { depth, column } = project(camera, point);
-      if (depth < 0.3) continue;
-      const row = rowAtHeight(camera, tip.z + (end.z - tip.z) * share, depth);
-      drawDisc(screen, camera, { column, row, depth }, RADIUS * strength * thickness, color);
+      const place = placeInPicture(camera, point);
+      if (place.depth < 0.3) continue;
+      drawDisc(screen, camera, place, RADIUS * strength * thickness, color);
     }
   }
 }

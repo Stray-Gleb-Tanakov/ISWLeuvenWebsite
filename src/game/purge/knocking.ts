@@ -8,7 +8,7 @@ import { visitedFlat } from "./indoors";
 import { isSolid } from "./level";
 import { CLUES, ORDINALS } from "./neighbours";
 import { createRobot, dropItem } from "./spawn";
-import { doorFront, doorTile, FRONT_DOOR_INSIDE, HALL, kitchenMiddle, openDoorTile } from "./stairwell";
+import { doorFront, FRONT_DOOR_INSIDE, HALL, openDoorTile, placeInKitchen } from "./stairwell";
 import type { Flat, Game, ItemKind, Panelki, RobotKind } from "./types";
 import { PANELKI } from "./specialConfig";
 
@@ -34,12 +34,14 @@ export function updateKnocking(game: Game) {
 export function flatInReach(game: Game): Flat | null {
   const { panelki, player } = game;
   if (!panelki || panelki.stairwell === null) return null;
-  const flat = flatsOfStairwell(panelki, panelki.stairwell).find((candidate) => {
-    const front = doorFront(candidate);
-    const isLooking = angleDifference(angleTo(player, front), player.angle) < 1;
-    return candidate.door === "shut" && isLooking && distanceBetween(player, front) < PANELKI.doorReach;
+  const offAngle = (flat: Flat) => angleDifference(angleTo(player, doorFront(flat)), player.angle);
+  const inReach = flatsOfStairwell(panelki, panelki.stairwell).filter((flat) => {
+    const isClose = distanceBetween(player, doorFront(flat)) < PANELKI.doorReach;
+    return flat.door === "shut" && isClose && offAngle(flat) < 1;
   });
-  return flat ?? null;
+  /* On a landing there can be three. The one they're looking at counts. */
+  inReach.sort((first, second) => offAngle(first) - offAngle(second));
+  return inReach[0] ?? null;
 }
 
 /* Not while somebody is still talking. */
@@ -152,6 +154,8 @@ function goOnInside(game: Game, panelki: Panelki) {
 function startOpening(game: Game, flat: Flat) {
   flat.door = "opening";
   flat.openedAt = game.time;
+  openDoorTile(game.level, flat);
+  furnish(game, flat);
   game.events.push({ type: "flatOpens", isDark: !flat.isLit, ...doorFront(flat) });
 }
 
@@ -160,22 +164,21 @@ function finishOpening(game: Game, panelki: Panelki) {
     const isDone = flat.door === "opening" && game.time - flat.openedAt >= PANELKI.doorOpensIn;
     if (!isDone) continue;
     flat.door = "open";
-    openDoorTile(game.level, flat);
-    furnish(game, flat);
   }
 }
 
+/* Everything is already in there when the door swings open. */
 function furnish(game: Game, flat: Flat) {
-  const middle = kitchenMiddle(flat);
   const isRobots = flat.kind === "robots";
   const items = isRobots ? ROBOT_ITEMS : KITCHEN_ITEMS;
   items.forEach((kind, index) => {
-    dropItem(game, kind, { x: middle.x + 1.2 - (index % 2) * 0.7, y: middle.y - 1.1 + index * 0.7 });
+    dropItem(game, kind, placeInKitchen(flat, 0.45 + (index % 2) * 0.6, index * 0.65 - 1));
   });
   if (!isRobots) return;
-  const { y } = doorTile(flat);
   BEHIND_ROBOT_DOORS.forEach((kind, index) => {
-    game.robots.push(createRobot(game, kind, { x: 6 - index * 1.2, y: y + 0.5 }, "hunting"));
+    const robot = createRobot(game, kind, placeInKitchen(flat, 0.6 + index, 0), "hunting");
+    robot.stunTime = PANELKI.doorOpensIn;
+    game.robots.push(robot);
   });
 }
 
@@ -190,7 +193,7 @@ function letVisitorsIn(game: Game, panelki: Panelki) {
   if (amount <= 0) return;
   for (let count = 0; count < amount; count++) {
     const kind = VISITORS[Math.floor(game.random() * VISITORS.length)];
-    const place = { x: HALL.x - count * 1.1, y: HALL.y - 0.4 };
+    const place = { x: HALL.x - count * 0.8, y: HALL.y };
     if (!isSolid(game.level, place.x, place.y)) {
       game.robots.push(createRobot(game, kind, place, "hunting"));
     }

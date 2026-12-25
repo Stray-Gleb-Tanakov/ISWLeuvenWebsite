@@ -5,13 +5,28 @@ import { FRONT_ANGLES, isLengthways } from "./blocks";
 import { createCourtyard } from "./courtyard";
 import { createFlats, findFlat, flatAt, flatsOfStairwell, hasRoom, stairwellOf } from "./flats";
 import { createGame, updateGame } from "./game";
-import { countStepsTo, createRandom, stepsAt } from "./geometry";
+import { castRay, countStepsTo, createRandom, hasLineOfSight, stepsAt } from "./geometry";
 import { faceOf, paintHouseFront } from "./houseFront";
 import { floorAt, isSolid } from "./level";
 import { canGoOutside, goInside, goOutside, stairwellInReach, panelkiObjective } from "./panelki";
+import { chestOf } from "./player";
+import { robotCentre } from "./robotBody";
+import { heardFrom } from "./seam";
 import { snowmanPointsAt } from "./snowman";
+import { createRobot } from "./spawn";
 import { enterSpecialFloor } from "./specialFloors";
-import { doorFront, FRONT_DOOR_INSIDE, HALL, landingRow } from "./stairwell";
+import {
+  doorFront,
+  FRONT_DOOR_INSIDE,
+  HALL,
+  intoFlat,
+  landingMiddle,
+  LAYER_DISTANCE,
+  layerTop,
+  placeInKitchen,
+  STOREY_HEIGHT,
+  storeyOfRow,
+} from "./stairwell";
 import { TestPlayer } from "./testPlayer";
 import { FRAME, hold, press } from "./testRoom";
 import type { Flat, FlatKind, Game, GameEvent, Point } from "./types";
@@ -42,8 +57,8 @@ function goToDoor(game: Game, flat: Flat) {
     goInside(game, stairwell);
   }
   game.robots = [];
-  const { x, y } = doorFront(flat);
-  placePlayer(game, { x: x + 0.7, y }, Math.PI);
+  const into = intoFlat(flat);
+  placePlayer(game, placeInKitchen(flat, -1.75, 0), Math.atan2(into.y, into.x));
 }
 
 function knockAt(game: Game, flat: Flat, seconds: number) {
@@ -227,10 +242,137 @@ describe("the houses", () => {
       for (const flat of flatsOfStairwell(game.panelki!, stairwell)) {
         expect(stepsAt(level, steps, doorFront(flat))).toBeGreaterThan(0);
       }
-      const top = { x: 9.5, y: landingRow(PANELKI.storeys - 1) + 2.5 };
+      const top = landingMiddle(PANELKI.storeys - 1);
       expect(stepsAt(level, countStepsTo(level, top), HALL)).toBeGreaterThan(0);
       goOutside(game);
     }
+  });
+
+  it("have their floors above each other, and the stairs always turn the same way", () => {
+    const game = enterCourtyard();
+    goInside(game, 0);
+    game.robots = [];
+    const { player } = game;
+    const start = landingMiddle(0);
+    placePlayer(game, start);
+    /* Where the player is in the house, seen from above. */
+    const place = () => ({ x: player.x, y: player.y - layerTop(storeyOfRow(Math.floor(player.y))) });
+    const walkTo = (x: number, y: number) => {
+      for (let step = 0; step < 400; step++) {
+        const { x: atX, y: atY } = place();
+        if (Math.hypot(x - atX, y - atY) < 0.12) return;
+        player.angle = Math.atan2(y - atY, x - atX);
+        press(game, { forward: 1 });
+      }
+      throw new Error(`stuck at ${player.x}, ${player.y}, on the way to ${x}, ${y}`);
+    };
+    for (let storey = 1; storey <= 3; storey++) {
+      /* South flight, corner, north flight, and back on the landing: left, left, left, left. */
+      walkTo(8, 7.5);
+      walkTo(11.5, 7.5);
+      walkTo(11.5, 5.5);
+      expect(player.z).toBeCloseTo((storey - 0.5) * STOREY_HEIGHT, 1);
+      walkTo(8, 5.5);
+      walkTo(start.x, start.y);
+      expect(player.z).toBeCloseTo(storey * STOREY_HEIGHT, 5);
+      expect(player.y).toBeCloseTo(start.y + storey * LAYER_DISTANCE, 0);
+    }
+    /* And down again, all the way. */
+    for (let storey = 2; storey >= 0; storey--) {
+      walkTo(8, 5.5);
+      walkTo(11.5, 5.5);
+      walkTo(11.5, 7.5);
+      walkTo(8, 7.5);
+      walkTo(start.x, start.y);
+      expect(player.z).toBeCloseTo(storey * STOREY_HEIGHT, 5);
+    }
+  });
+
+  it("let robots come up the stairs", () => {
+    const game = enterCourtyard();
+    goInside(game, 0);
+    placePlayer(game, landingMiddle(3));
+    game.player.health = 1_000_000;
+    game.robots = [createRobot(game, "radiator", HALL, "hunting")];
+    const [robot] = game.robots;
+    for (let time = 0; time < 40 && storeyOfRow(Math.floor(robot.y)) < 3; time += FRAME) {
+      robot.lostFor = 0;
+      press(game, {});
+    }
+    expect(storeyOfRow(Math.floor(robot.y))).toBe(3);
+    /* The second half of the last flight, and one hug. */
+    hold(game, {}, 8);
+    expect(game.player.health).toBeLessThan(1_000_000);
+  });
+
+  it("don't let anybody see or shoot through the floor", () => {
+    const game = enterCourtyard();
+    goInside(game, 0);
+    const { level } = game;
+    const corner = { x: 11.5, y: layerTop(1) + 6.5 };
+    const from = { ...corner, z: floorAt(level, corner.x, corner.y) + 1 };
+    /* Next to it on the map, but one storey lower. */
+    const below = { x: 11.5, y: layerTop(1) + 5.5 };
+    expect(hasLineOfSight(level, from, { ...below, z: floorAt(level, below.x, below.y) + 1 })).toBe(false);
+    /* The way up is open: the ray comes out one layer further. */
+    const up = castRay(level, from, -Math.PI / 2, 0);
+    expect(storeyOfRow(up.tileY)).toBe(2);
+  });
+
+  it("let two of them fight on the half landing, although the seam is between them", () => {
+    const game = enterCourtyard();
+    goInside(game, 0);
+    const { player, level } = game;
+    const seamRow = layerTop(1) + 6;
+    placePlayer(game, { x: 11.5, y: seamRow + 0.35 }, -Math.PI / 2);
+    const beyond = { x: 11.5, y: seamRow + LAYER_DISTANCE - 0.35 };
+    const robot = createRobot(game, "radiator", beyond, "hunting");
+    game.robots = [robot];
+    expect(robot.z).toBeCloseTo(player.z, 1);
+    expect(hasLineOfSight(level, robotCentre(robot), chestOf(player))).toBe(true);
+
+    const { health } = robot;
+    robot.stunTime = 1;
+    press(game, { attack: true });
+    hold(game, {}, 0.3);
+    expect(robot.health).toBeLessThan(health);
+
+    const before = robot.health;
+    player.weapon = "stapler";
+    player.ammo.staples = 10;
+    Object.assign(robot, { ...beyond, z: player.z, pushX: 0, pushY: 0, stunTime: 1 });
+    hold(game, { attack: true }, 0.5);
+    expect(robot.health).toBeLessThan(before);
+
+    /* And it can hug back. */
+    Object.assign(robot, { ...beyond, z: player.z, health: 500, stunTime: 0, cooldown: 0, windup: 0 });
+    player.health = 100;
+    hold(game, {}, 1.2);
+    expect(player.health).toBeLessThan(100);
+  });
+
+  it("carry the steps of a robot two floors up, but not five", () => {
+    const game = enterCourtyard();
+    goInside(game, 0);
+    const { seam } = game.level;
+    const listener = landingMiddle(1);
+    const distanceTo = (storey: number) => heardFrom(seam, listener, landingMiddle(storey)).distance;
+    expect(distanceTo(1)).toBe(0);
+    expect(distanceTo(3)).toBeLessThan(9);
+    expect(distanceTo(6)).toBeGreaterThan(9);
+  });
+
+  it("have furniture that nobody can walk through", () => {
+    const game = enterCourtyard();
+    const flat = flatsWith(game, "kitchen")[0];
+    knockAt(game, flat, 9);
+    const table = game.props.find(({ kind, y }) => {
+      return kind === "kitchenTable" && storeyOfRow(Math.floor(y)) === flat.storey;
+    })!;
+    const into = intoFlat(flat);
+    placePlayer(game, placeInKitchen(flat, 0.6, -0.2), Math.atan2(into.y, into.x));
+    hold(game, { forward: 1 }, 2);
+    expect(Math.hypot(game.player.x - table.x, game.player.y - table.y)).toBeGreaterThan(0.45);
   });
 
   it("are entered and left with the use key, and stay as they were", () => {
@@ -274,8 +416,8 @@ describe("the key", () => {
     knockAt(game, caretaker, 9);
     expect(caretaker.door).toBe("open");
 
-    const key = game.props.find((prop) => prop.kind === "key")!;
-    placePlayer(game, { x: key.x + 0.9, y: key.y }, Math.PI);
+    expect(game.props.filter((prop) => prop.kind === "key")).toHaveLength(1);
+    placePlayer(game, placeInKitchen(caretaker, 1.4, 0));
     press(game, { use: true });
     expect(happened(game, "keyFound")).toBe(true);
     expect(game.liftPowered).toBe(false);

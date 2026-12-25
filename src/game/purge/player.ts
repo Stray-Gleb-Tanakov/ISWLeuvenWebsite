@@ -3,12 +3,13 @@
 import { footstepLoudness, makeNoise } from "./awareness";
 import { AMMO, HEAL_AMOUNT, LOUDNESS, PLATE_AMOUNT, PLAYER, TORCH, WEAPON_ORDER } from "./config";
 import {
-  angleDifference,
   angleTo,
   applyGravity,
+  canReach,
   distanceBetween,
   moveWithCollision,
   normalizeAngle,
+  type BodySize,
 } from "./geometry";
 import { updateHook } from "./hook";
 import { meetIntern } from "./intern";
@@ -31,7 +32,7 @@ import type {
   WeaponId,
 } from "./types";
 import { windPush } from "./weather";
-import { ICE, MORNING, SHAFT, SNOW_FLOOR } from "./specialConfig";
+import { HOUSE_SPEED, ICE, MORNING, SHAFT, SNOW_FLOOR } from "./specialConfig";
 
 const LIGHT_FINGERS_LOOT: ItemKind[] = ["heal", "staples", "toner", "plate"];
 
@@ -41,6 +42,7 @@ export function createPlayer(): Player {
     y: 0,
     z: 0,
     angle: 0,
+    size: 1,
     pitch: 0,
     speedZ: 0,
     isOnGround: true,
@@ -80,17 +82,19 @@ export const maxDashes = (player: Player) =>
 
 /* ---------- moving ---------- */
 
-export const bodyOf = (player: Player) =>
-  player.crouching ? PLAYER.crouchedBody : PLAYER.body;
+export function bodyOf({ crouching, size }: Player): BodySize {
+  const { radius, height } = crouching ? PLAYER.crouchedBody : PLAYER.body;
+  return { radius, height: height * size };
+}
 
 /* The point shots come from and that the camera looks out of. */
 export function eyesOf(player: Player): Point3 {
   const height = player.crouching ? PLAYER.crouchedEyeHeight : PLAYER.eyeHeight;
-  return { x: player.x, y: player.y, z: player.z + height };
+  return { x: player.x, y: player.y, z: player.z + height * player.size };
 }
 
 export function chestOf(player: Player): Point3 {
-  return { x: player.x, y: player.y, z: player.z + PLAYER.chestHeight };
+  return { x: player.x, y: player.y, z: player.z + PLAYER.chestHeight * player.size };
 }
 
 export function movePlayer(game: Game, input: Input, seconds: number) {
@@ -131,7 +135,7 @@ function updateCrouching({ player, level }: Game, input: Input) {
     return;
   }
   const room = ceilingAt(level, player.x, player.y) - player.z;
-  if (room >= PLAYER.body.height) player.crouching = false;
+  if (room >= PLAYER.body.height * player.size) player.crouching = false;
 }
 
 function accelerationOf(game: Game): number {
@@ -143,12 +147,13 @@ function accelerationOf(game: Game): number {
 /* Nobody runs on the quiet floor, or through deep snow. */
 function walkingSpeed(game: Game): number {
   const { player, special, snow } = game;
-  if (player.crouching) return PLAYER.crouchSpeed;
+  const share = isInHouse(game) ? HOUSE_SPEED : 1;
+  if (player.crouching) return PLAYER.crouchSpeed * share;
   if (special === "quiet") return PLAYER.quietSpeed;
   if (special === "morning") return MORNING.walkingSpeed;
   const isOnRoad = surfaceAt(game.level, player.x, player.y) === "road";
   const isInSnow = snow !== null && !isInHouse(game) && !isOnRoad;
-  return isInSnow ? PLAYER.runSpeed * SNOW_FLOOR.walkingSpeed : PLAYER.runSpeed;
+  return isInSnow ? PLAYER.runSpeed * SNOW_FLOOR.walkingSpeed : PLAYER.runSpeed * share;
 }
 
 function targetSpeed(game: Game, input: Input) {
@@ -324,13 +329,8 @@ function giveWeapon(player: Player, weapon: WeaponId) {
 
 /* The closed locker the player is standing at and looking at, if any. */
 export function lockerInReach(game: Game): Locker | null {
-  const { player } = game;
-  const locker = game.lockers.find((candidate) => {
-    const isClose = distanceBetween(player, candidate) < PLAYER.useReach;
-    const angle = angleDifference(angleTo(player, candidate), player.angle);
-    return !candidate.open && isClose && angle < 0.9;
-  });
-  return locker ?? null;
+  const isInReach = (locker: Locker) => canReach(game.player, locker, PLAYER.useReach);
+  return game.lockers.find((locker) => !locker.open && isInReach(locker)) ?? null;
 }
 
 export function openLocker(game: Game, locker: Locker) {

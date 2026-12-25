@@ -7,6 +7,7 @@ import { playHouseSound } from "./houseSounds";
 import { isOnIce } from "./ice";
 import { surfaceAt } from "./level";
 import { playLiftSound } from "./liftSounds";
+import { heardFrom } from "./seam";
 import {
   playBusStep,
   playGenerator,
@@ -36,8 +37,8 @@ export function playEventSounds(game: Game) {
 
 /* Closer is louder, and sounds come from the side they happen on. */
 function positionOf(game: Game, source: Point): SoundPosition {
-  const distance = distanceBetween(game.player, source);
-  const angle = angleTo(game.player, source) - game.player.angle;
+  const { place, distance } = heardFrom(game.level.seam, game.player, source);
+  const angle = angleTo(game.player, place) - game.player.angle;
   const closeness = Math.min(1, distance / 2);
   return {
     volume: Math.max(0, 1 - distance / HEARING_RANGE),

@@ -3,7 +3,7 @@
    Like indoors, every column of the screen follows a ray from close by to far away. Each triangle
    fills the rows between the hill in front of it and its own far edge. What's left is sky. */
 
-import { project, rowAtHeight, type Camera } from "./camera";
+import { columnDirection, heightAtRow, project, rowAtHeight, type Camera } from "./camera";
 import { normalizeAngle } from "./geometry";
 import { estateOf, faceOf, paintHouseFront } from "./houseFront";
 import { iceColor } from "./iceView";
@@ -58,9 +58,7 @@ export function drawSnowfield(view: SnowView) {
 function drawGroundColumn(view: SnowView, column: number): number {
   const { camera, game } = view;
   const { level } = game;
-  const offset = (2 * (column + 0.5)) / COLUMNS - 1;
-  const directionX = camera.directionX + camera.sideX * offset;
-  const directionY = camera.directionY + camera.sideY * offset;
+  const { x: directionX, y: directionY } = columnDirection(camera, column);
   const stepX = directionX < 0 ? -1 : 1;
   const stepY = directionY < 0 ? -1 : 1;
   const distancePerTileX = Math.abs(1 / (directionX || 1e-9));
@@ -171,8 +169,8 @@ function drawTriangle(
     return surface === "road" ? roadColor(x, y) : snowColor;
   };
   for (let row = top; row < bottom; row++) {
-    const below = row + 0.5 - camera.horizon + rise * camera.rowsPerTile;
-    const exact = ((camera.z - base) * camera.rowsPerTile) / below;
+    /* Where the line through this row meets the slope. */
+    const exact = (base - camera.z) / (camera.slopes[row] - rise);
     const distance = Math.max(near, Math.min(far, exact));
     const cell = row * COLUMNS + column;
     const x = camera.x + ray.directionX * distance;
@@ -253,8 +251,7 @@ function drawBlock(
   };
   for (let row = top; row < bottom; row++) {
     const cell = row * COLUMNS + column;
-    const rowHeight =
-      camera.z - ((row + 0.5 - camera.horizon) * ray.distance) / camera.rowsPerTile;
+    const rowHeight = heightAtRow(camera, row, ray.distance);
     const hasSnowOnTop = height - rowHeight < 0.12;
     const paint = paintAt(rowHeight);
     let lit = light.at(cell, ray.distance, ray.roomLight);
@@ -284,9 +281,7 @@ const IRIS: Color = [240, 116, 178];
 const PUPIL: Color = [22, 10, 20];
 
 function drawSkyColumn({ camera, game, screen }: SnowView, column: number, horizonRow: number) {
-  const offset = (2 * (column + 0.5)) / COLUMNS - 1;
-  const directionX = camera.directionX + camera.sideX * offset;
-  const directionY = camera.directionY + camera.sideY * offset;
+  const { x: directionX, y: directionY } = columnDirection(camera, column);
   const length = Math.hypot(directionX, directionY);
   const angle = Math.atan2(directionY, directionX);
   const { fog: air, skyTop, moonAngle, sun } = paletteOf(game);
@@ -296,7 +291,7 @@ function drawSkyColumn({ camera, game, screen }: SnowView, column: number, horiz
   const haze = hazeOf(game);
 
   for (let row = 0; row < horizonRow; row++) {
-    const elevation = (camera.horizon - row - 0.5) / camera.rowsPerTile / length;
+    const elevation = camera.slopes[row] / length;
     const height = Math.max(0, Math.min(1, elevation / 0.9));
     const aboveMoon = (elevation - SNOW_FLOOR.moonHeight) / SNOW_FLOOR.moonSize;
     const fromMoon = Math.hypot(besideMoon, aboveMoon);

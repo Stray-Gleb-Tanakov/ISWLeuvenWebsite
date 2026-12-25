@@ -214,12 +214,13 @@ export function robotSprite(game: Game, robot: Robot): SpriteOptions {
   const isLying = robot.action === "down" || robot.action === "sit";
   const sprite = isLying ? NEXUS_LYING_SPRITE : ROBOT_SPRITES[robot.kind];
   const isLow = robot.kind === "nexus" && ["crouch", "dazed"].includes(robot.action);
+  const height = isLow ? sprite.height * 0.72 : sprite.height;
   const hover = isFlying(robot) ? Math.sin(robot.age * 2.4) * 0.05 : 0;
   return {
     rows: sprite.frames[robotFrame(game, robot, sprite.frames.length)],
     color: robotColor(robot, sprite.color),
-    width: sprite.width,
-    height: (isLow ? sprite.height * 0.72 : sprite.height) * (0.2 + 0.8 * howFarUp(game, robot)),
+    width: sprite.width * robot.size,
+    height: height * (0.2 + 0.8 * howFarUp(game, robot)) * robot.size,
     bottom: robot.z + hover,
     lamps: robotLamps(robot),
     lampsGlow: doLampsGlow(robot),

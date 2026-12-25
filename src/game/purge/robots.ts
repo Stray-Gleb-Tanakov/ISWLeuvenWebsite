@@ -25,6 +25,7 @@ import { updateOff } from "./off";
 import { chestOf } from "./player";
 import { angleToChase, scaleDamage, shoot, walk, type View } from "./robotActions";
 import { applyPush, moveRobot, robotCentre, updateRobotHeight } from "./robotBody";
+import { heardFrom, placeSeenFrom } from "./seam";
 import { updateAuger, updatePlow } from "./snowRobots";
 import { isArena } from "./spawn";
 import { huntAsYesterday, repeatYesterday } from "./yesterday";
@@ -66,8 +67,9 @@ export function updateRobot(game: Game, robot: Robot, seconds: number) {
     return;
   }
 
-  const distance = distanceBetween(robot, game.player);
-  const angle = angleTo(robot, game.player);
+  const player = placeSeenFrom(game.level.seam, robot, game.player);
+  const distance = distanceBetween(robot, player);
+  const angle = angleTo(robot, player);
   if (robot.kind === "firewall") turnFirewall(robot, angle, seconds);
   /* A snowplow turns by itself, and slowly. */
   else if (robot.kind !== "plow") robot.facing = angle;
@@ -92,7 +94,7 @@ export function updateRobot(game: Game, robot: Robot, seconds: number) {
   const { x, y } = robot;
   hunt(game, robot, { distance, angle, canSee }, seconds);
   const hasMoved = Math.hypot(robot.x - x, robot.y - y) > 0.001;
-  if (hasMoved) makeStepSounds(game, robot, distance, seconds);
+  if (hasMoved) makeStepSounds(game, robot, seconds);
 }
 
 /* Robots that can't be seen in the dark can at least be heard. */
@@ -111,9 +113,10 @@ const STEP_INTERVALS: Partial<Record<RobotKind, number>> = {
   radiator: 0.5,
 };
 
-function makeStepSounds(game: Game, robot: Robot, distance: number, seconds: number) {
+function makeStepSounds(game: Game, robot: Robot, seconds: number) {
   const interval = STEP_INTERVALS[robot.kind];
   const range = robot.kind === "plow" ? ENGINE_SOUND_RANGE : STEP_SOUND_RANGE;
+  const { distance } = heardFrom(game.level.seam, game.player, robot);
   if (!interval || distance > range) return;
   const steps = Math.floor(robot.age / interval);
   const stepsBefore = Math.floor((robot.age - seconds) / interval);

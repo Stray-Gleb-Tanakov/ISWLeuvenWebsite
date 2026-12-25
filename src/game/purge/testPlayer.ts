@@ -60,6 +60,8 @@ export class TestPlayer {
   private routeSteps = new Int16Array(0);
   private routeMadeAt = 0;
   private enemySeenAt: number | null = null;
+  /* Supplies on a ridge that it can only come down from. */
+  private readonly outOfReach = new Set<string>();
 
   play(game: Game, seconds: number): Input {
     const input: Input = { ...NO_INPUT };
@@ -191,6 +193,7 @@ export class TestPlayer {
 
     this.goalId = goal.id;
     const walkAngle = this.walkTo(game, goal);
+    if (walkAngle === null && goal.id.startsWith("item")) this.outOfReach.add(goal.id);
     const isFurniture = /^(locker|terminal|generator|house|flat|front|key)/.test(goal.id);
     const isThere = isFurniture && distanceBetween(goal, player) < 1.3;
     if (!isThere) return { walkAngle, lookAngle: walkAngle };
@@ -209,7 +212,8 @@ export class TestPlayer {
 
     const supplies = game.items
       .filter((item) => isWorthFetching(game, item) && !isAcrossTheRoad(game, item))
-      .map(itemGoal);
+      .map(itemGoal)
+      .filter(({ id }) => !this.outOfReach.has(id));
     const lockers = game.lockers
       .filter((locker) => !locker.open && stepsTo(game, locker) < 16)
       .map((locker) => ({ x: locker.x, y: locker.y, id: `locker ${locker.x},${locker.y}` }));

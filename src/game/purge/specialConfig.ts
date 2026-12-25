@@ -237,6 +237,12 @@ export const VAULT = {
   chanWaits: 7,
 };
 
+/* One tile of a stairwell is about a metre and a half. Everywhere else it's more, so in there people, robots
+   and furniture are this many times as big, or they would look like children. */
+export const HOUSE_SCALE = 1.75;
+/* And they cross fewer tiles in a second. */
+export const HOUSE_SPEED = 0.68;
+
 export const PANELKI = {
   houses: 6,
   /* Per house. */
@@ -273,6 +279,7 @@ export const PANELKI = {
   lampsThatWork: 0.45,
   stairLight: 0.4,
   darkStairs: 0.06,
+  brokenWindowLight: 0.2,
   kitchenLight: 0.95,
 
   /* On the stairs: at least, and at most. */

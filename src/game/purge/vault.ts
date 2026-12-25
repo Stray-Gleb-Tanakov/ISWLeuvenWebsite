@@ -3,8 +3,8 @@
 
 import { INTERN, PLAYER } from "./config";
 import {
-  angleDifference,
   angleTo,
+  canReach,
   countStepsTo,
   distanceBetween,
   followSteps,
@@ -126,10 +126,7 @@ function fillVault(game: Game, { sword }: Vault) {
 
 /* ---------- the player at the lock ---------- */
 
-function isInReach({ player }: Game, place: Point): boolean {
-  const isClose = distanceBetween(player, place) < PLAYER.useReach + 0.2;
-  return isClose && angleDifference(angleTo(player, place), player.angle) < 0.9;
-}
+const isInReach = ({ player }: Game, place: Point) => canReach(player, place, PLAYER.useReach + 0.2);
 
 export function canGuessNumber(game: Game): boolean {
   const { vault } = game;

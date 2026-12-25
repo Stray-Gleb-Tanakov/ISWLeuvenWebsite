@@ -125,7 +125,7 @@ export function clearFloor(game: Game, floor: number) {
   game.style.boredSince = game.time;
 
   const { player } = game;
-  Object.assign(player, { speedX: 0, speedY: 0, speedZ: 0, dashTime: 0, pitch: 0, hook: null });
+  Object.assign(player, { speedX: 0, speedY: 0, speedZ: 0, dashTime: 0, pitch: 0, hook: null, size: 1 });
   player.dashesLeft = maxDashes(player);
   player.sudoReady = true;
   player.sitCooldown = 0;

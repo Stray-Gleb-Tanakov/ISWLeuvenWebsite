@@ -54,6 +54,8 @@ const POLES: Point[] = [
 /* Between two lamps along a street. */
 const STREET_LAMP_DISTANCE = 18;
 const BIRCHES = 15;
+/* A full yard gets fewer birches. */
+const MOST_ATTEMPTS = 600;
 /* No birches on the first and last tiles, that's where the streets are. */
 const BIRCH_MARGIN = 16;
 
@@ -178,7 +180,7 @@ function streetLamps(): Point[] {
 
 function placeBirches(level: Level, places: Point[], random: () => number): Prop[] {
   const birches: Prop[] = [];
-  while (birches.length < BIRCHES) {
+  for (let attempt = 0; attempt < MOST_ATTEMPTS && birches.length < BIRCHES; attempt++) {
     const x = BIRCH_MARGIN + Math.floor(random() * (WIDTH - BIRCH_MARGIN * 2)) + 0.5;
     const y = BIRCH_MARGIN + Math.floor(random() * (HEIGHT - BIRCH_MARGIN * 2)) + 0.5;
     const isInTheWay = [...places, ...birches].some((place) => distanceBetween(place, { x, y }) < 4.5);
