@@ -1,6 +1,6 @@
 /* What the player says to themselves in the snow, where ISW-Chan can't hear them. */
 
-import type { GameEvent, RobotKind, SnowPlace } from "./types";
+import type { BasementThing, GameEvent, RobotKind, SnowPlace } from "./types";
 
 /* Somebody is in there, behind all the biscuits. */
 const KIOSK_LINE = "[kiosk] we're closed. ...wait, did you cross the STREET for this? take it. just take it.";
@@ -9,13 +9,47 @@ const PLACES: Record<SnowPlace["id"], string> = {
   busStop: "a bus stop. the next one comes in 412 minutes.",
   lake: "ice. something down there still has its lights on. i'll walk. slowly.",
   racks: "server racks. somebody left them outside. they're still running.",
-  generator: "a generator. there's a cord on it.",
+  generator: "a boiler house. the fire's out. there's a cord on the pump.",
   courtyard: "apartment blocks. somebody still lives here. look at the windows.",
   swing: "a swing. it's moving. ...it's the wind. it's just the wind.",
   street: "a street. there's nobody in those cars. and they're not slowing down.",
   kiosk: KIOSK_LINE,
-  basement: "the way down. it's locked. one of the neighbours must have the key.",
-  door: "a door! ...no power. a line of dead lamps goes back into the snow.",
+  pipe: "a heating pipe. it has to end at somebody's house. ...it's ice cold.",
+};
+const LOCKED = [
+  "the way down. it's locked. one of the neighbours must have the key.",
+  "still locked.",
+];
+/* What the player says when they see it, and when they touch it. */
+const THINGS: Record<BasementThing, { seen: string; used: string }> = {
+  laundry: {
+    seen: "somebody's washing. it's still warm. ...it's moving. there's no wind down here.",
+    used: "i folded one of the shirts. it's my size.",
+  },
+  train: {
+    seen: "a model railway. it's running. somebody built all of it. even the bus stop.",
+    used: "i stopped it. ...it started again.",
+  },
+  cinema: {
+    seen: "five chairs and a bedsheet. it's showing somebody with a flashlight. from behind.",
+    used: "i'm not turning around.",
+  },
+  piano: {
+    seen: "a piano. somebody practises down here, so the others can sleep.",
+    used: "i only know the beginning.",
+  },
+  cats: {
+    seen: "cats. eleven of them. all on the warm pipe.",
+    used: "okay. OKAY. i can't feel my fingers any more, but in a good way.",
+  },
+  suitcase: {
+    seen: "that's my name on this one. a sled, two cups, and a suitcase.",
+    used: "it's heavy. it's packed. ...when did i pack it?",
+  },
+};
+const SOMEBODY_ELSES = {
+  seen: "somebody's things. a sled, two cups, and a suitcase.",
+  used: "it's packed. whoever it was, they didn't take it with them.",
 };
 /* The first time, the second time, and so on. After that it isn't news any more. */
 const SNOWMAN = [
@@ -48,6 +82,11 @@ const ROBOTS: Partial<Record<RobotKind, string>> = {
 const STAIRS = ["it's not warm in here either. but there's no wind.", "same stairs. same smell. am i in a different house?"];
 const CORD = ["come on.", "come ON."];
 
+/* The cage with a name on it isn't the name of somebody who is new here. */
+function textsFor({ id, isNewHere }: { id: BasementThing; isNewHere: boolean }) {
+  return id === "suitcase" && isNewHere ? SOMEBODY_ELSES : THINGS[id];
+}
+
 /* Remembers what has been said, so nothing is said twice. */
 export class SnowVoice {
   private gusts = 0;
@@ -56,6 +95,8 @@ export class SnowVoice {
   private readonly robotsSeen = new Set<RobotKind>();
   private emptyFlats = 0;
   private houses = 0;
+  private lockedDoors = 0;
+  private basements = 0;
   private hasSeenDoorkeeper = false;
 
   /* Null if there is nothing to say. */
@@ -99,6 +140,16 @@ export class SnowVoice {
           : "that's my name on the door. there's another one under it. i can't read it.";
       case "visitorsCome":
         return "the door downstairs. somebody's coming up.";
+      case "intercomSilent":
+        return "it just rings.";
+      case "basementLocked":
+        return LOCKED[Math.min(LOCKED.length - 1, this.lockedDoors++)];
+      case "basementEntered":
+        return this.basements++ === 0 ? "it's warm down here. mind your head." : null;
+      case "basementThingSeen":
+        return textsFor(event).seen;
+      case "basementThingUsed":
+        return textsFor(event).used;
       case "blockLiftRefused":
         return "no. no more lifts today.";
       case "robotNotices":

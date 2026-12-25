@@ -4,10 +4,14 @@
    fills the rows between the hill in front of it and its own far edge. What's left is sky. */
 
 import { columnDirection, heightAtRow, project, rowAtHeight, type Camera } from "./camera";
+import { paintBoilerHouse, paintChimney } from "./boilerHouse";
 import { normalizeAngle } from "./geometry";
-import { estateOf, faceOf, paintHouseFront } from "./houseFront";
+import { lookThrough } from "./frontDoor";
+import { estateOf, faceOf, openEntrance, paintHouseFront, paintOpenEntrance } from "./houseFront";
 import { iceColor } from "./iceView";
 import { isInside, isSolid, tileIndex } from "./level";
+import { isPipeWarm } from "./pipes";
+import { drawPipes } from "./pipeView";
 import { COLUMNS, ROWS, type Color } from "./screen";
 import type { Game } from "./types";
 import { hazeOf, moonOpening, paletteOf, type SnowPalette } from "./snowPalette";
@@ -16,6 +20,7 @@ import { hasFallingFold, triangleAt, type Triangle } from "./terrain";
 import { lightOfTile } from "./torch";
 import { paintFarHouse, paintKiosk, roadColor } from "./streetView";
 import { hashTile, paintConcrete, SNOW } from "./walls";
+import { whiteoutOf } from "./whiteout";
 import { acrossTile, paintWallAt, type Ray, type WorldView } from "./world";
 import { PANELKI, SNOW_FLOOR } from "./specialConfig";
 
@@ -26,6 +31,9 @@ const HEATER_LIGHT: Color = [255, 176, 104];
 export interface SnowView extends WorldView {
   /* Places somebody has stepped on, by footprintKey(). */
   footprints: ReadonlySet<number>;
+  /* For somebody who looks out of a window: how far away the glass is in every column, Infinity where there
+     is none. Nothing in front of it is drawn. */
+  glass?: Float32Array;
 }
 
 /* ---------- fog ---------- */
@@ -48,11 +56,16 @@ export function mixWithFog(color: Color, brightness: number, fog: number, air: C
 
 export function drawSnowfield(view: SnowView) {
   for (let column = 0; column < COLUMNS; column++) {
+    if (view.glass?.[column] === Infinity) continue;
     const horizonRow = drawGroundColumn(view, column);
     drawSkyColumn(view, column, horizonRow);
   }
+  drawPipes(view);
   drawFallingSnow(view);
 }
+
+/* The glass isn't exactly on the edge of a tile. */
+const IN_THE_WALL = 0.02;
 
 /* Returns the first row that is ground. Everything above it is sky. */
 function drawGroundColumn(view: SnowView, column: number): number {
@@ -79,13 +92,17 @@ function drawGroundColumn(view: SnowView, column: number): number {
     (directionY < 0 ? camera.y - ray.tileY : ray.tileY + 1 - camera.y) * distancePerTileY;
   let bottom = ROWS;
   const maxDistance = sightDistance(game);
+  const startsAt = view.glass?.[column] ?? 0;
 
   for (let count = 0; count < MAX_TILES && bottom > 0; count++) {
     if (!isInside(level, ray.tileX, ray.tileY) || ray.distance > maxDistance) break;
     const leaving = Math.min(nextX, nextY);
     const index = tileIndex(level, ray.tileX, ray.tileY);
     ray.roomLight = lightOfTile(game, index);
-    if (isSolid(level, ray.tileX, ray.tileY)) {
+    const isBehindGlass = ray.distance >= startsAt - IN_THE_WALL;
+    if (!isBehindGlass) {
+      /* Still in the house. */
+    } else if (isSolid(level, ray.tileX, ray.tileY)) {
       bottom = drawBlock(view, column, ray, level.floors[index], bottom);
     } else {
       const fold = distanceToFold(camera, ray);
@@ -240,20 +257,28 @@ function drawBlock(
       ? faceOf(estateOf(game), { x: tileX, y: tileY }, direction, ray.isVerticalSide)
       : null;
   const isLitHouse = face !== null || surface === "kiosk";
+  const openDoor = face?.isFront ? openEntrance(game, face) : null;
   const isKioskWindow = ray.isVerticalSide && ray.directionY > 0;
-  const paintAt = (rowHeight: number) => {
+  const paintAt = (rowHeight: number, row: number) => {
     const belowTop = height - rowHeight;
+    if (openDoor) {
+      const doorway = { camera, row, distance: ray.distance, across, ...lookThrough(ray) };
+      const paint = paintOpenEntrance(doorway, openDoor, height);
+      if (paint) return paint;
+    }
     if (face) return paintHouseFront(estateOf(game), face, across, belowTop, game.time);
     if (surface === "farHouse") return paintFarHouse(across, belowTop);
     if (surface === "kiosk") return paintKiosk(tileX, isKioskWindow, across, belowTop);
     if (surface === "concrete") return paintConcrete(across, belowTop, game.liftPowered);
+    if (surface === "boiler") return paintBoilerHouse({ x: tileX, y: tileY }, across, belowTop, isPipeWarm(game));
+    if (surface === "chimney") return paintChimney(across, belowTop);
     return paintWallAt(view, ray, side, across, rowHeight);
   };
   for (let row = top; row < bottom; row++) {
     const cell = row * COLUMNS + column;
     const rowHeight = heightAtRow(camera, row, ray.distance);
     const hasSnowOnTop = height - rowHeight < 0.12;
-    const paint = paintAt(rowHeight);
+    const paint = paintAt(rowHeight, row);
     let lit = light.at(cell, ray.distance, ray.roomLight);
     if (paint.glows) lit = Math.max(lit, 0.6);
     screen.depths[cell] = ray.distance;
@@ -289,18 +314,19 @@ function drawSkyColumn({ camera, game, screen }: SnowView, column: number, horiz
   const besideSun = sun ? normalizeAngle(angle - sun.angle) : 0;
   const opening = moonOpening(game);
   const haze = hazeOf(game);
+  const clearness = 1 - whiteoutOf(game);
 
   for (let row = 0; row < horizonRow; row++) {
     const elevation = camera.slopes[row] / length;
     const height = Math.max(0, Math.min(1, elevation / 0.9));
     const aboveMoon = (elevation - SNOW_FLOOR.moonHeight) / SNOW_FLOOR.moonSize;
     const fromMoon = Math.hypot(besideMoon, aboveMoon);
-    const glow = Math.max(0, 1 - (fromMoon - 1) / 2.6) ** 2 * 0.35 * (1 - haze * 0.75);
+    const glow = Math.max(0, 1 - (fromMoon - 1) / 2.6) ** 2 * 0.35 * (1 - haze * 0.75) * clearness;
     const cell = row * COLUMNS + column;
     screen.depths[cell] = SKY_DEPTH;
     if (fromMoon < 1) {
       const [red, green, blue] = moonColor(besideMoon, aboveMoon, fromMoon, opening);
-      const share = haze * 0.8;
+      const share = 1 - (1 - haze * 0.8) * clearness;
       screen.fill(
         cell,
         red + (air[0] - red) * share,
@@ -309,7 +335,7 @@ function drawSkyColumn({ camera, game, screen }: SnowView, column: number, horiz
       );
       continue;
     }
-    const clear = height * (1 - haze * 0.7);
+    const clear = height * (1 - haze * 0.7) * clearness;
     const sky: Color = [
       air[0] + (skyTop[0] - air[0]) * clear,
       air[1] + (skyTop[1] - air[1]) * clear,
@@ -369,7 +395,8 @@ function drawFallingSnow(view: SnowView) {
   const { time } = game;
   const { wind, shelter } = game.snow;
   const isStorm = game.special === "snow" || game.special === "panelki";
-  const share = isCalm || !isStorm ? CALM_FLAKES / FLAKES : 0.08 + wind.strength * 0.92;
+  const inStorm = Math.max(0.08 + wind.strength * 0.92, whiteoutOf(game));
+  const share = isCalm || !isStorm ? CALM_FLAKES / FLAKES : inStorm;
   const count = Math.floor(FLAKES * share);
   /* How fast the snow crosses the screen from left to right. */
   const viewAngle = Math.atan2(camera.directionY, camera.directionX);
@@ -384,9 +411,10 @@ function drawFallingSnow(view: SnowView) {
     const fall = 1.1 + (index % 5) * 0.12;
     const z = wrap((seed >> 6) / 53 - fall * time - camera.z, BOX_HEIGHT) - BOX_HEIGHT / 2;
     /* Out of the wind there is hardly any snow in the air right around the player. */
-    if (shelter > 0.5 && Math.hypot(x, y) < 2.5) continue;
+    if (shelter > 0.5 && Math.hypot(x, y) < 2.5 && !view.glass) continue;
     const { depth, column } = project(camera, { x: camera.x + x, y: camera.y + y });
-    if (depth < 0.4) continue;
+    const nearest = view.glass?.[Math.floor(column)] ?? 0.4;
+    if (depth < nearest) continue;
     const row = Math.floor(rowAtHeight(camera, camera.z + z, depth));
     const brightness = 1.05 - (depth / BOX) * 0.7;
     const color: Color = [SNOW[0] * brightness, SNOW[1] * brightness, SNOW[2] * brightness];

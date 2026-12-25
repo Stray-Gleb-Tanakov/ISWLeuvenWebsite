@@ -1,14 +1,25 @@
 /* The courtyard with the apartment blocks: who lives where, knocking, and finding the key. */
 
 import { describe, expect, it } from "vitest";
+import { cageMiddle, footOfStairs, stairDoor } from "./basement";
+import { placeOfThing, thingIn } from "./basementThings";
 import { FRONT_ANGLES, isLengthways } from "./blocks";
 import { createCourtyard } from "./courtyard";
-import { createFlats, findFlat, flatAt, flatsOfStairwell, hasRoom, stairwellOf } from "./flats";
+import { createFlats, findFlat, flatAt, flatsOfStairwell, hasRoom, HOME, stairwellOf } from "./flats";
 import { createGame, updateGame } from "./game";
 import { castRay, countStepsTo, createRandom, hasLineOfSight, stepsAt } from "./geometry";
 import { faceOf, paintHouseFront } from "./houseFront";
 import { floorAt, isSolid } from "./level";
-import { canGoOutside, goInside, goOutside, stairwellInReach, panelkiObjective } from "./panelki";
+import {
+  basementBelow,
+  canGoOutside,
+  goDownstairs,
+  goInside,
+  goOutside,
+  goUpstairs,
+  panelkiObjective,
+  stairwellInReach,
+} from "./panelki";
 import { chestOf } from "./player";
 import { robotCentre } from "./robotBody";
 import { heardFrom } from "./seam";
@@ -16,6 +27,7 @@ import { snowmanPointsAt } from "./snowman";
 import { createRobot } from "./spawn";
 import { enterSpecialFloor } from "./specialFloors";
 import {
+  BASEMENT_DOOR,
   doorFront,
   FRONT_DOOR_INSIDE,
   HALL,
@@ -28,10 +40,10 @@ import {
   storeyOfRow,
 } from "./stairwell";
 import { TestPlayer } from "./testPlayer";
-import { FRAME, hold, press } from "./testRoom";
+import { FRAME, hold, press, THROUGH_THE_DOOR } from "./testRoom";
 import type { Flat, FlatKind, Game, GameEvent, Point } from "./types";
 import { Voice } from "./voice";
-import { FLATS, PANELKI } from "./specialConfig";
+import { FLATS, HOUSE_SCALE, PANELKI } from "./specialConfig";
 
 function enterCourtyard(seed = 7): Game {
   const game = createGame(seed, 1);
@@ -73,11 +85,11 @@ const flatsWith = (game: Game, kind: FlatKind) =>
   game.panelki!.flats.filter((flat): flat is Flat => flat?.kind === kind);
 
 describe("the courtyard", () => {
-  it("has a way to every front door and to the basement", () => {
+  it("has a way to every front door", () => {
     for (let seed = 1; seed <= 12; seed++) {
-      const { level, houses, start, basement, playground } = createCourtyard(seed);
+      const { level, houses, start, playground } = createCourtyard(seed);
       const steps = countStepsTo(level, start);
-      const places = [basement, playground, ...houses.flatMap(({ entrances }) => entrances)];
+      const places = [playground, ...houses.flatMap(({ entrances }) => entrances)];
       for (const place of places) expect(stepsAt(level, steps, place)).toBeGreaterThan(0);
     }
   });
@@ -380,6 +392,8 @@ describe("the houses", () => {
     placePlayer(game, game.panelki!.houses[2].entrances[1]);
     expect(stairwellInReach(game)).toBe(7);
     press(game, { use: true });
+    expect(game.panelki!.stairwell).toBeNull();
+    hold(game, {}, THROUGH_THE_DOOR);
     expect(game.panelki!.stairwell).toBe(7);
     expect(isSolid(game.level, game.player.x, game.player.y)).toBe(false);
     const { level } = game;
@@ -388,6 +402,7 @@ describe("the houses", () => {
     placePlayer(game, FRONT_DOOR_INSIDE);
     expect(canGoOutside(game)).toBe(true);
     press(game, { use: true });
+    hold(game, {}, THROUGH_THE_DOOR);
     expect(game.panelki!.stairwell).toBeNull();
     expect(game.items.length).toBeGreaterThan(0);
     goInside(game, 7);
@@ -402,6 +417,78 @@ describe("the houses", () => {
     hold(game, {}, PANELKI.visitorsAfter);
     expect(happened(game, "visitorsCome")).toBe(true);
     expect(game.robots).toHaveLength(PANELKI.visitors);
+  });
+});
+
+describe("the basements", () => {
+  function goDown(game: Game, house: number, entrance: number) {
+    const { basement } = game.panelki!;
+    if (basement !== null) goUpstairs(game, stairwellOf({ house: basement, entrance: 0 }));
+    if (game.panelki!.stairwell !== null) goOutside(game);
+    goInside(game, stairwellOf({ house, entrance }));
+    goDownstairs(game, house, entrance);
+    game.passage = null;
+    game.robots = [];
+    game.events = [];
+  }
+
+  it("connect the three entrances of a house, and stay as they were", () => {
+    const game = enterCourtyard();
+    goDown(game, 1, 0);
+    const { level } = game;
+    for (let entrance = 0; entrance < PANELKI.entrances; entrance++) {
+      const steps = countStepsTo(level, footOfStairs(entrance));
+      expect(stepsAt(level, steps, game.player)).toBeGreaterThanOrEqual(0);
+      for (let cage = 0; cage < 4; cage++) {
+        expect(stepsAt(level, steps, cageMiddle(entrance, cage))).toBeGreaterThan(0);
+      }
+    }
+    game.items = [];
+    placePlayer(game, stairDoor(2), -Math.PI / 2);
+    press(game, { use: true });
+    hold(game, {}, THROUGH_THE_DOOR);
+    expect(game.panelki!.stairwell).toBe(stairwellOf({ house: 1, entrance: 2 }));
+    expect(isSolid(game.level, game.player.x, game.player.y)).toBe(false);
+    expect(game.player.size).toBe(HOUSE_SCALE);
+    goDownstairs(game, 1, 2);
+    expect(game.level).toBe(level);
+    expect(game.items).toHaveLength(0);
+    /* And out of the same front door that belongs to those stairs. */
+    goUpstairs(game, stairwellOf({ house: 1, entrance: 2 }));
+    goOutside(game);
+    const door = game.panelki!.houses[1].entrances[2];
+    expect(Math.hypot(game.player.x - door.x, game.player.y - door.y)).toBeLessThan(1);
+  });
+
+  it("are warm", () => {
+    const game = enterCourtyard();
+    goDown(game, 0, 1);
+    game.snow!.cold = 60;
+    hold(game, {}, 3);
+    expect(game.snow!.cold).toBeLessThan(40);
+  });
+
+  it("each have one thing of their own, and the player's house has the suitcase", () => {
+    const game = enterCourtyard();
+    const things = game.panelki!.houses.map((_, house) => thingIn(house, game.levelSeed));
+    expect(new Set(things).size).toBe(PANELKI.houses);
+    expect(things[HOME.house]).toBe("suitcase");
+    game.panelki!.houses.forEach((_, house) => {
+      goDown(game, house, 0);
+      expect(game.props.some(({ kind }) => kind === things[house])).toBe(true);
+      placePlayer(game, { x: placeOfThing().x, y: placeOfThing().y - 0.9 }, Math.PI / 2);
+      hold(game, {}, 0.1);
+      expect(happened(game, "basementThingSeen")).toBe(true);
+      press(game, { use: true });
+      expect(happened(game, "basementThingUsed")).toBe(true);
+    });
+    /* She has nothing to say about any of it, but the player has. */
+    const voice = new Voice(() => 0);
+    const lines = things.map((id) => voice.react(game, { type: "basementThingSeen", id, isNewHere: false }));
+    expect(new Set(lines).size).toBe(PANELKI.houses);
+    for (const line of lines) expect(line).toMatch(/^\[you\]/);
+    const stranger = voice.react(game, { type: "basementThingSeen", id: "suitcase", isNewHere: true });
+    expect(stranger).not.toContain("my name");
   });
 });
 
@@ -420,15 +507,42 @@ describe("the key", () => {
     placePlayer(game, placeInKitchen(caretaker, 1.4, 0));
     press(game, { use: true });
     expect(happened(game, "keyFound")).toBe(true);
-    expect(game.liftPowered).toBe(false);
-    goOutside(game);
-    expect(game.liftPowered).toBe(true);
+    /* Somebody comes up to see what that was. */
+    game.player.health = 100_000;
+    hold(game, {}, PANELKI.visitorsAfterKey + 0.2);
+    expect(happened(game, "visitorsCome")).toBe(true);
+    game.robots = [];
+
+    placePlayer(game, BASEMENT_DOOR, -Math.PI / 2);
+    press(game, { use: true });
+    hold(game, {}, THROUGH_THE_DOOR);
+    expect(game.panelki!.basement).toBe(caretaker.house);
     expect(game.robots.length).toBeGreaterThan(3);
     game.robots = [];
+    const route = countStepsTo(game.level, { x: game.exit.x + 0.5, y: game.exit.y + 0.5 });
+    expect(stepsAt(game.level, route, game.player)).toBeGreaterThan(10);
     placePlayer(game, { x: game.exit.x + 0.5, y: game.exit.y + 0.5 });
-    hold(game, {}, 0.2);
+    hold(game, {}, THROUGH_THE_DOOR);
     expect(game.special).toBeNull();
     expect(game.floor).toBe(2);
+  });
+
+  it("is needed for one basement only", () => {
+    const game = enterCourtyard();
+    const caretaker = findFlat(game.panelki!, "caretaker");
+    for (let house = 0; house < PANELKI.houses; house++) {
+      if (game.panelki!.stairwell !== null) goOutside(game);
+      goInside(game, stairwellOf({ house, entrance: 1 }));
+      expect(basementBelow(game) === null).toBe(house === caretaker.house);
+    }
+    goOutside(game);
+    goInside(game, stairwellOf(caretaker));
+    game.events = [];
+    placePlayer(game, BASEMENT_DOOR, -Math.PI / 2);
+    press(game, { use: true });
+    hold(game, {}, THROUGH_THE_DOOR);
+    expect(happened(game, "basementLocked")).toBe(true);
+    expect(game.panelki!.basement).toBeNull();
   });
 
   it("can be found by the test player", () => {

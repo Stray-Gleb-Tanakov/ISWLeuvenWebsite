@@ -330,6 +330,16 @@ function playEventSound(game: Game, event: GameEvent) {
       return playNoise({ from: 300, to: 700, duration: 0.09, volume: 0.14, filter: "bandpass" });
     case "landed":
       return playNoise({ from: 240, to: 60, duration: 0.14, volume: 0.1 + event.impact * 0.05 });
+    case "liftDoors":
+      if (event.isShutting) playNoise({ from: 420, to: 240, duration: 0.6, volume: 0.22 });
+      else playNoise({ from: 260, to: 460, duration: 0.6, volume: 0.22 });
+      playTone({ from: 82, to: 66, duration: 0.6, volume: 0.12, wave: "sawtooth" });
+      return playNoise({ from: 170, to: 60, duration: 0.16, volume: 0.6, delay: event.isShutting ? 0.6 : 0 });
+    case "stairsTaken":
+      for (const delay of [0, 0.24, 0.5]) {
+        playNoise({ from: 300, to: 110, duration: 0.09, volume: 0.34 - delay * 0.3, delay });
+      }
+      return;
     case "liftMoves":
       playTone({ from: 70, to: 110, duration: 1.4, wave: "sawtooth", ...softer(position, 0.2) });
       return playNoise({ from: 400, duration: 1.4, ...softer(position, 0.12) });

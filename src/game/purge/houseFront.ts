@@ -3,6 +3,8 @@
 
 import { isLengthways, SECTION_WIDTH, sizeOfHouse } from "./blocks";
 import { flatAt, stairwellOf } from "./flats";
+import { paintDoorway, paintHallBeyond, type DoorwayRay } from "./frontDoor";
+import { frontDoorAngle } from "./passage";
 import { isOnDigit } from "./pixelDigits";
 import type { Color } from "./screen";
 import type { Estate, Flat, Game, House, Point } from "./types";
@@ -117,7 +119,11 @@ export function paintHouseFront(
   if (isJoint) return plain("█", PANEL, 0.42);
 
   const window = COLUMNS[column];
-  if (!window && isGroundFloor) return paintEntranceNumber(face.house, entrance, across, down);
+  if (!window && isGroundFloor) {
+    const isRightOfDoor = column === FRONT_DOOR_COLUMN + 1;
+    const intercom = isRightOfDoor ? paintIntercom(across, down, time) : null;
+    return intercom ?? paintEntranceNumber(face.house, entrance, across, down);
+  }
   if (!window) return paintStripes(face.house, across, down, storey);
   const flat = flatAt(estate, stairwellOf({ house: face.house, entrance }), storey, window.side);
   if (!flat) return plain("█", PANEL, 0.7);
@@ -133,6 +139,22 @@ function paintStripes(house: number, across: number, down: number, storey: numbe
   }
   const isGroove = (across * 5) % 1 < 0.22;
   return plain("█", color, isGroove ? 0.45 : 0.75);
+}
+
+/* A steel box with twelve buttons and a small light. BESIDE_THE_DOOR in intercom.ts is where it hangs. */
+function paintIntercom(across: number, down: number, time: number): Paint | null {
+  const x = (across - 0.05) / 0.17;
+  const y = (down - 0.46) / 0.19;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return null;
+  const isEdge = x < 0.1 || x > 0.9 || y < 0.07 || y > 0.93;
+  if (isEdge) return plain("█", SHADOW, 1);
+  if (y < 0.3) {
+    /* The display. It blinks, or nobody would notice it. */
+    const isOn = time % 1.6 < 1;
+    return { glyph: "█", color: LAMP_LIGHT, brightness: isOn ? 0.9 : 0.35, glows: true };
+  }
+  const isButton = (x * 3.6) % 1 > 0.3 && ((y - 0.3) * 6) % 1 > 0.3;
+  return plain("█", FRAME, isButton ? 1 : 0.45);
 }
 
 /* A white plate next to the door. */
@@ -170,13 +192,44 @@ function paintSide({ house, column }: HouseFace, across: number, down: number, s
   return plain("█", PANEL, 0.58);
 }
 
+/* ---------- somebody goes in ---------- */
+
+/* As a share of a floor, seen from above. */
+const DOOR_TOP = 0.32;
+
+interface OpenEntrance {
+  house: number;
+  angle: number;
+}
+
+/* Null unless the player is going in right here. */
+export function openEntrance(game: Game, { house, column }: HouseFace): OpenEntrance | null {
+  const angle = frontDoorAngle(game);
+  const goal = game.passage?.goal;
+  const isDoor = column % SECTION_WIDTH === FRONT_DOOR_COLUMN;
+  if (angle === 0 || goal?.type !== "stairwell" || !isDoor) return null;
+  const entrance = Math.floor(column / SECTION_WIDTH);
+  return stairwellOf({ house, entrance }) === goal.stairwell ? { house, angle } : null;
+}
+
+/* Null where there is only wall. */
+export function paintOpenEntrance(ray: DoorwayRay, { house, angle }: OpenEntrance, roof: number): Paint | null {
+  return paintDoorway(ray, {
+    angle,
+    floor: roof - FLATS.floors * FLATS.floorHeight,
+    doorHeight: (1 - DOOR_TOP) * FLATS.floorHeight,
+    paintLeaf: (across, aboveFloor) => paintFrontDoor(across, 1 - aboveFloor / FLATS.floorHeight),
+    paintBeyond: (aboveFloor) => paintHallBeyond(HOUSE_COLORS[house], aboveFloor),
+  });
+}
+
 /* A wooden door with a small window, and a lamp over it. */
 function paintFrontDoor(across: number, down: number): Paint {
   const isLamp = down > 0.06 && down < 0.13 && across > 0.36 && across < 0.64;
   if (isLamp) return { glyph: "█", color: LAMP_LIGHT, brightness: 1, glows: true };
   const isRoof = down > 0.17 && down < 0.24;
   if (isRoof) return plain("█", PANEL, 0.95);
-  const isDoor = across > 0.17 && across < 0.83 && down > 0.32;
+  const isDoor = across > 0.17 && across < 0.83 && down > DOOR_TOP;
   if (!isDoor) return plain("█", PANEL, 0.6);
   const isGlass = across > 0.3 && across < 0.7 && down > 0.42 && down < 0.6;
   if (isGlass) return { glyph: "█", color: KITCHEN_LIGHT, brightness: 0.6, glows: true };

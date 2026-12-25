@@ -16,20 +16,23 @@ import {
   stepsAt,
 } from "./geometry";
 import { isBlowing } from "./hazards";
-import { isVoid, isWalkingSurface, surfaceAt, type SideFan } from "./level";
-import { findFlat, flatsOfStairwell } from "./flats";
+import { floorAt, isVoid, isWalkingSurface, surfaceAt, type SideFan } from "./level";
+import { findFlat, flatsOfStairwell, houseOf, stairwellOf } from "./flats";
 import { canKnock } from "./knocking";
 import { closedDoors } from "./metalDoors";
 import { canGoHome, HOME } from "./morning";
-import { canGoOutside, canTakeKey, stairwellInReach } from "./panelki";
+import { closeIntercom } from "./intercom";
+import { canGoDownstairs, canGoOutside, canTakeKey, frontDoorOf, stairwellInReach } from "./panelki";
 import { eyesOf, lockerInReach } from "./player";
 import { robotCentre } from "./robotBody";
-import { findGenerator, isAtGenerator } from "./snowPlaces";
+import { findGenerator, isAtGenerator, isPlaceFound } from "./snowPlaces";
 import { isArena } from "./spawn";
-import { doorFront, FRONT_DOOR_INSIDE } from "./stairwell";
+import { BASEMENT_DOOR, doorFront, FRONT_DOOR_INSIDE } from "./stairwell";
 import { distanceToRoad } from "./streets";
 import { canPullSword } from "./vault";
-import type { Flat, Game, Input, Item, Panelki, Point, Robot, RobotKind, WeaponId } from "./types";
+import { isInBasement, isInYard } from "./indoors";
+import { placeSeenFrom } from "./seam";
+import type { Flat, Game, Input, Item, Panelki, Point, Point3, Robot, RobotKind, WeaponId } from "./types";
 
 const SIGHT_RANGE = 12;
 const AMBUSH_RANGE = 5;
@@ -76,6 +79,8 @@ export class TestPlayer {
       return input;
     }
 
+    /* It has nothing to say to anybody. */
+    if (game.panelki?.intercom) closeIntercom(game);
     if (canGoHome(game)) input.use = !game.heldButtons.use;
     if (canPullSword(game)) input.use = !game.heldButtons.use;
     const { player, level } = game;
@@ -118,13 +123,13 @@ export class TestPlayer {
       const maxTurn = TURN_SPEED * seconds;
       input.turn = Math.max(-maxTurn, Math.min(maxTurn, turn));
     }
-    const targetPitch = plan.target ? slopeTo(eyesOf(player), robotCentre(plan.target)) : 0;
+    const targetPitch = plan.target ? slopeTo(eyesOf(player), centreSeenBy(game, plan.target)) : 0;
     const pitch = plan.pitch ?? targetPitch;
     const maxLook = LOOK_SPEED * seconds;
     input.look = Math.max(-maxLook, Math.min(maxLook, pitch - player.pitch));
     if (plan.walkAngle === null) return;
 
-    const walkAngle = avoidVoid(game, leanAgainstWind(game, plan.walkAngle));
+    const walkAngle = avoidRoad(game, avoidVoid(game, leanAgainstWind(game, plan.walkAngle)));
     if (surfaceAt(game.level, player.x, player.y) === "ice") input.crouch = true;
     if (!canDash(game, walkAngle)) input.dash = false;
     if (isWindAhead(game, walkAngle)) return;
@@ -142,8 +147,9 @@ export class TestPlayer {
   private fight(game: Game, input: Input, enemy: Robot): Plan {
     const { player } = game;
     this.enemySeenAt ??= game.time;
-    const distance = distanceBetween(player, enemy);
-    const angle = angleTo(player, enemy);
+    const place = placeSeenFrom(game.level.seam, player, enemy);
+    const distance = distanceBetween(player, place);
+    const angle = angleTo(player, place);
     const weapon = pickWeapon(game, distance);
     const isMelee = weapon === "cutter";
     input.weapon = weapon;
@@ -175,7 +181,7 @@ export class TestPlayer {
 
   private ambush(game: Game, input: Input, victim: Robot): Plan {
     const { player } = game;
-    const angle = angleTo(player, victim);
+    const angle = angleTo(player, placeSeenFrom(game.level.seam, player, victim));
     const isAiming = angleDifference(angle, player.angle) < 0.5;
     input.weapon = "cutter";
     input.crouch = true;
@@ -185,6 +191,11 @@ export class TestPlayer {
 
   private explore(game: Game, input: Input, nexus: Robot | undefined): Plan {
     const { player } = game;
+    const overTheRoad = nextStepOverTheRoad(game);
+    if (overTheRoad) {
+      const angle = angleTo(player, overTheRoad);
+      return { walkAngle: angle, lookAngle: angle };
+    }
     const goal = this.pickGoal(game);
     if (!goal) {
       const angle = nexus ? this.walkTo(game, nexus) : null;
@@ -194,7 +205,7 @@ export class TestPlayer {
     this.goalId = goal.id;
     const walkAngle = this.walkTo(game, goal);
     if (walkAngle === null && goal.id.startsWith("item")) this.outOfReach.add(goal.id);
-    const isFurniture = /^(locker|terminal|generator|house|flat|front|key)/.test(goal.id);
+    const isFurniture = /^(locker|terminal|generator|house|flat|front|key|basement)/.test(goal.id);
     const isThere = isFurniture && distanceBetween(goal, player) < 1.3;
     if (!isThere) return { walkAngle, lookAngle: walkAngle };
     const canUseIt =
@@ -235,12 +246,15 @@ export class TestPlayer {
       return heaters.sort((first, second) => stepsTo(game, first) - stepsTo(game, second))[0];
     }
 
-    if (game.panelki && !game.liftPowered) return pickDoor(game, game.panelki);
+    if (game.panelki && !isInBasement(game)) return pickDoor(game, game.panelki);
 
     const generator = game.snow?.poweredAt === null ? findGenerator(game) : null;
     const engines = generator ? [{ x: generator.x, y: generator.y, id: "generator" }] : [];
 
-    const goalLists = [supplies, lockers, fuses, game.liftPowered ? [] : switches, engines];
+    /* ISW-Chan may have shut a door on the way to the lift. */
+    const lift = { x: game.exit.x + 0.5, y: game.exit.y + 0.5 };
+    const canGetToLift = game.liftPowered && stepsTo(game, lift) < Infinity;
+    const goalLists = [supplies, lockers, fuses, canGetToLift ? [] : switches, engines];
     const current = goalLists.flat().find((goal) => goal.id === this.goalId);
     if (current && !current.id.startsWith("terminal")) return current;
 
@@ -249,7 +263,9 @@ export class TestPlayer {
       return goals.sort((first, second) => stepsTo(game, first) - stepsTo(game, second))[0];
     }
     if (!game.liftPowered && game.special !== "quiet") return null;
-    return { x: game.exit.x + 0.5, y: game.exit.y + 0.5, id: "lift" };
+    /* Into the storm, along the pipe. */
+    if (game.special === "snow") return { x: game.exit.x + 9.5, y: game.exit.y + 1.5, id: "lift" };
+    return { ...lift, id: "lift" };
   }
 
   private walkTo(game: Game, target: Point): number | null {
@@ -258,7 +274,8 @@ export class TestPlayer {
     const isOnEdge = isVoid(game.level, player.x, player.y);
     if (isOnEdge) return angleTo(player, game.lastSafePlace);
 
-    const routeTo = `${game.floor}:${game.panelki?.stairwell}:${Math.floor(target.x)},${Math.floor(target.y)}`;
+    const place = `${game.floor}:${game.panelki?.stairwell}:${game.panelki?.basement}`;
+    const routeTo = `${place}:${Math.floor(target.x)},${Math.floor(target.y)}`;
     const isOld = game.time - this.routeMadeAt > ROUTE_LIFETIME;
     if (routeTo !== this.routeTo || isOld) {
       this.routeSteps = countStepsTo(game.level, target);
@@ -271,20 +288,58 @@ export class TestPlayer {
   }
 }
 
-/* It was told to never cross the road. */
-function isAcrossTheRoad({ panelki }: Game, item: Item): boolean {
-  return panelki !== null && panelki.stairwell === null && distanceToRoad(item) < 6;
+/* On the half landing a robot can be right in front of the player, and far away on the map. */
+function centreSeenBy({ level, player }: Game, robot: Robot): Point3 {
+  const centre = robotCentre(robot);
+  return { ...centre, ...placeSeenFrom(level.seam, player, centre) };
 }
+
+/* From the storm to the courtyard: up the heap of snow, over the pipe, and down on the other side. Null when
+   that's done. Whoever falls off runs. */
+function nextStepOverTheRoad(game: Game): Point | null {
+  const { player, level } = game;
+  const isOnTheWay = isInYard(game) && !isPlaceFound(game, "courtyard");
+  if (!isOnTheWay || player.x > 16.6) return null;
+  const isOnTheRoad = distanceToRoad(player) === 0 && player.z < floorAt(level, player.x, player.y) + 0.5;
+  if (isOnTheRoad) return { x: 17.2, y: 32 };
+  if (player.x < 8.2) return { x: 8.5, y: 39 };
+  const isOnThePipe = Math.abs(player.y - 38) < 0.25;
+  return isOnThePipe ? { x: 17, y: 38 } : { x: 9, y: 38 };
+}
+
+/* In a fight it's easy to forget where the street is. Whoever stands on it goes back to the yard. */
+function avoidRoad(game: Game, angle: number): number {
+  const { player } = game;
+  if (!isInYard(game) || nextStepOverTheRoad(game)) return angle;
+  if (distanceToRoad(player) === 0) return angleTo(player, MIDDLE_OF_THE_YARD);
+  const isSafe = (candidate: number) => {
+    const ahead = { x: player.x + Math.cos(candidate) * 1.1, y: player.y + Math.sin(candidate) * 1.1 };
+    return distanceToRoad(ahead) > 0;
+  };
+  const turn = [0, 0.6, -0.6, 1.3, -1.3, 2.2, -2.2, Math.PI].find((candidate) => isSafe(angle + candidate));
+  return angle + (turn ?? 0);
+}
+
+const MIDDLE_OF_THE_YARD: Point = { x: 56, y: 40 };
+
+/* It was told to never cross the road. */
+const isAcrossTheRoad = (game: Game, item: Item) => isInYard(game) && distanceToRoad(item) < 6;
 
 /* ---------- finding the key ---------- */
 
 /* Knocks wherever there is light, from the bottom to the top, one house after the other. */
 function pickDoor(game: Game, panelki: Panelki): Goal {
   const { player } = game;
+  const caretaker = findFlat(panelki, "caretaker");
   if (panelki.stairwell === null) {
+    if (panelki.hasKey) {
+      const { house, entrance } = caretaker;
+      const stairwell = stairwellOf({ house, entrance });
+      return { ...frontDoorOf(game, stairwell), id: `house ${stairwell}` };
+    }
     const stairwells = panelki.houses
       .flatMap(({ entrances }) => entrances)
-      .map((entrance, stairwell) => ({ ...entrance, stairwell, id: `house ${stairwell}` }))
+      .map((_, stairwell) => ({ ...frontDoorOf(game, stairwell), stairwell, id: `house ${stairwell}` }))
       .filter(({ stairwell }) => doorsToTry(panelki, stairwell).length > 0);
     const byDistance = (first: Point, second: Point) =>
       distanceBetween(player, first) - distanceBetween(player, second);
@@ -292,6 +347,8 @@ function pickDoor(game: Game, panelki: Panelki): Goal {
   }
   const key = game.props.find((prop) => prop.kind === "key");
   if (key && stepsTo(game, key) < Infinity) return { x: key.x, y: key.y, id: "key" };
+  const isRightHouse = houseOf(panelki.stairwell) === caretaker.house;
+  if (panelki.hasKey && isRightHouse) return { ...BASEMENT_DOOR, id: "basement door" };
   const [flat] = panelki.hasKey ? [] : doorsToTry(panelki, panelki.stairwell);
   if (!flat) return { ...FRONT_DOOR_INSIDE, id: "front door" };
   return { ...doorFront(flat), id: `flat ${flat.storey} ${flat.side}` };
@@ -313,6 +370,7 @@ function canUseInPanelki(game: Game, goalId: string): boolean {
   if (goalId.startsWith("house")) return stairwellInReach(game) !== null;
   if (goalId.startsWith("flat")) return canKnock(game);
   if (goalId.startsWith("front")) return canGoOutside(game);
+  if (goalId.startsWith("basement")) return canGoDownstairs(game);
   return canTakeKey(game);
 }
 

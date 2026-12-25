@@ -3,9 +3,12 @@
 import { describe, expect, it } from "vitest";
 import { createGame, updateGame } from "./game";
 import { angleDifference, angleTo, castRay, distanceBetween, hasLineOfSight } from "./geometry";
-import { floorAt, isVoid, surfaceAt } from "./level";
+import { PLAYER } from "./config";
+import { floorAt, isSolid, isVoid, surfaceAt } from "./level";
+import { distanceToPipe } from "./pipes";
 import { createSnowLevel } from "./snowLevel";
 import { snowmanPointsAt } from "./snowman";
+import { sightDistance } from "./snowSight";
 import { findGenerator, snowObjective } from "./snowPlaces";
 import { enterSpecialFloor } from "./specialFloors";
 import { terrainHeight } from "./terrain";
@@ -14,6 +17,7 @@ import { TestPlayer } from "./testPlayer";
 import type { Game, GameEvent, Point } from "./types";
 import { Voice } from "./voice";
 import { blizzardStrength, eyeOpening } from "./weather";
+import { whiteoutOf } from "./whiteout";
 import { windAround, windTones } from "./windSound";
 import { BUS, GENERATOR, ICE, SNOW_FLOOR, SNOWMAN } from "./specialConfig";
 
@@ -107,13 +111,13 @@ describe("the snowy hills", () => {
 });
 
 describe("finding the way in", () => {
-  it("starts without power, and three pulls on a cord later the lamps lead to the door", () => {
+  it("starts with a cold pipe, and three pulls on a cord later it leads to the courtyard", () => {
     const game = enterEmptySnow();
-    expect(snowObjective(game)).toBe("find a way in");
+    expect(snowObjective(game)).toBe("find a way out of the snow");
     expect(game.liftPowered).toBe(false);
     startGenerator(game);
     expect(game.snow!.poweredAt).not.toBeNull();
-    expect(snowObjective(game)).toBe("follow the lamps");
+    expect(snowObjective(game)).toBe("follow the warm pipe");
     expect(game.robots.length).toBeGreaterThan(3);
 
     game.robots = [];
@@ -121,9 +125,64 @@ describe("finding the way in", () => {
     hold(game, {}, game.snow!.lamps.length * GENERATOR.lampPause + 1);
     expect(game.snow!.lampsLit).toBe(game.snow!.lamps.length);
     expect(game.liftPowered).toBe(true);
-    placePlayer(game, { x: game.exit.x + 0.5, y: game.exit.y + 0.5 });
-    press(game, {});
+    /* On foot, on the south side of the pipe, straight into the storm. */
+    placePlayer(game, { x: game.exit.x + 0.5, y: game.exit.y + 1.3 });
+    game.player.angle = 0;
+    const sightBefore = sightDistance({ ...game, time: 0 });
+    for (let time = 0; time < 12 && game.special === "snow"; time += FRAME) {
+      game.robots = [];
+      press(game, { forward: 1 });
+      if (game.player.x > game.exit.x + 7) expect(whiteoutOf(game)).toBe(1);
+    }
+    expect(sightBefore).toBeGreaterThan(20);
     expect(game.special).toBe("panelki");
+    /* No cut: still in the storm, next to the same side of the pipe, looking the same way. */
+    expect(whiteoutOf(game)).toBeGreaterThan(0.9);
+    expect(sightDistance(game)).toBeLessThan(6);
+    expect(game.player.angle).toBeCloseTo(0, 5);
+    expect(game.player.y - 38).toBeCloseTo(1.3, 0);
+    expect(distanceToPipe(game.level, game.player)).toBeLessThan(2);
+    hold(game, {}, 6);
+    expect(whiteoutOf(game)).toBe(0);
+  });
+
+  it("doesn't let anybody through the storm along a cold pipe", () => {
+    const game = enterEmptySnow();
+    game.player.health = 1_000_000;
+    placePlayer(game, { x: game.exit.x + 0.5, y: game.exit.y + 1.3 });
+    game.player.angle = 0;
+    hold(game, { forward: 1 }, 12);
+    expect(game.special).toBe("snow");
+    expect(game.snow!.cold).toBeGreaterThan(50);
+    expect(happened(game, "placeFound")).toBe(true);
+    expect(snowObjective(game)).toBe("the pipe is cold. find the boiler");
+  });
+
+  it("is warm next to a warm pipe, and nobody has to duck for it", () => {
+    for (const seed of [3, 9, 21]) {
+      const game = createGame(seed, 1);
+      enterSpecialFloor(game, "snow");
+      const { level } = game;
+      expect(level.pipes.length).toBeGreaterThan(20);
+      for (const { from, to, radius } of level.pipes) {
+        for (const share of [0, 0.5, 1]) {
+          const x = Math.min(level.width - 1.5, from.x + (to.x - from.x) * share);
+          const y = from.y + (to.y - from.y) * share;
+          if (isSolid(level, x, y)) continue;
+          const room = from.z + (to.z - from.z) * share - radius - floorAt(level, x, y);
+          expect(room).toBeGreaterThan(PLAYER.eyeHeight);
+        }
+      }
+      game.robots = [];
+      const middle = level.pipes[Math.floor(level.pipes.length / 2)].from;
+      placePlayer(game, { x: middle.x, y: middle.y + 1 });
+      game.snow!.cold = 50;
+      hold(game, {}, 1);
+      const whenCold = game.snow!.cold;
+      game.snow!.poweredAt = game.time;
+      hold(game, {}, 1);
+      expect(game.snow!.cold).toBeLessThan(whenCold);
+    }
   });
 
   it("tells the player what they found, once", () => {
@@ -141,7 +200,7 @@ describe("finding the way in", () => {
   it("has wind that always comes from the door", () => {
     const game = enterEmptySnow();
     const door = { x: game.exit.x + 0.5, y: game.exit.y + 0.5 };
-    for (const place of game.snow!.places.filter(({ id }) => id !== "door")) {
+    for (const place of game.snow!.places.filter(({ id }) => id !== "pipe")) {
       placePlayer(game, place);
       hold(game, {}, 0.5);
       const comesFrom = game.snow!.wind.angle + Math.PI;

@@ -1,6 +1,7 @@
 /* What LEGALLY DISTINCT.exe remembers in this browser: the best run, the mouse speed, and how the last
    run was played and how it ended. */
 
+import { describeClosing, type ClosedTab } from "@/game/purge/closedTab";
 import { NEXUS_FLOOR, WEAPON_ORDER } from "@/game/purge/config";
 import {
   createYesterday,
@@ -18,6 +19,8 @@ const YESTERDAY_KEY = "purge_yesterday";
 const INTRO_KEY = "purge_intro";
 const ENDING_KEY = "purge_ending";
 const FOUND_KEY = "purge_found";
+const RUN_KEY = "purge_run";
+const CLOSED_KEY = "purge_closed";
 const ENDINGS: Ending[] = ["home", "stayed", "early", "alone"];
 export const MOUSE_SPEED = { min: 0.3, max: 3, step: 0.1 };
 
@@ -42,6 +45,14 @@ function write(key: string, value: string) {
     localStorage.setItem(key, value);
   } catch {
     /* Nothing is saved then. */
+  }
+}
+
+function remove(key: string) {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    /* Then it was never there. */
   }
 }
 
@@ -92,6 +103,35 @@ export function loadLastEnding(): LastEnding | null {
   } catch {
     return null;
   }
+}
+
+/* ---------- the run between two floors ---------- */
+
+export function saveRun(save: string) {
+  write(RUN_KEY, save);
+}
+
+export const loadRun = () => read(RUN_KEY);
+
+/* Whoever dies has to start again, and a new run takes the place of the old one. */
+export function forgetRun() {
+  remove(RUN_KEY);
+  remove(CLOSED_KEY);
+}
+
+export function loadClosedTab(): ClosedTab | null {
+  try {
+    const closed = JSON.parse(read(CLOSED_KEY) ?? "null") as ClosedTab | null;
+    return Number.isFinite(closed?.at) && Number.isFinite(closed?.times) ? closed : null;
+  } catch {
+    return null;
+  }
+}
+
+/* Only matters when there is something to carry on with. */
+export function saveClosedTab(game: Game) {
+  if (loadRun() === null) return;
+  write(CLOSED_KEY, JSON.stringify(describeClosing(game, loadClosedTab(), Date.now())));
 }
 
 /* ---------- all endings the player has found ---------- */

@@ -2,7 +2,7 @@
    on too loud. */
 
 import { playNoise, playTone, softer, type SoundPosition } from "./audio";
-import type { GameEvent, Point } from "./types";
+import type { BasementThing, GameEvent, Point } from "./types";
 
 export function playHouseSound(event: GameEvent, placeOf: (point: Point) => SoundPosition) {
   switch (event.type) {
@@ -18,13 +18,30 @@ export function playHouseSound(event: GameEvent, placeOf: (point: Point) => Soun
       return playSwitch(placeOf(event));
     case "visitorsCome":
       return playFrontDoor(0.75);
+    case "frontDoorOpens":
+      return playFrontDoor(0.3);
+    /* It falls shut behind them. */
     case "houseEntered":
     case "houseLeft":
-      return playFrontDoor(0.45);
+      return playFrontDoor(0.5);
     case "televisionTalks":
       return playTelevision(placeOf(event));
     case "keyFound":
       return playKeys();
+    case "intercomOpens":
+      return playTone({ from: 1200, duration: 0.04, volume: 0.12, wave: "square" });
+    case "intercomRings":
+      return playBuzzer(placeOf(event));
+    case "intercomAnswers":
+      playNoise({ from: 2400, duration: 0.9, filter: "bandpass", ...softer(placeOf(event), 0.08) });
+      return playVoice(event.line, placeOf(event));
+    case "basementLocked":
+      playTone({ from: 140, to: 120, duration: 0.07, volume: 0.35, wave: "square" });
+      return playNoise({ from: 500, to: 200, duration: 0.12, volume: 0.4, delay: 0.05 });
+    case "basementSound":
+      return playThing(event.id, placeOf(event));
+    case "basementThingUsed":
+      return event.id === "piano" ? playPiano(placeOf(event)) : playThing(event.id, placeOf(event));
   }
 }
 
@@ -144,4 +161,45 @@ function playKeys() {
     const from = 3100 + (ring % 3) * 420;
     playTone({ from, to: from * 0.98, duration: 0.16, volume: 0.1, wave: "sine", delay: ring * 0.07 });
   }
+}
+
+/* Three times, somewhere far up in the house. */
+function playBuzzer(position: SoundPosition) {
+  for (const delay of [0, 0.5, 1]) {
+    playTone({ from: 196, duration: 0.28, wave: "square", delay, ...softer(position, 0.12) });
+    playTone({ from: 233, duration: 0.28, wave: "square", delay, ...softer(position, 0.08) });
+  }
+}
+
+/* ---------- in the basement ---------- */
+
+/* The noise it always makes. */
+function playThing(id: BasementThing, position: SoundPosition) {
+  switch (id) {
+    case "laundry":
+      playNoise({ from: 210, to: 120, duration: 1.5, ...softer(position, 0.22) });
+      return playTone({ from: 62, to: 66, duration: 1.5, wave: "triangle", ...softer(position, 0.2) });
+    case "train":
+      playNoise({ from: 2600, duration: 0.02, filter: "highpass", ...softer(position, 0.2) });
+      playNoise({ from: 2100, duration: 0.02, filter: "highpass", delay: 0.09, ...softer(position, 0.14) });
+      return;
+    case "cinema":
+      return playNoise({ from: 1500, duration: 0.03, filter: "bandpass", ...softer(position, 0.16) });
+    case "cats":
+      /* Eleven cats, all a bit out of tune. */
+      for (const pitch of [26, 29, 33]) {
+        playTone({ from: pitch, to: pitch + 2, duration: 1.9, wave: "sawtooth", ...softer(position, 0.12) });
+      }
+  }
+}
+
+/* The beginning of something slow. The player doesn't know how it goes on. */
+const MELODY = [440, 523, 494, 392, 440, 330];
+
+function playPiano(position: SoundPosition) {
+  MELODY.forEach((from, index) => {
+    const delay = index * 0.46;
+    playTone({ from, duration: 1.3, wave: "triangle", delay, ...softer(position, 0.3) });
+    playTone({ from: from * 2.004, duration: 0.7, wave: "sine", delay, ...softer(position, 0.1) });
+  });
 }

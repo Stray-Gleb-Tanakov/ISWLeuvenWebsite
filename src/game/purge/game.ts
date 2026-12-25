@@ -37,14 +37,28 @@ import { spawnNightShift } from "./nightShift";
 import { createNotes, updateNotes, watchPlayer } from "./notes";
 import { canGoBack, canGoHome, canRing, goBack, goHome, ringBell, updateMorning } from "./morning";
 import {
+  basementBelow,
+  canGoDownstairs,
   canGoOutside,
   canTakeKey,
+  entranceUpstairs,
+  frontDoorOf,
+  goDownstairs,
   goInside,
   goOutside,
+  goUpstairs,
   isAtBlockLift,
   stairwellInReach,
   takeKey,
 } from "./panelki";
+import {
+  arriveThrough,
+  isLeaving,
+  leaveThrough,
+  leaveThroughFrontDoor,
+  updateArriving,
+  updateLeaving,
+} from "./passage";
 import { isPeaceful } from "./peace";
 import { answerPhone, phoneInReach, updatePhones } from "./phones";
 import {
@@ -63,6 +77,9 @@ import { dropItem, isArena } from "./spawn";
 import { isRoomLit, isTorchWorking, toggleTorch, updateBattery } from "./torch";
 import { isAtGenerator, pullCord } from "./snowPlaces";
 import { goDown, updateSpecialFloor } from "./specialFloors";
+import { intercomInReach, openIntercom } from "./intercom";
+import { FRONT_DOOR_INSIDE } from "./stairwell";
+import { thingNearby, useThing } from "./basementThings";
 import { createStyle, updateStyle } from "./style";
 import { updateVents } from "./vents";
 import { updatePatrols } from "./waves";
@@ -73,6 +90,7 @@ import type {
   Input,
   ItemKind,
   LastEnding,
+  PassageKind,
   Robot,
   UpgradeId,
 } from "./types";
@@ -182,6 +200,7 @@ export function createGame(
     isRepeatedLevel: false,
     hasMetYesterday: false,
     special: null,
+    passage: null,
     notes: createNotes(),
     stuckLift: null,
     shaft: null,
@@ -221,9 +240,15 @@ export function createGame(
 export function updateGame(game: Game, playerInput: Input, seconds: number) {
   if (game.status === "dead") updateDying(game, seconds);
   if (game.status !== "playing") return;
+  if (isLeaving(game)) {
+    game.time += seconds;
+    if (updateLeaving(game, seconds)) arrive(game);
+    return;
+  }
   const input = allowedInput(game, playerInput);
   const eventsBefore = game.events.length;
   game.time += seconds;
+  updateArriving(game, seconds);
 
   moveLifts(game, seconds);
   updateMetalDoors(game, seconds);
@@ -278,12 +303,15 @@ export function updateGame(game: Game, playerInput: Input, seconds: number) {
   if (isArena(game)) dropArenaSupplies(game);
   letChanInterfere(game);
   if (!game.special) updateChanDoors(game);
-  if (game.liftPowered && isAtLift(game)) takeLift(game);
+  const isOnFoot = game.special === "morning" || game.special === "snow";
+  const canLeave = game.liftPowered && !isOnFoot;
+  if (canLeave && isAtLift(game)) leaveThrough(game, wayOut(game));
 }
 
 /* What the player is able to do right now. */
 function allowedInput(game: Game, input: Input): Input {
   if (game.openTerminal) return inputWhileTyping(game, input);
+  if (game.panelki?.intercom) return { ...NO_INPUT, turn: input.turn, look: input.look };
   const isLeaving = game.morning !== null && game.morning.choice !== null;
   if (isLeaving) return { ...NO_INPUT, turn: input.turn, look: input.look };
   if (isPeaceful(game)) {
@@ -351,8 +379,16 @@ function handleButtons(game: Game, input: Input, seconds: number) {
 /* Returns false if there is nothing to use there. */
 function useInPanelki(game: Game): boolean {
   const stairwell = stairwellInReach(game);
-  if (stairwell !== null) goInside(game, stairwell);
-  else if (canGoOutside(game)) goOutside(game);
+  const upstairs = entranceUpstairs(game);
+  const thing = thingNearby(game);
+  const intercom = intercomInReach(game);
+  if (intercom !== null) openIntercom(game, intercom);
+  else if (stairwell !== null) {
+    leaveThroughFrontDoor(game, frontDoorOf(game, stairwell), { type: "stairwell", stairwell });
+  } else if (canGoDownstairs(game)) openBasementDoor(game);
+  else if (canGoOutside(game)) leaveThroughFrontDoor(game, FRONT_DOOR_INSIDE, { type: "yard" });
+  else if (upstairs !== null) leaveThrough(game, "dark", { type: "stairwell", stairwell: upstairs });
+  else if (thing) useThing(game, thing);
   else if (canTakeKey(game)) takeKey(game);
   else if (canKnock(game)) knock(game);
   else if (isAtBlockLift(game)) game.events.push({ type: "blockLiftRefused" });
@@ -397,8 +433,40 @@ function isAtLift(game: Game): boolean {
   return distanceBetween(game.player, lift) < LIFT_REACH && heightDifference < 0.6;
 }
 
-function takeLift(game: Game) {
-  if (game.special === "morning") return;
+/* Up is always on foot, and so is the way out of a lift that will never move again. */
+function wayOut({ special, wayUp }: Game): PassageKind {
+  const isStairs = wayUp !== null || special === "lift" || special === "panelki";
+  return isStairs ? "dark" : "lift";
+}
+
+/* The player is through the door. */
+function arrive(game: Game) {
+  const { kind, goal } = game.passage!;
+  switch (goal.type) {
+    case "floor":
+      leaveFloor(game);
+      return;
+    case "stairwell":
+      if (kind === "frontDoor") goInside(game, goal.stairwell);
+      else goUpstairs(game, goal.stairwell);
+      break;
+    case "yard":
+      goOutside(game);
+      break;
+    case "basement":
+      goDownstairs(game, goal.house, goal.entrance);
+  }
+  arriveThrough(game, kind);
+}
+
+/* The one with the way down in it is locked. */
+function openBasementDoor(game: Game) {
+  const goal = basementBelow(game);
+  if (goal) leaveThrough(game, "dark", { type: "basement", ...goal });
+  else game.events.push({ type: "basementLocked" });
+}
+
+function leaveFloor(game: Game) {
   if (game.wayUp) {
     goUp(game);
     return;

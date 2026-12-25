@@ -1,22 +1,28 @@
-/* A courtyard with four long apartment blocks, between the snow and floor 3. The basement is locked, and one
-   of the neighbours has the key. A light in a window means that somebody answers there.
+/* A courtyard with six long apartment blocks, between the snow and floor 3. The way down is in one of the
+   basements. That one is locked, and one of the neighbours has the key. A light in a window means that
+   somebody answers there.
 
-   Every entrance has its own stairs, and those are a level of their own. Going in or out swaps the level,
-   and everything that was in it. */
+   Every entrance has its own stairs, and those are a level of their own. So is every basement. Going in or out
+   swaps the level, and everything that was in it. */
 
 import { FRONT_ANGLES } from "./blocks";
+import { createBasement, entranceAt, farEnd, footOfStairs, stairDoor } from "./basement";
+import { furnishBasement, hidingPlaces, suppliesIn, updateBasement } from "./basementThings";
 import { updateCars } from "./cars";
 import { createCourtyard } from "./courtyard";
 import { createFlats, entranceOf, findFlat, houseOf, stairwellOf } from "./flats";
 import { startFloor } from "./floors";
-import { angleDifference, angleTo, createRandom, distanceBetween } from "./geometry";
-import { isInHouse } from "./indoors";
+import { angleDifference, angleTo, canReach, createRandom, distanceBetween } from "./geometry";
+import { isInBasement, isInHouse, isInYard } from "./indoors";
+import { updateIntercom } from "./intercom";
+import { floorAt } from "./level";
 import { updateKnocking } from "./knocking";
 import { createSnow } from "./snowLevel";
 import { updateSnowman } from "./snowman";
 import { noticePlaces } from "./snowPlaces";
 import { createRobot, dropItem } from "./spawn";
 import {
+  BASEMENT_DOOR,
   createStairwell,
   doorFront,
   falseRadiatorSpot,
@@ -36,6 +42,7 @@ import { HOUSE_SCALE, PANELKI } from "./specialConfig";
 /* In a stairwell there is no way to the basement. */
 const NO_EXIT: Point = { x: -100, y: -100 };
 const USE_REACH = 1.2;
+const BASEMENT_DOOR_REACH = 1.1;
 const YARD_ITEMS: ItemKind[] = ["heal", "staples", "battery", "heal"];
 /* Good enough to cross the street for. */
 const KIOSK_ITEMS: ItemKind[] = ["heal", "plate", "heal", "toner", "pings"];
@@ -43,18 +50,17 @@ const STAIR_ROBOTS: RobotKind[] = ["kettle", "caller", "radiator"];
 
 export function setUpPanelki(game: Game) {
   const yard = createCourtyard(game.levelSeed);
-  const { level, houses, start, basement, playground, kiosk, props } = yard;
+  const { level, houses, start, corner, playground, kiosk, props } = yard;
   game.level = level;
   game.props = props;
-  game.exit = { x: Math.floor(basement.x), y: Math.floor(basement.y) };
-  Object.assign(game.player, { x: start.x + 1.6, y: start.y, angle: 0 });
+  game.exit = NO_EXIT;
+  Object.assign(game.player, start, { angle: 0 });
   const place = (id: SnowPlace["id"], { x, y }: Point, radius: number): SnowPlace => {
     return { id, x, y, radius, isFound: false };
   };
   const places = [
-    place("courtyard", start, 9),
+    place("courtyard", corner, 6),
     place("swing", playground, 5),
-    place("basement", basement, 5),
     place("kiosk", kiosk, 2),
     /* Found as soon as the player is close to any of the streets. See cars.ts. */
     place("street", NO_EXIT, 0),
@@ -76,6 +82,14 @@ export function setUpPanelki(game: Game) {
     hasSeenOwnDoor: false,
     courtyard: null,
     stairwells,
+    basement: null,
+    basements: houses.map(() => null),
+    thingsSeen: [],
+    intercom: null,
+    wrongNumbers: 0,
+    callsHome: 0,
+    isYardAwake: false,
+    isBasementAwake: false,
   };
   YARD_ITEMS.forEach((kind, index) => {
     dropItem(game, kind, { x: playground.x - 1.5 + index, y: playground.y + 3 });
@@ -84,6 +98,16 @@ export function setUpPanelki(game: Game) {
     dropItem(game, kind, { x: kiosk.x - 1.4 + index * 0.7, y: kiosk.y + 0.1 });
   });
   placeYardRobots(game, playground);
+}
+
+const START_ROW = 38;
+
+/* On the same side of the pipe as before the storm, and just as far away from it. */
+export function arriveBesidePipe(game: Game, besidePipe: number) {
+  const { player, level } = game;
+  player.y = START_ROW + Math.max(-1.8, Math.min(1.6, besidePipe));
+  player.z = floorAt(level, player.x, player.y);
+  game.lastSafePlace = { x: player.x, y: player.y, z: player.z };
 }
 
 /* Not right next to the player. */
@@ -104,6 +128,11 @@ function placeYardRobots(game: Game, playground: Point) {
 export function updatePanelki(game: Game, seconds: number) {
   updateWeather(game, seconds);
   if (isInHouse(game)) {
+    updateCars(game, seconds);
+    if (isInBasement(game)) {
+      updateBasement(game, seconds);
+      return;
+    }
     updateKnocking(game);
     letTelevisionTalk(game, seconds);
     return;
@@ -112,18 +141,28 @@ export function updatePanelki(game: Game, seconds: number) {
   if (game.time - game.floorStartedAt > PANELKI.firstPlaceAfter) noticePlaces(game);
   updateSnowman(game);
   updateCars(game, seconds);
+  updateIntercom(game);
 }
 
 /* ---------- going in and out ---------- */
 
 /* The stairwell whose front door the player is standing at. */
-export function stairwellInReach({ panelki, player }: Game): number | null {
-  if (!panelki || panelki.stairwell !== null) return null;
+export function stairwellInReach(game: Game): number | null {
+  const { panelki, player } = game;
+  if (!panelki || !isInYard(game)) return null;
   const entrances = panelki.houses.flatMap((house) => house.entrances);
   const index = entrances.findIndex((entrance) => {
     return distanceBetween(entrance, player) < PANELKI.entranceReach;
   });
   return index < 0 ? null : index;
+}
+
+/* Just in front of the wall, so nobody ends up inside of it. */
+export function frontDoorOf({ panelki }: Game, stairwell: number): Point {
+  const { front, entrances } = panelki!.houses[houseOf(stairwell)];
+  const { x, y } = entrances[entranceOf(stairwell)];
+  const angle = FRONT_ANGLES[front];
+  return { x: x - Math.cos(angle) * 0.36, y: y - Math.sin(angle) * 0.36 };
 }
 
 export function canGoOutside({ panelki, player }: Game): boolean {
@@ -140,13 +179,18 @@ function rememberPlace(game: Game): PlaceMemory {
 function goTo(game: Game, place: PlaceMemory) {
   Object.assign(game, { ...place, shots: [], blade: null });
   Object.assign(game.player, { speedX: 0, speedY: 0, speedZ: 0, dashTime: 0, hook: null });
-  game.panelki!.talk = null;
-  game.panelki!.visitorsAt = Infinity;
+  Object.assign(game.panelki!, { talk: null, visitorsAt: Infinity, intercom: null });
 }
 
 export function goInside(game: Game, stairwell: number) {
   const panelki = game.panelki!;
   panelki.courtyard = rememberPlace(game);
+  enterStairwell(game, panelki, stairwell);
+  const isHome = stairwellOf(findFlat(panelki, "home")) === stairwell;
+  game.events.push({ type: "houseEntered", isHome, isNewHere: game.isNewHere });
+}
+
+function enterStairwell(game: Game, panelki: Panelki, stairwell: number) {
   const isNew = panelki.stairwells[stairwell] === null;
   const place = panelki.stairwells[stairwell] ?? buildStairs(game, panelki, stairwell);
   panelki.stairwell = stairwell;
@@ -154,8 +198,6 @@ export function goInside(game: Game, stairwell: number) {
   Object.assign(game.player, HALL, { angle: Math.PI, size: HOUSE_SCALE });
   if (isNew) placeStairRobots(game);
   startFloor(game);
-  const isHome = stairwellOf(findFlat(panelki, "home")) === stairwell;
-  game.events.push({ type: "houseEntered", isHome, isNewHere: game.isNewHere });
 }
 
 export function goOutside(game: Game) {
@@ -172,10 +214,80 @@ export function goOutside(game: Game) {
   Object.assign(game.player, { x, y, angle, size: 1 });
   startFloor(game);
   game.events.push({ type: "houseLeft" });
-  const isFirstTimeWithKey = panelki.hasKey && !game.liftPowered;
-  if (!isFirstTimeWithKey) return;
-  game.liftPowered = true;
+  if (!panelki.hasKey || panelki.isYardAwake) return;
+  panelki.isYardAwake = true;
   wakeTheYard(game);
+}
+
+/* ---------- the basement ---------- */
+
+/* The steel door in the hall. */
+export function canGoDownstairs({ panelki, player }: Game): boolean {
+  if (!panelki || panelki.stairwell === null) return false;
+  return canReach(player, BASEMENT_DOOR, BASEMENT_DOOR_REACH);
+}
+
+/* Null if it's locked. All the others are open, because nobody has anything worth stealing. */
+export function basementBelow({ panelki }: Game): { house: number; entrance: number } | null {
+  const { stairwell, hasKey } = panelki!;
+  const house = houseOf(stairwell!);
+  const isLocked = house === findFlat(panelki!, "caretaker").house && !hasKey;
+  return isLocked ? null : { house, entrance: entranceOf(stairwell!) };
+}
+
+export function goDownstairs(game: Game, house: number, entrance: number) {
+  const panelki = game.panelki!;
+  panelki.stairwells[panelki.stairwell!] = rememberPlace(game);
+  panelki.stairwell = null;
+  const place = panelki.basements[house] ?? buildBasement(game, panelki, house, entrance);
+  panelki.basement = house;
+  goTo(game, place);
+  Object.assign(game.player, footOfStairs(entrance), { angle: Math.PI / 2, size: HOUSE_SCALE });
+  const isWayDown = game.exit !== NO_EXIT;
+  if (isWayDown && !panelki.isBasementAwake) {
+    panelki.isBasementAwake = true;
+    wakeTheBasement(game, entrance);
+  }
+  startFloor(game);
+  game.events.push({ type: "basementEntered" });
+}
+
+/* The stairs the player is standing at, counted through all the houses. */
+export function entranceUpstairs({ panelki, player }: Game): number | null {
+  if (!panelki || panelki.basement === null) return null;
+  const entrance = entranceAt(player.x);
+  const isClose = canReach(player, stairDoor(entrance), BASEMENT_DOOR_REACH);
+  return isClose ? stairwellOf({ house: panelki.basement, entrance }) : null;
+}
+
+export function goUpstairs(game: Game, stairwell: number) {
+  const panelki = game.panelki!;
+  panelki.basements[panelki.basement!] = rememberPlace(game);
+  panelki.basement = null;
+  enterStairwell(game, panelki, stairwell);
+  Object.assign(game.player, { x: BASEMENT_DOOR.x, y: BASEMENT_DOOR.y + 0.3, angle: Math.PI });
+  startFloor(game);
+}
+
+/* The exit is as far as possible from the entrance the caretaker lives at. */
+function buildBasement(game: Game, panelki: Panelki, house: number, entrance: number): PlaceMemory {
+  const random = createRandom(game.levelSeed * 61 + house * 19 + 7);
+  const level = createBasement(random);
+  const props = furnishBasement(house, game.levelSeed, random);
+  const items = suppliesIn(random).map(({ kind, place }) => ({ id: game.nextId++, kind, ...place }));
+  const hasWayDown = house === findFlat(panelki, "caretaker").house;
+  const exit = hasWayDown ? farEnd(entrance) : NO_EXIT;
+  return { level, exit, robots: [], items, wrecks: [], props, seenTiles: new Set() };
+}
+
+function wakeTheBasement(game: Game, entrance: number) {
+  const places = hidingPlaces(entrance);
+  for (const [kind, count] of Object.entries(PANELKI.basementRobots) as [RobotKind, number][]) {
+    for (let index = 0; index < count && places.length > 0; index++) {
+      const [place] = places.splice(Math.floor(game.random() * places.length), 1);
+      game.robots.push(createRobot(game, kind, place));
+    }
+  }
 }
 
 function buildStairs(game: Game, { flats }: Panelki, stairwell: number): PlaceMemory {
@@ -235,11 +347,12 @@ export function canTakeKey({ panelki, player, props }: Game): boolean {
 }
 
 export function takeKey(game: Game) {
-  game.panelki!.hasKey = true;
+  const panelki = game.panelki!;
+  panelki.hasKey = true;
+  /* Somebody has heard it jingle, and comes up to have a look. */
+  panelki.visitorsAt = game.time + PANELKI.visitorsAfterKey;
+  game.liftPowered = true;
   game.props = game.props.filter((prop) => prop.kind !== "key");
-  /* The player doesn't have to wonder about the locked door any more. */
-  const basement = game.snow!.places.find((place) => place.id === "basement")!;
-  basement.isFound = true;
   game.events.push({ type: "keyFound" });
 }
 

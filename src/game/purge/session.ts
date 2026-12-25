@@ -2,10 +2,9 @@
 
 import { TERMINAL } from "./config";
 import { Effects } from "./effects";
-import { createGame, updateGame } from "./game";
-import type { Yesterday } from "./recording";
+import { updateGame } from "./game";
 import { playEventSounds } from "./sounds";
-import type { ChanMood, Game, GameEvent, HitMethod, Input, LastEnding } from "./types";
+import type { Game, GameEvent, HitMethod, Input, LastEnding } from "./types";
 import { Voice } from "./voice";
 
 const STEP_SECONDS = 1 / 60;
@@ -21,23 +20,21 @@ export interface SessionUpdate {
 }
 
 export class Session {
-  readonly game: Game;
   readonly effects: Effects;
   readonly voice = new Voice();
   /* Development only: plays instead of the user. */
   autoPlay: ((game: Game, seconds: number) => Input) | null = null;
+  /* Somebody has just said something, and wants to finish. The next line has to wait for this many seconds. */
+  waitsBeforeTalking = 0;
+  private waitingLine: string | null = null;
   private unusedTime = 0;
   private pauseLeft = 0;
 
   constructor(
-    seed: number,
-    mood: ChanMood,
+    readonly game: Game,
     reducedMotion: boolean,
-    yesterday: Yesterday | null = null,
     readonly lastEnding: LastEnding | null = null,
-    knowsHerName = false,
   ) {
-    this.game = createGame(seed, 0, mood, yesterday, lastEnding, knowsHerName);
     this.effects = new Effects(reducedMotion);
   }
 
@@ -57,7 +54,19 @@ export class Session {
       updateGame(this.game, input, STEP_SECONDS);
       this.handleEvents(update);
     }
+    this.holdBackLine(update, seconds);
     return update;
+  }
+
+  private holdBackLine(update: SessionUpdate, seconds: number) {
+    this.waitsBeforeTalking -= seconds;
+    if (this.waitsBeforeTalking > 0) {
+      this.waitingLine = update.line ?? this.waitingLine;
+      update.line = null;
+      return;
+    }
+    update.line ??= this.waitingLine;
+    this.waitingLine = null;
   }
 
   private handleEvents(update: SessionUpdate) {

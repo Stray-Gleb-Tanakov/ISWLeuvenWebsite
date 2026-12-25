@@ -10,7 +10,7 @@ import { canGoBack, canGoHome, canRing, DOORBELL, HOME } from "./morning";
 import { answerPhone } from "./phones";
 import { createRobot } from "./spawn";
 import { enterSpecialFloor, goDown } from "./specialFloors";
-import { FRAME, hold, press } from "./testRoom";
+import { FRAME, hold, press, THROUGH_THE_DOOR } from "./testRoom";
 import { TestPlayer } from "./testPlayer";
 import type { Game, GameEvent } from "./types";
 import { Voice } from "./voice";
@@ -34,7 +34,7 @@ function beatNexus(spare: boolean, seed = 3): Game {
 const goToExit = (game: Game) => {
   const { x, y } = game.exit;
   Object.assign(game.player, { x: x + 0.5, y: y + 0.5, z: floorAt(game.level, x + 0.5, y + 0.5) });
-  press(game, {});
+  hold(game, {}, THROUGH_THE_DOOR);
 };
 
 describe("after NEXUS", () => {

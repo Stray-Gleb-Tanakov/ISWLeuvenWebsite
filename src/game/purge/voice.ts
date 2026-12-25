@@ -101,11 +101,14 @@ const LINES = {
   groundInSight: ["is that... snow? there's no snow in a BASEMENT.", "bend your knees. do you have knees?"],
   snow: ["wh-re are you? i d-n't have a floor for th- ... -an't see y- ... st-y w-rm, ok-"],
   powerReturns: ["...hello? HELLO? oh. there you are. i wasn't worried."],
-  lampsExplained: ["follow the lamps. they go to the door. walk FAST. everything out there heard that engine."],
+  lampsExplained: [
+    "follow the pipe. it's warm now. i don't know where it ends. it isn't on my map. " +
+      "walk FAST. everything out there heard that pump.",
+  ],
   windRises: ["here comes the wind. you won't see them. they'll be fine.", "white. just white. good luck."],
   moonOpens: ["don't wave at it.", "that's not the moon. don't look so surprised.", "it can see you too, you know."],
   freezing: ["your fingers are blue. find a heater. or break something warm.", "you're getting slow. and quiet. and cold."],
-  panelki: ["wh-re did you g- ... th-t door isn't on my m-p. th-re's n-thing ther- ... -ello?"],
+  panelki: ["wh-re did you g- ... th-t pipe isn't on my m-p. th-re's n-thing ther- ... -ello?"],
   duel: ["...i didn't make this room. there's no light in here. there's something next to the switch."],
   offClicks: ["that CLICK. behind you. TURN AROUND.", "it's behind you. it's always behind you."],
   offCaught: [
@@ -287,7 +290,7 @@ export class Voice {
     }
     if (game.time < this.silentUntil && event.type !== "phoneAnswered") return null;
 
-    if (event.type === "doorAnswers") {
+    if (event.type === "doorAnswers" || event.type === "intercomAnswers") {
       this.quietUntil = game.time + PAUSE - 1;
       return event.line;
     }

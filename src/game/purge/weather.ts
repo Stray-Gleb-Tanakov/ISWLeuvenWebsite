@@ -1,13 +1,15 @@
-/* The weather in the snow. The wind always comes from the door: whoever walks into it finds the way in.
-   The cold creeps up on the player, and at the end it bites. Heaters help, and so does standing behind
+/* The weather in the snow. The wind always comes from where the pipe goes: whoever walks into it finds a way
+   out. The cold creeps up on the player, and at the end it bites. Heaters help, and so does standing behind
    something, out of the wind. */
 
 import { damagePlayer } from "./damage";
-import { angleTo, castRay, distanceBetween } from "./geometry";
-import { isInHouse, isWarmHere } from "./indoors";
+import { angleTo, castRay, distanceBetween, platformAt } from "./geometry";
+import { isInBasement, isInHouse, isWarmHere } from "./indoors";
+import { isAtWarmPipe } from "./pipes";
 import { chestOf } from "./player";
 import type { Game, Point } from "./types";
 import { PANELKI, SNOW_FLOOR, WIND } from "./specialConfig";
+import { whiteoutOf } from "./whiteout";
 
 const COLDEST = 100;
 
@@ -64,7 +66,9 @@ function isOutOfTheWind({ level, player, snow }: Game): boolean {
 /* How the wind moves the player, in tiles per second. */
 export function windPush(game: Game): Point {
   const { snow, player } = game;
-  if (!snow || isInHouse(game)) return { x: 0, y: 0 };
+  /* On the pipe over the road it's hard enough already. */
+  const isOnPipe = platformAt(game.level, player) !== null;
+  if (!snow || isInHouse(game) || isOnPipe) return { x: 0, y: 0 };
   const { angle, strength } = snow.wind;
   const speed = WIND.push * strength * (1 - snow.shelter) * (player.crouching ? 0.4 : 1);
   return { x: Math.cos(angle) * speed, y: Math.sin(angle) * speed };
@@ -83,7 +87,7 @@ function updateCold(game: Game, seconds: number) {
   const kills = game.kills - snow.killsBefore;
   snow.killsBefore = game.kills;
   const wasFreezing = snow.cold > SNOW_FLOOR.warnsAt;
-  const change = isWarmHere(game) ? -SNOW_FLOOR.warmsUp : coolingSpeed(game);
+  const change = changeOfCold(game);
   const cold = snow.cold + change * seconds - kills * SNOW_FLOOR.warmthPerKill;
   snow.cold = Math.max(0, Math.min(COLDEST, cold));
   if (!wasFreezing && snow.cold > SNOW_FLOOR.warnsAt) game.events.push({ type: "freezing" });
@@ -92,12 +96,21 @@ function updateCold(game: Game, seconds: number) {
   damagePlayer(game, SNOW_FLOOR.biteDamage, game.player, "the cold");
 }
 
+/* Per second. Next to a warm pipe nobody freezes, but it isn't a heater either. */
+function changeOfCold(game: Game): number {
+  if (isWarmHere(game)) return -SNOW_FLOOR.warmsUp;
+  if (isInBasement(game)) return -PANELKI.basementWarmsUp;
+  if (!isInHouse(game) && isAtWarmPipe(game)) return -SNOW_FLOOR.pipeWarmsUp;
+  return coolingSpeed(game);
+}
+
 function coolingSpeed(game: Game): number {
   const { snow, time } = game;
   const { coolsDown, extraColdInGust, lessColdInShelter } = SNOW_FLOOR;
   if (isInHouse(game)) return coolsDown * PANELKI.coldOnStairs;
   const fromGust = 1 + blizzardStrength(time) * extraColdInGust;
-  return coolsDown * fromGust * (1 - snow!.shelter * lessColdInShelter);
+  const inStorm = 1 + whiteoutOf(game) * SNOW_FLOOR.extraColdInStorm;
+  return coolsDown * fromGust * inStorm * (1 - snow!.shelter * lessColdInShelter);
 }
 
 /* Something makes the player warmer or colder at once. */

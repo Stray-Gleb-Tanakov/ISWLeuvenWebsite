@@ -76,10 +76,14 @@ const GLOWING_PROPS: Prop["kind"][] = [
   "keypad",
   "swordStone",
   "homeDoor",
-  "hallDoor",
   "doorbell",
   "stove",
   "key",
+  "train",
+  "cinema",
+  "cats",
+  "piano",
+  "laundry",
 ];
 
 /* Up are stairs, down is a lift. The door in the morning is the one from the storm. */
@@ -102,6 +106,15 @@ export function dogSprite(game: Game, dog: Dog): SpriteOptions {
   };
 }
 
+/* The things down there are never quite still. */
+function hasMovedInBasement({ kind }: Prop, time: number): boolean {
+  if (kind === "laundry") return Math.sin(time * 0.9) > 0.2;
+  if (kind === "train") return time % 3 > 1.5;
+  if (kind === "cinema") return Math.sin(time * 5) + Math.sin(time * 7.3) > 1.2;
+  /* One long blink. */
+  return kind === "cats" && time % 4.6 < 0.5;
+}
+
 /* Everything except for the height of the floor under it. */
 export function propSprite(game: Game, prop: Prop): SpriteOptions {
   const sprite = PROP_SPRITES[prop.kind];
@@ -115,7 +128,14 @@ export function propSprite(game: Game, prop: Prop): SpriteOptions {
   const isCold = prop.kind === "stove" && !isRoomLit(game, prop);
   const isBlinkingOff = prop.kind === "mast" && game.time % 2 > 1;
   const isSecond =
-    isOff || isRunning || isOpened || isPulled || isDark || isSwingingBack || isCold;
+    isOff ||
+    isRunning ||
+    isOpened ||
+    isPulled ||
+    isDark ||
+    isSwingingBack ||
+    isCold ||
+    hasMovedInBasement(prop, game.time);
   return {
     ...sprite,
     rows: sprite.frames[isSecond ? 1 : 0],

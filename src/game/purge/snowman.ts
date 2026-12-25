@@ -11,8 +11,9 @@ import { SNOWMAN } from "./specialConfig";
 
 /* Where the player should go next. */
 export function snowmanPointsAt(game: Game): Point {
+  /* The basement under the caretaker is also the way down. */
+  if (game.panelki) return houseWithTheKey(game.panelki);
   const door = { x: game.exit.x + 0.5, y: game.exit.y + 0.5 };
-  if (game.panelki) return game.panelki.hasKey ? door : houseWithTheKey(game.panelki);
   if (game.snow!.poweredAt !== null) return door;
   return findGenerator(game) ?? door;
 }

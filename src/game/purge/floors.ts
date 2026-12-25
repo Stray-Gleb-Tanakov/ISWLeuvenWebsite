@@ -109,6 +109,7 @@ export function clearFloor(game: Game, floor: number) {
     fansOffUntil: 0,
     lightsUntil: 0,
     special: null,
+    passage: null,
     morning: null,
     heap: null,
     vault: null,

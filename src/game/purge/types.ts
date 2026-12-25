@@ -292,13 +292,12 @@ export interface SnowPlace extends Point {
     | "busStop"
     | "lake"
     | "racks"
-    | "door"
+    | "pipe"
     | "generator"
     | "courtyard"
     | "swing"
     | "street"
-    | "kiosk"
-    | "basement";
+    | "kiosk";
   radius: number;
   isFound: boolean;
 }
@@ -455,7 +454,23 @@ export interface Panelki extends Estate {
   courtyard: PlaceMemory | null;
   /* Null as long as the player hasn't been in there. */
   stairwells: (PlaceMemory | null)[];
+  /* The house whose basement the player is in, or null. */
+  basement: number | null;
+  /* For every house. */
+  basements: (PlaceMemory | null)[];
+  thingsSeen: BasementThing[];
+  /* The robots in the yard, and those in the basement, know that somebody has the key. */
+  /* The one the player is typing on. call: it's ringing, and line is what somebody will say, or null. */
+  intercom: { stairwell: number; call: { line: string | null; answersAt: number } | null } | null;
+  /* How often the player has rung at flats that don't exist, and at their own. */
+  wrongNumbers: number;
+  callsHome: number;
+  isYardAwake: boolean;
+  isBasementAwake: boolean;
 }
+
+/* What people keep in the basement: one of these per house. */
+export type BasementThing = "laundry" | "train" | "cinema" | "piano" | "cats" | "suitcase";
 
 export type HeapAttack =
   | "bolts"
@@ -516,6 +531,27 @@ export interface WayUp {
   hasBadge: boolean;
   /* Wrecks that got up again on this floor. */
   risen: number;
+}
+
+/* What the player sees between two places. dark: a staircase. */
+export type PassageKind = "lift" | "dark" | "frontDoor";
+
+/* floor: to the next one, whatever that is. The others are all in the courtyard. */
+export type PassageGoal =
+  | { type: "floor" }
+  | { type: "stairwell"; stairwell: number }
+  | { type: "yard" }
+  | { type: "basement"; house: number; entrance: number };
+
+/* The player is on their way out, or has just come in. */
+export interface Passage {
+  kind: PassageKind;
+  goal: PassageGoal;
+  /* The front door the player walks through. */
+  door: Point | null;
+  isArriving: boolean;
+  /* Seconds. */
+  time: number;
 }
 
 /* A floor as the player left it. */
@@ -632,15 +668,17 @@ export interface Prop extends Point {
     | "swordStone"
     | "homeDoor"
     | "doorbell"
-    /* The front door of an apartment block, from the inside. */
-    | "hallDoor"
     | "radiator"
     | "stove"
     | "kitchenTable"
     | "key"
     | "swing"
     | "birch"
-    | "sled";
+    | "sled"
+    | "shelf"
+    | "boxes"
+    | "bicycle"
+    | BasementThing;
 }
 
 /* The end of the ethernet cable, while it is stuck in something. */
@@ -826,6 +864,9 @@ export type GameEvent =
   /* isNewHere: the last player died at home, and this one has never lived there. */
   | { type: "houseEntered"; isHome: boolean; isNewHere: boolean }
   | { type: "houseLeft" }
+  | { type: "liftDoors"; isShutting: boolean }
+  | { type: "stairsTaken" }
+  | { type: "frontDoorOpens" }
   | ({ type: "knocks" } & Point)
   | ({ type: "doorAnswers"; line: string } & Point)
   | ({ type: "nobodyAnswers" } & Point)
@@ -837,6 +878,16 @@ export type GameEvent =
   | ({ type: "televisionTalks" } & Point)
   | { type: "keyFound" }
   | { type: "blockLiftRefused" }
+  | { type: "intercomOpens" }
+  | ({ type: "intercomRings" } & Point)
+  | ({ type: "intercomAnswers"; line: string } & Point)
+  | { type: "intercomSilent" }
+  | { type: "basementLocked" }
+  | { type: "basementEntered" }
+  | { type: "basementThingSeen"; id: BasementThing; isNewHere: boolean }
+  | ({ type: "basementThingUsed"; id: BasementThing; isNewHere: boolean } & Point)
+  /* It's making the noise it always makes. */
+  | ({ type: "basementSound"; id: BasementThing } & Point)
   | ({ type: "callerSpeaks"; line: string } & Point)
   | ({ type: "callerRings"; isHeard: boolean } & Point3)
   | ({ type: "kettleWhistles" } & Point3)
@@ -864,6 +915,8 @@ export type GameEvent =
   | { type: "sudo" }
   | { type: "liftPowered" }
   | { type: "floorEntered"; floor: number }
+  /* The player leaves a floor. save is everything the browser has to keep. */
+  | { type: "runSaved"; save: string }
   | { type: "chanHelps" }
   | { type: "torchDies" }
   | { type: "torchReturns" }
@@ -995,6 +1048,8 @@ export interface Game {
   hasMetYesterday: boolean;
   /* Set on the floors between the numbered ones. game.floor is then still the one before it. */
   special: SpecialFloor | null;
+  /* Only for a moment, between two places. */
+  passage: Passage | null;
   /* What the robots know about the player. */
   notes: Notes;
   /* What ISW-Chan tells on the quiet floor. */

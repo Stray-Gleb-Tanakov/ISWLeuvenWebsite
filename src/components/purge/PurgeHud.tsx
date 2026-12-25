@@ -1,6 +1,7 @@
 import ChanReaction from "./ChanReaction";
 import NoSignal from "./NoSignal";
 import StyleMeter from "./StyleMeter";
+import Intercom from "./Intercom";
 import TerminalConsole from "./TerminalConsole";
 import Whiteboard from "./Whiteboard";
 import {
@@ -22,11 +23,15 @@ import { flatInReach } from "@/game/purge/knocking";
 import { isDecoy } from "@/game/purge/off";
 import { lockerInReach, maxDashes } from "@/game/purge/player";
 import { phoneInReach } from "@/game/purge/phones";
+import { thingNearby } from "@/game/purge/basementThings";
+import { intercomInReach } from "@/game/purge/intercom";
 import { canGoBack, canGoHome, canRing } from "@/game/purge/morning";
 import {
+  canGoDownstairs,
   canGoOutside,
   canTakeKey,
   currentStorey,
+  entranceUpstairs,
   isAtBlockLift,
   panelkiObjective,
   stairwellInReach,
@@ -34,7 +39,7 @@ import {
 import { isPeaceful } from "@/game/purge/peace";
 import { canInterruptStory } from "@/game/purge/quietFloor";
 import { isAtGenerator, isOutOfReach, snowObjective } from "@/game/purge/snowPlaces";
-import type { Game, Player, Robot } from "@/game/purge/types";
+import type { BasementThing, Game, Player, Robot } from "@/game/purge/types";
 import { canGuessNumber, canPullSword } from "@/game/purge/vault";
 
 const LOW_HEALTH = 30;
@@ -104,6 +109,11 @@ const LivingHud = ({ game, announcement, keyLabel }: Omit<PurgeHudProps, "line">
         <TerminalConsole game={game} />
       </div>
     )}
+    {game.panelki?.intercom && (
+      <div className="pointer-events-auto">
+        <Intercom game={game} />
+      </div>
+    )}
   </>
 );
 
@@ -123,6 +133,7 @@ function placeName(game: Game): string {
   const { special, floor, wayUp, panelki } = game;
   if (special === "lift") return "between floors";
   if (panelki) {
+    if (panelki.basement !== null) return `basement of house ${panelki.basement + 1}`;
     if (panelki.stairwell === null) return "courtyard";
     return `${addressOf(panelki.stairwell)}, floor ${currentStorey(game) + 1}`;
   }
@@ -228,10 +239,26 @@ function actionHint(game: Game, useKey: string): string | null {
   return lockerInReach(game) ? `[${useKey}] open` : null;
 }
 
+const THING_HINTS: Record<BasementThing, string> = {
+  laundry: "fold a shirt",
+  train: "stop the train",
+  cinema: "sit down",
+  piano: "play something",
+  cats: "pet the cats. all of them",
+  suitcase: "lift the suitcase",
+};
+
 function panelkiHint(game: Game, useKey: string): string | null {
+  if (game.panelki!.intercom) return null;
+  if (intercomInReach(game) !== null) return `[${useKey}] the intercom`;
   const stairwell = stairwellInReach(game);
   if (stairwell !== null) return `[${useKey}] go in: ${addressOf(stairwell)}`;
+  if (canGoDownstairs(game)) return `[${useKey}] the basement`;
   if (canGoOutside(game)) return `[${useKey}] go outside`;
+  const upstairs = entranceUpstairs(game);
+  if (upstairs !== null) return `[${useKey}] go up: entrance ${entranceOf(upstairs) + 1}`;
+  const thing = thingNearby(game);
+  if (thing) return `[${useKey}] ${THING_HINTS[thing]}`;
   if (canTakeKey(game)) return `[${useKey}] take the key`;
   const flat = flatInReach(game);
   if (flat && !game.panelki!.talk) {

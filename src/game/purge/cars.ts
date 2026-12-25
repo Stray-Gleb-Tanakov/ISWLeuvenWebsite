@@ -2,6 +2,7 @@
    passes by, and as soon as somebody stands on the road, there is one on its way to them. */
 
 import { killPlayer, destroyRobot } from "./damage";
+import { YARD_HEIGHT, YARD_WIDTH } from "./courtyard";
 import { distanceBetween } from "./geometry";
 import { isOutside } from "./indoors";
 import { floorAt } from "./level";
@@ -47,10 +48,11 @@ export const streetOf = (car: Car): Street => STREETS[car.street];
 
 export function updateCars(game: Game, seconds: number) {
   const { panelki } = game;
-  if (!panelki || !isOutside(game)) return;
+  if (!panelki) return;
   for (const car of panelki.cars) drive(game, car, seconds);
-  panelki.cars = panelki.cars.filter((car) => !hasLeft(game, car));
+  panelki.cars = panelki.cars.filter((car) => !hasLeft(car));
   sendCars(game, panelki);
+  if (!isOutside(game)) return;
   if (game.status !== "playing") return;
   sendCarToPlayer(game, panelki);
   noticeRoad(game);
@@ -58,9 +60,7 @@ export function updateCars(game: Game, seconds: number) {
 
 /* ---------- where they come from ---------- */
 
-function lengthOf(game: Game, street: Street): number {
-  return street.isHorizontal ? game.level.width : game.level.height;
-}
+const lengthOf = (street: Street) => (street.isHorizontal ? YARD_WIDTH : YARD_HEIGHT);
 
 function createCar(game: Game, street: number, lane: number, alongStreet: number): Car {
   const direction = laneDirection(STREETS[street], lane);
@@ -76,7 +76,7 @@ function sendCars(game: Game, panelki: Panelki) {
     panelki.nextCarAt[index] = game.time + pause;
     const lane = LANES[Math.floor(game.random() * LANES.length)];
     const isForward = laneDirection(street, lane) === 1;
-    const start = isForward ? -CAR.startsAt : lengthOf(game, street) + CAR.startsAt;
+    const start = isForward ? -CAR.startsAt : lengthOf(street) + CAR.startsAt;
     panelki.cars.push(createCar(game, index, lane, start));
   });
 }
@@ -107,10 +107,10 @@ function distanceAhead(car: Car, point: Point): number {
   return (along(street, point) - along(street, car)) * car.direction;
 }
 
-function hasLeft(game: Game, car: Car): boolean {
+function hasLeft(car: Car): boolean {
   const street = streetOf(car);
   const position = along(street, car);
-  const end = lengthOf(game, street) + CAR.startsAt;
+  const end = lengthOf(street) + CAR.startsAt;
   return car.direction === 1 ? position > end : position < -CAR.startsAt;
 }
 
@@ -118,6 +118,8 @@ function drive(game: Game, car: Car, seconds: number) {
   const street = streetOf(car);
   const position = along(street, car) + car.direction * CAR.speed * seconds;
   Object.assign(car, pointOnStreet(street, position, across(street, car)));
+  /* From inside they can only be seen. */
+  if (!isOutside(game)) return;
   makeCarSounds(game, car);
   for (const robot of game.robots) {
     if (robot.health > 0 && isHit(game, car, robot)) destroyRobot(game, robot, "car");

@@ -283,7 +283,17 @@ function beamThrough({ tilt, sides, stretch, halfView }: Camera): Float32Array {
   return beam;
 }
 
-export class Light {
+/* How bright something is, from 0 (black) to about 1. */
+export interface LightSource {
+  at(cell: number, distance: number, roomLight: number): number;
+}
+
+/* For the courtyard, as seen from a window. The flashlight doesn't get that far. */
+export const MOONLIGHT: LightSource = {
+  at: (_cell, distance, roomLight) => Math.min(1.05, roomLight * fadeWithDistance(distance, ROOM_LIGHT_RANGE)),
+};
+
+export class Light implements LightSource {
   private readonly beam: Float32Array;
   private readonly torch: number;
   /* Shots and sudo light up everything for a moment. */
@@ -295,7 +305,7 @@ export class Light {
     this.flash = effects.muzzleFlash * 0.45 + effects.sudoGlow * 0.6;
   }
 
-  /* From 0 (black) to about 1. roomLight is how bright that place is by itself. */
+  /* roomLight is how bright that place is by itself. */
   at(cell: number, distance: number, roomLight: number): number {
     const fromRoom = roomLight * fadeWithDistance(distance, ROOM_LIGHT_RANGE);
     const fromTorch = this.torch * this.beam[cell] * fadeWithDistance(distance, TORCH.range);

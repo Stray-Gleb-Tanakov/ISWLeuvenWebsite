@@ -7,8 +7,12 @@ import { HOUSE_COLORS } from "./houseFront";
 import { tileIndex, type Level } from "./level";
 import { isOnDigit } from "./pixelDigits";
 import type { Color } from "./screen";
+import { paintSteelDoor } from "./basementView";
 import { DOOR_LEAF, JAMB_WIDTH } from "./doorLeaf";
+import { FRONT_DOOR, paintDoorway, type DoorwayRay } from "./frontDoor";
+import { frontDoorAngle } from "./passage";
 import {
+  isBasementDoorTile,
   DOOR_HEIGHT,
   doorAtTile,
   doorTile,
@@ -24,7 +28,7 @@ import {
 } from "./stairwell";
 import type { Flat, Game, Point } from "./types";
 import { hashTile, plain, SNOW, type Paint } from "./walls";
-import { PANELKI } from "./specialConfig";
+import { HOUSE_SCALE, PANELKI } from "./specialConfig";
 
 const WHITEWASH: Color = [198, 194, 182];
 const CONCRETE: Color = [138, 134, 128];
@@ -76,6 +80,9 @@ export function paintHouseWall(game: Game, spot: HouseWallSpot, aboveFloor: numb
 
   const house = houseOf(game.panelki!.stairwell!);
   const storey = storeyOfRow(tileY);
+  if (isNorthOrSouth && isBasementDoorTile(tileX, tileY)) {
+    return paintSteelDoor(across, aboveFloor, null, HOUSE_COLORS[house]);
+  }
   if (isNorthOrSouth) return paintStairWall(house, spot, aboveFloor);
   if (isWindowTile(tileX, tileY)) return paintStairWindow(game.level, storey, across, aboveFloor);
   const isFromLanding = openX < tileX;
@@ -109,7 +116,9 @@ function paintStairWall(house: number, spot: StairWallSpot, aboveFloor: number):
   return plain("█", WHITEWASH, 0.62 + stain);
 }
 
-/* What's behind the window is always the same: night, and snow. */
+/* outsideView.ts draws the courtyard over this. */
+const NIGHT_GLASS: Paint = { glyph: "█", color: NIGHT, brightness: 0.75, glows: true, seesThrough: true };
+
 function paintStairWindow(level: Level, storey: number, across: number, aboveFloor: number): Paint {
   const isGlass = across > 0.12 && across < 0.88 && aboveFloor > 0.36 && aboveFloor < 1.12;
   if (!isGlass) return plain("█", WHITEWASH, aboveFloor < 0.36 ? 0.5 : 0.6);
@@ -117,11 +126,11 @@ function paintStairWindow(level: Level, storey: number, across: number, aboveFlo
   if (isFrame) return plain("█", WHITE, 0.8);
   if (isWindowBroken(level, storey)) {
     if (aboveFloor < 0.48) return plain("█", SNOW, 0.95);
-    return isInHole(storey, across, aboveFloor) ? plain("█", BLACK, 0.35) : plain("█", GLASS, 0.6);
+    return isInHole(storey, across, aboveFloor) ? NIGHT_GLASS : plain("█", GLASS, 0.6);
   }
   if (Math.abs(across - 0.5) < 0.025) return plain("█", WHITE, 0.8);
   const isFrost = aboveFloor < 0.52 + Math.sin(across * 17) * 0.05;
-  return { glyph: "█", color: isFrost ? SNOW : NIGHT, brightness: isFrost ? 0.55 : 0.75, glows: true };
+  return isFrost ? { glyph: "█", color: SNOW, brightness: 0.55, glows: true } : NIGHT_GLASS;
 }
 
 const HOLE_CORNERS = 11;
@@ -160,6 +169,42 @@ function paintMailboxes(across: number, aboveFloor: number): Paint {
   if (hash % 7 === 0) return plain("█", BLACK, 0.6);
   const isLetter = hash % 5 === 0 && row % 1 > 0.55 && row % 1 < 0.8;
   return isLetter ? plain("█", WHITE, 0.95) : plain("█", HOUSE_COLORS[0], 0.55);
+}
+
+/* ---------- the front door, from the inside ---------- */
+
+const WOOD: Color = [104, 74, 54];
+
+/* Two leaves with a window in each, a draught under them, and a button that hasn't worked for years. */
+export function paintHallDoor(game: Game, ray: DoorwayRay, spot: HouseWallSpot, aboveFloor: number): Paint {
+  const { left, right } = FRONT_DOOR;
+  const { across } = spot;
+  const doorway = paintDoorway(ray, {
+    angle: frontDoorAngle(game),
+    floor: 0,
+    doorHeight: DOOR_HEIGHT * HOUSE_SCALE,
+    paintLeaf: (onDoor, height) => paintHallLeaf(onDoor, height / HOUSE_SCALE),
+    paintBeyond: () => NIGHT_GLASS,
+  });
+  if (doorway) return doorway;
+  const isFrame = across > left - 0.04 && across < right + 0.04 && aboveFloor < DOOR_HEIGHT + 0.04;
+  if (isFrame) return paintDoorFrame();
+  return paintStairWall(houseOf(game.panelki!.stairwell!), spot, aboveFloor);
+}
+
+function paintHallLeaf(across: number, aboveFloor: number): Paint {
+  const isGap = Math.abs(across - 0.5) < 0.008;
+  if (isGap || aboveFloor < 0.012) return { glyph: "█", color: SNOW, brightness: 0.45, glows: true };
+  const fromMiddle = Math.abs(across - 0.5);
+  const isGlass = fromMiddle > 0.06 && fromMiddle < 0.24 && aboveFloor > 0.5 && aboveFloor < 0.78;
+  if (isGlass) {
+    const isFrost = aboveFloor < 0.55 + Math.sin(across * 40) * 0.02;
+    return isFrost ? { glyph: "█", color: SNOW, brightness: 0.55, glows: true } : NIGHT_GLASS;
+  }
+  const isHandle = fromMiddle > 0.025 && fromMiddle < 0.05 && aboveFloor > 0.38 && aboveFloor < 0.47;
+  if (isHandle) return plain("█", METAL, 1.1);
+  const isBoard = fromMiddle > 0.06 && fromMiddle < 0.24 && aboveFloor > 0.1 && aboveFloor < 0.34;
+  return plain("█", WOOD, isBoard ? 0.7 : 0.9);
 }
 
 /* ---------- the doors ---------- */
@@ -323,7 +368,7 @@ function paintKitchenWindow(across: number, aboveFloor: number): Paint {
   if (isCurtain) return plain("█", RED_LIGHT, (across * 22) % 1 < 0.4 ? 0.42 : 0.6);
   const isFrame = aboveFloor < 0.42 || aboveFloor > 0.98 || Math.abs(across - 0.6) < 0.02;
   if (isFrame) return plain("█", WHITE, 0.85);
-  return { glyph: "█", color: NIGHT, brightness: 0.75, glows: true };
+  return NIGHT_GLASS;
 }
 
 /* Behind this door is whoever is talking. */

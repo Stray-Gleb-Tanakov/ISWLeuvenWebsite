@@ -109,6 +109,16 @@ export function placeInKitchen(door: Door, depth: number, beside: number): Point
   };
 }
 
+/* A steel door in the north wall of the hall, with stairs down behind it. */
+const BASEMENT_COLUMN = STAIRS.left;
+export const BASEMENT_DOOR: Point = { x: BASEMENT_COLUMN + 0.5, y: NORTH_ROW + 0.15 };
+export const isBasementDoorTile = (x: number, y: number) => x === BASEMENT_COLUMN && y === NORTH_ROW - 1;
+
+/* The wall with the front door in it. */
+export function isFrontDoorTile(tileX: number, tileY: number): boolean {
+  return tileX === STAIRS.right + 1 && tileY === NORTH_ROW;
+}
+
 /* Right in front of the door, on the landing. */
 export function doorFront(door: Door): Point {
   return placeInKitchen(door, -1.02, 0);
@@ -154,7 +164,7 @@ export function createStairwell(
 ): Stairwell {
   const level = createLevel(WIDTH, HEIGHT);
   level.seam = { column: CORNER, row: MIDDLE_ROW, pitch: PITCH };
-  const props: Prop[] = [{ kind: "hallDoor", ...FRONT_DOOR_INSIDE }];
+  const props: Prop[] = [];
   const stairwell: Stairwell = { level, props };
   addHall(level);
   for (let storey = 0; storey < PANELKI.storeys; storey++) {

@@ -113,6 +113,9 @@ export const SNOW_FLOOR = {
   extraColdInGust: 0.9,
   lessColdInShelter: 0.55,
   warmsUp: 24,
+  pipeWarmsUp: 5,
+  /* In the storm at the end, without a warm pipe. Twice, three times as cold, and so on. */
+  extraColdInStorm: 5,
   warmthPerKill: 7,
   warnsAt: 72,
   biteDamage: 6,
@@ -288,6 +291,12 @@ export const PANELKI = {
   yardRobots: { auger: 3, caller: 2, plow: 1 },
   /* What is waiting outside, once the player has the key. */
   keyRobots: { auger: 4, caller: 2, kettle: 4, plow: 2 },
+  /* And who comes up the stairs, this many seconds later. */
+  visitorsAfterKey: 2.5,
+  /* On the way to the lift, in the dark. */
+  basementRobots: { kettle: 3, caller: 1, radiator: 1 },
+  /* It's warm down there. */
+  basementWarmsUp: 9,
 };
 
 /* Apartment blocks from the outside. In tiles. */

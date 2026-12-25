@@ -5,6 +5,7 @@ import { KEYS } from "@/game/purge/controls";
 import { houseOf } from "@/game/purge/flats";
 import { visitedFlat } from "@/game/purge/indoors";
 import { HELPLINES, STORIES, STORY_TITLES, type Story } from "@/game/purge/novella";
+import type { Place } from "@/game/purge/savedRun";
 import type { Game, SpecialFloor, UpgradeId } from "@/game/purge/types";
 import { formatTime } from "./PurgeHud";
 import { MOUSE_SPEED, type BestRun } from "./storage";
@@ -48,18 +49,38 @@ const Overlay = ({ children }: { children: ReactNode }) => (
   </div>
 );
 
+/* The special floors have no number. */
+const PLACE_NAMES: Record<SpecialFloor, string> = {
+  lift: "the lift",
+  shaft: "the bridge",
+  snow: "outside",
+  panelki: "the courtyard",
+  quiet: "the quiet floor",
+  duel: "a dark room",
+  archive: "the archive",
+  meeting: "the meeting room",
+  morning: "the way home",
+};
+
+function nameOf({ floor, special }: Place): string {
+  return special ? PLACE_NAMES[special] : `floor ${floor + 1}`;
+}
+
 interface TitleMenuProps {
   best: BestRun | null;
+  /* Where the last run was left. */
+  saved: Place | null;
   found: Story[];
   keyLabel: (code: string) => string;
   settings: ReactNode;
   onStart: () => void;
+  onCarryOn: () => void;
   onIntro: () => void;
   onExit: () => void;
 }
 
 export const TitleMenu = (props: TitleMenuProps) => {
-  const { best, found, keyLabel, settings, onStart, onIntro, onExit } = props;
+  const { best, saved, found, keyLabel, settings, onStart, onCarryOn, onIntro, onExit } = props;
   const walkKeys = [KEYS.forward, KEYS.left, KEYS.back, KEYS.right].map(keyLabel).join("");
   const controls = [
     [walkKeys, "run"],
@@ -99,8 +120,13 @@ export const TitleMenu = (props: TitleMenuProps) => {
         </div>
         <PhotosensitivityWarning />
         <div className="flex flex-wrap gap-3">
-          <button autoFocus onClick={onStart} className={PRIMARY_BUTTON}>
-            Start
+          {saved && (
+            <button autoFocus onClick={onCarryOn} className={PRIMARY_BUTTON}>
+              Carry on: {nameOf(saved)}
+            </button>
+          )}
+          <button autoFocus={!saved} onClick={onStart} className={saved ? SECONDARY_BUTTON : PRIMARY_BUTTON}>
+            {saved ? "Start over" : "Start"}
           </button>
           <button onClick={onIntro} className={SECONDARY_BUTTON}>
             Watch the intro
@@ -149,6 +175,9 @@ interface PauseMenuProps {
 export const PauseMenu = ({ settings, onResume, onExit }: PauseMenuProps) => (
   <Overlay>
     <p className="text-2xl text-foreground">paused</p>
+    <p className="text-sm text-muted-foreground">
+      Every lift saves the run. If you quit, you start this floor again. If you die, it's gone.
+    </p>
     <div className="flex gap-3">
       <button autoFocus onClick={onResume} className={PRIMARY_BUTTON}>
         Carry on
@@ -291,6 +320,7 @@ function placeOfDeath(game: Game): string {
   const { special, floor, panelki } = game;
   if (game.bodyFall?.isThrown) return "on the street";
   if (visitedFlat(game)) return "in somebody else's kitchen";
+  if (panelki && panelki.basement !== null) return "in somebody else's basement";
   if (panelki && panelki.stairwell !== null) return `on the stairs of house ${houseOf(panelki.stairwell) + 1}`;
   const name = special ? PLACES[special] : undefined;
   return name ?? `on floor ${floor + 1}`;

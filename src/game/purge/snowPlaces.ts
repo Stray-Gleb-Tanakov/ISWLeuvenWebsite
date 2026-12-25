@@ -1,9 +1,10 @@
-/* Finding things in the snow, and getting the power back. ISW-Chan can't reach the player out here until
+/* Finding things in the snow, and getting the boiler to work. ISW-Chan can't reach the player out here until
    the generator runs, so until then the player talks to themselves. */
 
 import { makeNoise, startHunting } from "./awareness";
 import { LOUDNESS } from "./config";
 import { distanceBetween } from "./geometry";
+import { distanceToPipe, isPipeWarm } from "./pipes";
 import { lightUp } from "./snowLevel";
 import { createRobot } from "./spawn";
 import type { Game, Point, RobotKind, SnowPlace } from "./types";
@@ -24,10 +25,16 @@ export function updatePlaces(game: Game, seconds: number) {
 
 export function noticePlaces(game: Game) {
   for (const place of game.snow!.places) {
-    if (place.isFound || distanceBetween(place, game.player) > place.radius) continue;
+    if (place.isFound || distanceTo(game, place) > place.radius) continue;
     place.isFound = true;
+    /* It isn't cold any more, and there is nothing to find out about it. */
+    if (place.id === "pipe" && isPipeWarm(game)) continue;
     game.events.push({ type: "placeFound", id: place.id });
   }
+}
+
+function distanceTo({ level, player }: Game, place: SnowPlace): number {
+  return place.id === "pipe" ? distanceToPipe(level, player) : distanceBetween(place, player);
 }
 
 export function isPlaceFound(game: Game, id: SnowPlace["id"]): boolean {
@@ -41,12 +48,12 @@ export function isOutOfReach({ special, snow }: Game): boolean {
   return special === "snow" && snow!.poweredAt === null;
 }
 
-/* What the player knows about getting back in. */
+/* What the player knows about getting out of here. */
 export function snowObjective(game: Game): string {
-  if (game.snow!.poweredAt !== null) return "follow the lamps";
-  if (isPlaceFound(game, "generator")) return "start the generator";
-  if (isPlaceFound(game, "door")) return "the door has no power";
-  return "find a way in";
+  if (game.snow!.poweredAt !== null) return "follow the warm pipe";
+  if (isPlaceFound(game, "generator")) return "start the boiler";
+  if (isPlaceFound(game, "pipe")) return "the pipe is cold. find the boiler";
+  return "find a way out of the snow";
 }
 
 /* ---------- the generator ---------- */
@@ -75,7 +82,7 @@ export function pullCord(game: Game) {
   wakeTheSnow(game);
 }
 
-/* One lamp after the other, all the way to the door. The last one opens it. */
+/* One lamp after the other, all along the pipe. When the last one is on, it's warm enough to go on. */
 function lightNextLamp(game: Game, poweredAt: number) {
   const snow = game.snow!;
   const lampsDue = Math.floor((game.time - poweredAt) / GENERATOR.lampPause);

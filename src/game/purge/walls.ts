@@ -13,6 +13,8 @@ export interface Paint {
   brightness: number;
   /* Lamps stay visible in the dark. */
   glows: boolean;
+  /* It's glass, with the real courtyard behind it. */
+  seesThrough?: boolean;
 }
 
 /* The RPG's floor colours (.fp-floor-0 to .fp-floor-5 in game.css). */

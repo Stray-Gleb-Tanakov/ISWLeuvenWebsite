@@ -14,17 +14,22 @@ import {
   UpgradeMenu,
 } from "@/components/purge/PurgeMenus";
 import {
+  forgetRun,
   hasSeenIntro,
   loadBestRun,
+  loadClosedTab,
   loadFoundEndings,
   loadLastEnding,
   loadMouseSpeed,
+  loadRun,
   loadYesterday,
   rememberFound,
   rememberIntro,
+  saveClosedTab,
   saveIfBest,
   saveLastEnding,
   saveMouseSpeed,
+  saveRun,
   saveYesterday,
 } from "@/components/purge/storage";
 import { useKeyLabels } from "@/components/purge/useKeyLabels";
@@ -33,8 +38,9 @@ import { moodOf } from "@/game/iswchan";
 import { loadMemory } from "@/game/memory";
 import { NEXUS_FLOOR, WEAPONS } from "@/game/purge/config";
 import { Controls } from "@/game/purge/controls";
+import { welcomeBack } from "@/game/purge/closedTab";
 import { DYING_TIME } from "@/game/purge/dying";
-import { chooseUpgrade } from "@/game/purge/game";
+import { chooseUpgrade, createGame } from "@/game/purge/game";
 import { INTRO_SPEED, introInput, setUpIntroScene } from "@/game/purge/introScene";
 import { drawMap } from "@/game/purge/mapView";
 import { Music } from "@/game/purge/music";
@@ -47,6 +53,7 @@ import {
 } from "@/game/purge/novella";
 import { isPeaceful } from "@/game/purge/peace";
 import { secondsToRead } from "@/game/purge/quietFloor";
+import { carryOn, placeInSave } from "@/game/purge/savedRun";
 import { drawScene } from "@/game/purge/scene";
 import {
   CELL_HEIGHT,
@@ -72,6 +79,8 @@ const MAX_FRAME_SECONDS = 0.1;
 /* Time to see what happened before the end screen covers it. */
 const ENDING_DELAY = 1500;
 const ANNOUNCEMENT_DURATION = 3000;
+/* Seconds that ISW-Chan gets to say hello to somebody who comes back. */
+const GREETING_TIME = 5.5;
 
 /* novella is the slideshow at the end. */
 type Phase = "intro" | "title" | "playing" | "paused" | "upgrade" | "novella" | "over";
@@ -86,15 +95,23 @@ function createSession(): Session {
   const seed = lastEnding?.seed ?? Math.floor(Math.random() * 2 ** 31);
   const mood = moodOf(loadMemory().affection);
   const knowsHerName = loadFoundEndings().includes("glass");
-  const session = new Session(seed, mood, prefersCalm(), loadYesterday(), lastEnding, knowsHerName);
+  const game = createGame(seed, 0, mood, loadYesterday(), lastEnding, knowsHerName);
+  const session = new Session(game, prefersCalm(), lastEnding);
   const shortcut = findShortcut(window.location);
   if (shortcut) takeShortcut(session.game, shortcut);
   return session;
 }
 
+/* The run from the last visit. Null if there is none, or if it can't be used any more. */
+function loadSession(): Session | null {
+  const save = loadRun();
+  const game = save && carryOn(save, loadYesterday());
+  return game ? new Session(game, prefersCalm()) : null;
+}
+
 /* The room behind the text of the intro. */
 function createIntroSession(): Session {
-  const session = new Session(1, "curious", prefersCalm());
+  const session = new Session(createGame(1), prefersCalm());
   setUpIntroScene(session.game);
   return session;
 }
@@ -179,6 +196,7 @@ const Purge = ({ onExit }: PurgeProps) => {
         );
         if (update.line) say(update.line);
         showAnnouncements(update.events, session.game.day);
+        keepRun(update.events);
         /* The walk home is long enough to load the pictures of the endings. */
         const isMorning = (event: GameEvent) => {
           return event.type === "specialFloorEntered" && event.special === "morning";
@@ -252,6 +270,19 @@ const Purge = ({ onExit }: PurgeProps) => {
     return () => window.clearTimeout(timer);
   }, [announcement]);
 
+  /* When the player leaves in the middle of a floor. */
+  useEffect(() => {
+    if (phase !== "playing" && phase !== "paused") return;
+    const remember = () => saveClosedTab(session.game);
+    window.addEventListener("pagehide", remember);
+    return () => window.removeEventListener("pagehide", remember);
+  }, [phase, session]);
+
+  const quit = () => {
+    saveClosedTab(session.game);
+    onExit();
+  };
+
   /* Keeps the page behind the game from scrolling. */
   useEffect(() => {
     const previous = document.body.style.overflow;
@@ -267,7 +298,23 @@ const Purge = ({ onExit }: PurgeProps) => {
     goTo("playing");
   };
 
+  const continueRun = () => {
+    const saved = loadSession();
+    if (!saved) {
+      start();
+      return;
+    }
+    const greeting = welcomeBack(saved.game, loadClosedTab(), Date.now());
+    setSession(saved);
+    if (greeting) {
+      say(greeting);
+      saved.waitsBeforeTalking = GREETING_TIME;
+    }
+    play();
+  };
+
   const start = () => {
+    forgetRun();
     const isFirstRun = phase === "title";
     const next = isFirstRun ? session : createSession();
     next.effects.reducedMotion = prefersCalm(); /* the title screen has the switch */
@@ -354,10 +401,12 @@ const Purge = ({ onExit }: PurgeProps) => {
         {phase === "title" && (
           <TitleMenu
             best={loadBestRun()}
+            saved={placeInSave(loadRun())}
             found={loadFoundEndings()}
             keyLabel={keyLabel}
             settings={settings}
             onStart={start}
+            onCarryOn={continueRun}
             onIntro={watchIntro}
             onExit={onExit}
           />
@@ -374,7 +423,7 @@ const Purge = ({ onExit }: PurgeProps) => {
         {phase === "novella" && novella && (
           <Novella {...novella} isCalm={prefersCalm()} onDone={endNovella} />
         )}
-        {phase === "paused" && <PauseMenu settings={settings} onResume={play} onExit={onExit} />}
+        {phase === "paused" && <PauseMenu settings={settings} onResume={play} onExit={quit} />}
         {phase === "upgrade" && (
           <UpgradeMenu choices={game.upgradeChoices} onChoose={pickUpgrade} />
         )}
@@ -393,6 +442,15 @@ const Purge = ({ onExit }: PurgeProps) => {
   );
 };
 
+/* The browser keeps the run from one floor to the next. Dying ends it at once, so closing the tab while
+   falling over doesn't help. */
+function keepRun(events: GameEvent[]) {
+  for (const event of events) {
+    if (event.type === "runSaved") saveRun(event.save);
+    if (event.type === "playerDied" || event.type === "won") forgetRun();
+  }
+}
+
 /* Listens to the keyboard and mouse, and pauses when the user presses Escape or leaves the page. */
 function useKeyboardAndMouse(
   gameRef: React.MutableRefObject<Game>,
@@ -403,8 +461,9 @@ function useKeyboardAndMouse(
 ) {
   useEffect(() => {
     const isPlaying = () => phaseRef.current === "playing";
-    /* While the player types on a terminal, the keys belong to the terminal. */
-    const isInControl = () => isPlaying() && !gameRef.current.openTerminal;
+    /* While the player types on a terminal or an intercom, the keys belong to that. */
+    const isTyping = () => gameRef.current.openTerminal || gameRef.current.panelki?.intercom;
+    const isInControl = () => isPlaying() && !isTyping();
     const controls = new Controls(canvasRef.current!, isInControl);
     controls.mouseSpeed = loadMouseSpeed();
     controls.attach();
@@ -444,13 +503,13 @@ function announcementFor(event: GameEvent, day: number): Omit<Announcement, "id"
     return { title: FLOOR_NAMES[event.floor], subtitle };
   }
   if (event.type === "specialFloorEntered" && event.special === "snow") {
-    return { title: "OUTSIDE", subtitle: "find a way back in. keep warm" };
+    return { title: "OUTSIDE", subtitle: "find somebody. keep warm" };
   }
   if (event.type === "specialFloorEntered" && event.special === "panelki") {
     return { title: "THE COURTYARD", subtitle: "somebody here has the key to the basement. knock" };
   }
   if (event.type === "keyFound") {
-    return { title: "THE KEY", subtitle: "the basement is on the other side of the yard" };
+    return { title: "THE KEY", subtitle: "it's for the basement of this house. all the way down" };
   }
   if (event.type === "specialFloorEntered" && event.special === "duel") {
     return { title: "OFF", subtitle: "it's only there when the light isn't" };

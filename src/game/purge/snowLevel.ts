@@ -3,7 +3,9 @@
 
 import { createBus } from "./bus";
 import { countStepsTo, createRandom, distanceBetween, stepsAt } from "./geometry";
+import { buildBoilerHouse } from "./boilerHouse";
 import { createLevel, setTile, tileIndex, type Level } from "./level";
+import { layPipe } from "./pipes";
 import { createRobot, dropItem } from "./spawn";
 import { createTerrain, terrainHeight, type Terrain } from "./terrain";
 import type { Game, ItemKind, Point, Prop, RobotKind, Snow, SnowPlace } from "./types";
@@ -25,7 +27,7 @@ export interface SnowPlan {
   lake: Point;
   racks: Point;
   heaters: Point[];
-  /* From the generator to the door. */
+  /* Along the pipe, from the boiler to where it goes into the storm. */
   lamps: Point[];
 }
 
@@ -79,7 +81,8 @@ function findPlaces({ start, exit, generator, busStop, lake, racks }: SnowPlan):
     place("lake", lake, LAKE_RADIUS),
     place("racks", racks, 6),
     place("generator", generator, 3.5),
-    place("door", exit, 4.5),
+    /* Found next to any part of the pipe. See snowPlaces.ts. */
+    place("pipe", exit, 3),
   ];
 }
 
@@ -94,7 +97,8 @@ export function createSnowLevel(seed: number): SnowPlan {
 function isEverythingReachable(plan: SnowPlan): boolean {
   const { level, start, exit, generator, busStop, lake, racks, heaters } = plan;
   const steps = countStepsTo(level, start);
-  const goals = [exit, generator, busStop, lake, racks, ...heaters];
+  const intoTheStorm = { x: SIZE - 5.5, y: exit.y + 1 };
+  const goals = [exit, intoTheStorm, generator, busStop, lake, racks, ...heaters];
   return goals.every((goal) => stepsAt(level, steps, goal) >= 0);
 }
 
@@ -103,9 +107,9 @@ function tryCreateLevel(random: () => number): SnowPlan {
     x: Math.floor(x + (random() - 0.5) * spread) + 0.5,
     y: Math.floor(y + (random() - 0.5) * spread) + 0.5,
   });
-  /* The door is north and the generator south, or the other way around. */
-  const isDoorNorth = random() < 0.5;
-  const northOrSouth = (north: number, south: number) => (isDoorNorth ? north : south);
+  /* The boiler is south and the pipe goes north, or the other way around. */
+  const isPipeNorth = random() < 0.5;
+  const northOrSouth = (north: number, south: number) => (isPipeNorth ? north : south);
   const start = around(14, 48, 14);
   const exit = around(80, northOrSouth(23, 73), 6);
   const mast = around(60, northOrSouth(76, 20), 8);
@@ -127,12 +131,14 @@ function tryCreateLevel(random: () => number): SnowPlan {
   flatten(terrain, lake, LAKE_RADIUS + 1);
   flatten(terrain, racks, 4);
   for (const point of [...heaters, ...lamps]) flatten(terrain, point, 1);
+  for (let x = exit.x; x < SIZE - 2; x += 3) flatten(terrain, { x, y: exit.y }, 2);
 
   const level = createSnowTiles(terrain);
   const plan = { level, start, exit, mast, generator, busStop, lake, racks, heaters, lamps };
   freezeLake(level, lake, random);
-  buildBunker(level, exit, "west");
   placeRacks(plan, random);
+  const pipeStart = buildBoilerHouse(level, generator, isPipeNorth);
+  layPipe(level, [pipeStart, ...besideLamps(lamps), cornerOf(exit), { x: SIZE, y: Math.floor(exit.y) }]);
   for (const heater of heaters) lightUp(level, heater, SNOW_FLOOR.heaterLight, SNOW_FLOOR.heaterRange);
   return plan;
 }
@@ -151,6 +157,13 @@ function lineOfLamps(from: Point, to: Point, random: () => number): Point[] {
       y: Math.floor(from.y + (to.y - from.y) * share + sideY * beside) + 0.5,
     };
   });
+}
+
+const cornerOf = ({ x, y }: Point): Point => ({ x: Math.floor(x), y: Math.floor(y) });
+
+/* The lamps stand along the pipe, not in it. Every second one is enough for its bends. */
+function besideLamps(lamps: Point[]): Point[] {
+  return lamps.filter((_, index) => index % 2 === 1).map(({ x, y }) => cornerOf({ x: x - 1, y }));
 }
 
 /* ---------- hills ---------- */
@@ -239,21 +252,6 @@ function placeBlock(level: Level, x: number, y: number, height: number) {
   const ground = level.floors[index];
   setTile(level, x, y, "#");
   level.floors[index] = ground + height;
-}
-
-/* A concrete box with the lift in it, open on one side. */
-const BUNKER_HEIGHT = 2.7;
-
-export function buildBunker(level: Level, exit: Point, openSide: "west" | "east") {
-  const exitX = Math.floor(exit.x);
-  const exitY = Math.floor(exit.y);
-  const backX = openSide === "west" ? exitX + 1 : exitX - 1;
-  const addWall = (x: number, y: number) => {
-    placeBlock(level, x, y, BUNKER_HEIGHT);
-    level.surfaces[tileIndex(level, x, y)] = "concrete";
-  };
-  for (const offset of [-2, -1, 0, 1, 2]) addWall(backX, exitY + offset);
-  for (const side of [-2, -1, 1, 2]) addWall(exitX, exitY + side);
 }
 
 /* Server racks that somebody left outside: a field of them in one place, and a few strays. */

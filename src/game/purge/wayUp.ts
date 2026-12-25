@@ -9,7 +9,9 @@ import { clearFloor, enterFloor, startFloor } from "./floors";
 import { countStepsTo, distanceBetween, hasLineOfSight, stepsAt } from "./geometry";
 import { floorAt } from "./level";
 import { openAtOnce } from "./metalDoors";
+import { arriveThrough } from "./passage";
 import { eyesOf } from "./player";
+import { saveRun } from "./savedRun";
 import { angleOfLongestView } from "./securityCameras";
 import { createRobot, dropItem, isArena } from "./spawn";
 import { enterSpecialFloor } from "./specialFloors";
@@ -46,9 +48,15 @@ function openStairs(game: Game) {
 /* One floor closer to home. */
 export function goUp(game: Game) {
   game.score += WAY_UP.scorePerFloor;
+  saveRun(game);
+  climbOn(game);
+}
+
+export function climbOn(game: Game) {
   if (game.floor === FLOOR_COUNT - 1 && !game.special) enterSpecialFloor(game, "meeting");
   else if (game.floor === 0) enterSpecialFloor(game, "morning");
   else climbTo(game, game.floor - 1);
+  arriveThrough(game, "dark");
 }
 
 /* ---------- the floors ---------- */

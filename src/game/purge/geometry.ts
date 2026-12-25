@@ -12,6 +12,7 @@ import {
   tileAt,
   tileIndex,
   type Level,
+  type Platform,
 } from "./level";
 import { layerOf, placeSeenFrom, shiftAtSeam, shiftOnTheWay } from "./seam";
 import type { Point, Point3 } from "./types";
@@ -278,6 +279,13 @@ export function moveAtAngle(
   return moveWithCollision(level, mover, moveX, moveY, body);
 }
 
+export function platformAt({ platforms }: Level, { x, y }: Point): Platform | null {
+  const platform = platforms.find(({ left, right, top, bottom }) => {
+    return x > left && x < right && y > top && y < bottom;
+  });
+  return platform ?? null;
+}
+
 /* The floor under a body: the highest tile it touches that it could be standing on. */
 export function groundBelow(level: Level, mover: Point3, radius: number, heightAt = floorAt): number {
   let ground = heightAt(level, mover.x, mover.y);
@@ -286,6 +294,8 @@ export function groundBelow(level: Level, mover: Point3, radius: number, heightA
     if (!isSolid(level, corner.x, corner.y) && floor <= mover.z + STEP_HEIGHT) {
       ground = Math.max(ground, floor);
     }
+    const platform = platformAt(level, corner);
+    if (platform && platform.height <= mover.z + STEP_HEIGHT) ground = Math.max(ground, platform.height);
   }
   return ground;
 }
@@ -436,7 +446,9 @@ function isDiagonalFree(level: Level, fromX: number, fromY: number, x: number, y
     !isSolid(level, sideX, sideY) &&
     !isVoid(level, sideX, sideY) &&
     floorAt(level, sideX, sideY) <= highest;
-  return isFree(x, fromY) && isFree(fromX, y);
+  const corner = { x: Math.max(fromX, x), y: Math.max(fromY, y) };
+  const hasStand = level.posts.some((post) => post.x === corner.x && post.y === corner.y);
+  return !hasStand && isFree(x, fromY) && isFree(fromX, y);
 }
 
 /* Which side of a tile has a wall, as an offset, or null if none does. */

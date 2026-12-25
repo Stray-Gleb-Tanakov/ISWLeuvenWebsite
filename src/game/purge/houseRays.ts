@@ -9,8 +9,12 @@ import {
   rowAtHeight,
   type Camera,
 } from "./camera";
+import { isSlats } from "./basement";
+import { paintBasementCeiling, paintBasementFloor, paintBasementWall, slatsOn } from "./basementView";
 import { flatsOfStairwell } from "./flats";
+import { isInBasement } from "./indoors";
 import { DOOR_LEAF, doorAngle, JAMB_WIDTH, LEAF_THICKNESS } from "./doorLeaf";
+import { lookThrough } from "./frontDoor";
 import { furnitureOnTheWalls } from "./wallFurniture";
 import {
   paintClosedDoor,
@@ -18,6 +22,7 @@ import {
   paintDoorEdge,
   paintDoorFrame,
   paintDoorFront,
+  paintHallDoor,
   paintHouseCeiling,
   paintHouseFloor,
   paintHouseStep,
@@ -32,10 +37,12 @@ import {
   STAIR_STEPS,
   tileAt,
   tileIndex,
+  type Level,
 } from "./level";
+import { Panes } from "./outsideView";
 import { COLUMNS, ROWS } from "./screen";
 import { shiftAtSeam } from "./seam";
-import { DOOR_HEIGHT, doorTile, intoFlat, rightOfDoor } from "./stairwell";
+import { DOOR_HEIGHT, doorTile, intoFlat, isFrontDoorTile, rightOfDoor } from "./stairwell";
 import { lightOfTile } from "./torch";
 import type { Flat, Game, Point } from "./types";
 import type { Paint } from "./walls";
@@ -46,6 +53,10 @@ const MAX_TILES = 40;
 /* Walls that face north or south are a bit darker, so that corners stand out. */
 const SIDE_SHADE = 0.76;
 const ALMOST = 1e-4;
+
+interface HouseView extends WorldView {
+  panes: Panes;
+}
 
 /* A ray on its way through the house. */
 interface HouseRay {
@@ -75,13 +86,18 @@ export interface Panel {
   topHeight: number;
   /* across from 0 to 1, starting at "from". */
   paint: (across: number, height: number) => Paint;
+  /* Where the player can look through it. */
+  hasGap?: (across: number) => boolean;
   /* Only for the sides of a box: what it looks like from above. */
   paintLid?: (x: number, y: number) => Paint;
 }
 
-export function drawHouse(view: WorldView) {
+/* Returns the glass in the picture. What's behind it still has to be drawn. */
+export function drawHouse(view: WorldView): Panes {
+  const house: HouseView = { ...view, panes: new Panes() };
   const panels = findPanels(view.game);
-  for (let column = 0; column < COLUMNS; column++) drawColumn(view, column, panels);
+  for (let column = 0; column < COLUMNS; column++) drawColumn(house, column, panels);
+  return house.panes;
 }
 
 function createRay({ camera, game }: WorldView, column: number): HouseRay {
@@ -102,7 +118,7 @@ function createRay({ camera, game }: WorldView, column: number): HouseRay {
   };
 }
 
-function drawColumn(view: WorldView, column: number, panels: Map<number, Panel[]>) {
+function drawColumn(view: HouseView, column: number, panels: Map<number, Panel[]>) {
   const { level } = view.game;
   const ray = createRay(view, column);
   const stepX = ray.directionX < 0 ? -1 : 1;
@@ -127,7 +143,7 @@ function drawColumn(view: WorldView, column: number, panels: Map<number, Panel[]
       nextX += distancePerTileX;
       ray.tileX += stepX;
     }
-    if (!isSolid(level, ray.tileX, ray.tileY)) continue;
+    if (!isSolid(level, ray.tileX, ray.tileY) || isSlats(tileAt(level, ray.tileX, ray.tileY))) continue;
     drawWall(view, ray, isNorthOrSouth, stepX, stepY);
     return;
   }
@@ -143,6 +159,7 @@ function crossTile(view: WorldView, ray: HouseRay, leaving: number, panels: Pane
     .filter(({ distance }) => distance >= ray.distance - ALMOST && distance <= leaving + ALMOST)
     .sort((first, second) => first.distance - second.distance);
   for (const { panel, distance, across } of hits) {
+    if (panel.hasGap?.(across)) continue;
     crossFloor(view, ray, Math.max(ray.distance, distance));
     drawPanel(view, ray, panel, across);
     if (!panel.paintLid) continue;
@@ -191,6 +208,14 @@ function drawFlatPart(view: WorldView, ray: HouseRay, floor: number, ceiling: nu
   ray.distance = until;
 }
 
+function paintGround(game: Game, x: number, y: number): Paint {
+  return isInBasement(game) ? paintBasementFloor(x, y) : paintHouseFloor(game.level, x, y);
+}
+
+function paintAbove(game: Game, x: number, y: number): Paint {
+  return isInBasement(game) ? paintBasementCeiling(game.level, x, y) : paintHouseCeiling(game.level, x, y);
+}
+
 /* The first row whose middle is below this height. */
 function rowBelow(camera: Camera, height: number, distance: number): number {
   return Math.ceil(rowAtHeight(camera, height, Math.max(0.02, distance)) - 0.5);
@@ -206,7 +231,7 @@ function drawFloorPart(view: WorldView, ray: HouseRay, until: number) {
   for (let row = start; row < ray.bottom; row++) {
     const distance = distanceAtRow(camera, row, ray.floor);
     const { x, y } = pointAt(ray, distance);
-    drawPaint(view, ray.column, row, distance, paintHouseFloor(game.level, x, y), 0.14, ray.light);
+    drawPaint(view, ray.column, row, distance, paintGround(game, x, y), 0.14, ray.light);
   }
   ray.bottom = Math.min(ray.bottom, start);
 }
@@ -217,7 +242,7 @@ function drawCeilingPart(view: WorldView, ray: HouseRay, until: number) {
   for (let row = ray.top; row < end; row++) {
     const distance = distanceAtRow(camera, row, ray.ceiling);
     const { x, y } = pointAt(ray, distance);
-    drawPaint(view, ray.column, row, distance, paintHouseCeiling(game.level, x, y), 0.5, ray.light);
+    drawPaint(view, ray.column, row, distance, paintAbove(game, x, y), 0.5, ray.light);
   }
   ray.top = Math.max(ray.top, end);
 }
@@ -239,17 +264,17 @@ function drawOverhang(view: WorldView, ray: HouseRay, ceiling: number) {
   const end = Math.min(ray.bottom, rowBelow(camera, ceiling, ray.distance));
   const { x, y } = pointAt(ray, ray.distance);
   for (let row = ray.top; row < end; row++) {
-    const paint = paintHouseCeiling(game.level, x, y);
-    paint.brightness *= 0.85;
-    drawPaint(view, ray.column, row, ray.distance, paint, 0.5, ray.light);
+    const paint = paintAbove(game, x, y);
+    const shaded = { ...paint, brightness: paint.brightness * 0.85 };
+    drawPaint(view, ray.column, row, ray.distance, shaded, 0.5, ray.light);
   }
   ray.top = Math.max(ray.top, end);
 }
 
 /* ---------- walls ---------- */
 
-function drawWall(view: WorldView, ray: HouseRay, isNorthOrSouth: boolean, stepX: number, stepY: number) {
-  const { camera, game } = view;
+function drawWall(view: HouseView, ray: HouseRay, isNorthOrSouth: boolean, stepX: number, stepY: number) {
+  const { camera, game, panes } = view;
   const { level } = game;
   const hit = pointAt(ray, ray.distance);
   const position = isNorthOrSouth ? hit.x : hit.y;
@@ -264,14 +289,24 @@ function drawWall(view: WorldView, ray: HouseRay, isNorthOrSouth: boolean, stepX
   /* Beside the stairs the paint on the wall goes up in a straight line, not in steps. */
   const floor = smoothFloorAt(level, openX, openY, hit.x);
 
+  const isFrontDoor = isFrontDoorTile(ray.tileX, ray.tileY) && !isNorthOrSouth;
+  const look = lookThrough({ ...ray, isVerticalSide: isNorthOrSouth });
+  const { basement } = game.panelki!;
+  const paintAt = (row: number, aboveFloor: number) => {
+    if (basement !== null) return paintBasementWall(basement, spot, aboveFloor, isNorthOrSouth && stepY < 0);
+    if (isDoor) return paintClosedDoor(game, spot, aboveFloor);
+    if (!isFrontDoor) return paintHouseWall(game, spot, aboveFloor);
+    return paintHallDoor(game, { camera, row, distance: ray.distance, across, ...look }, spot, aboveFloor);
+  };
+
   for (let row = ray.top; row < ray.bottom; row++) {
     /* In the drawings the player's eyes are at 0.62, see HOUSE_SCALE. */
     const aboveFloor = (heightAtRow(camera, row, ray.distance) - floor) / HOUSE_SCALE;
-    const paint = isDoor
-      ? paintClosedDoor(game, spot, aboveFloor)
-      : paintHouseWall(game, spot, aboveFloor);
-    if (isNorthOrSouth && !paint.glows) paint.brightness *= SIDE_SHADE;
-    drawPaint(view, ray.column, row, ray.distance, paint, 0.5, ray.light);
+    const paint = paintAt(row, aboveFloor);
+    if (paint.seesThrough) panes.add(spot, ray.origin, row * COLUMNS + ray.column, ray.distance);
+    const shade = isNorthOrSouth && !paint.glows ? SIDE_SHADE : 1;
+    const shaded = { ...paint, brightness: paint.brightness * shade };
+    drawPaint(view, ray.column, row, ray.distance, shaded, 0.5, ray.light);
   }
   ray.top = ray.bottom;
 }
@@ -280,6 +315,7 @@ function drawWall(view: WorldView, ray: HouseRay, isNorthOrSouth: boolean, stepX
 
 function findPanels(game: Game): Map<number, Panel[]> {
   const panelki = game.panelki!;
+  if (panelki.stairwell === null) return findSlats(game.level);
   const openFlats = flatsOfStairwell(panelki, panelki.stairwell!).filter((flat) => flat.door !== "shut");
   const panels = new Map(
     openFlats.map((flat): [number, Panel[]] => {
@@ -291,6 +327,22 @@ function findPanels(game: Game): Map<number, Panel[]> {
     panels.set(tileIndex(game.level, place.x, place.y), sides);
   }
   return panels;
+}
+
+const slatsByLevel = new WeakMap<Level, Map<number, Panel[]>>();
+
+/* The cages in the basement. They never change, so once per level is enough. */
+function findSlats(level: Level): Map<number, Panel[]> {
+  const known = slatsByLevel.get(level);
+  if (known) return known;
+  const slats = new Map<number, Panel[]>();
+  level.tiles.forEach((row, y) => {
+    [...row].forEach((tile, x) => {
+      if (isSlats(tile)) slats.set(tileIndex(level, x, y), slatsOn(level, x, y));
+    });
+  });
+  slatsByLevel.set(level, slats);
+  return slats;
 }
 
 /* The door itself, on its hinges on the left, and the frame on both sides of it. Nobody ever sees the side

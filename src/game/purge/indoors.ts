@@ -5,8 +5,18 @@ import { kitchenAt } from "./stairwell";
 import type { Flat, Game } from "./types";
 import { SNOW_FLOOR } from "./specialConfig";
 
+/* On the stairs, in a kitchen or in the basement. */
 export function isInHouse({ panelki }: Pick<Game, "panelki">): boolean {
-  return panelki !== null && panelki.stairwell !== null;
+  return panelki !== null && (panelki.stairwell !== null || panelki.basement !== null);
+}
+
+export function isInBasement({ panelki }: Pick<Game, "panelki">): boolean {
+  return panelki !== null && panelki.basement !== null;
+}
+
+/* The courtyard itself. */
+export function isInYard(game: Pick<Game, "panelki">): boolean {
+  return game.panelki !== null && !isInHouse(game);
 }
 
 /* Under the open sky. */

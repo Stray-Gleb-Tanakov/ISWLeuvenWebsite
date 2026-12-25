@@ -9,6 +9,7 @@ import {
   heightAtRow,
   leanSideways,
   Light,
+  MOONLIGHT,
   project,
   rowAtHeight,
   scaleAt,
@@ -20,8 +21,17 @@ import { castRay } from "./geometry";
 import { canHook } from "./hook";
 import { dyingView } from "./dying";
 import { drawHouse } from "./houseRays";
+import { drawPipes } from "./pipeView";
 import { isInHouse, isOutside } from "./indoors";
 import { floorAt } from "./level";
+import {
+  cameraOutside,
+  copyThroughGlass,
+  courtyardOf,
+  screenOutside,
+  type Panes,
+} from "./outsideView";
+import { drawPassage } from "./passageView";
 import { isPeaceful } from "./peace";
 import { robotCentre } from "./robotBody";
 import {
@@ -81,6 +91,7 @@ const DEPTH_TOLERANCE = 0.06;
 /* Everything the drawing functions below need. */
 interface View extends WorldView {
   effects: Effects;
+  isThroughGlass?: boolean;
 }
 
 export function drawScene(screen: Screen, game: Game, effects: Effects) {
@@ -101,8 +112,10 @@ export function drawScene(screen: Screen, game: Game, effects: Effects) {
     isCalm: effects.reducedMotion,
   };
   if (game.level.terrain) drawSnowfield({ ...view, footprints: effects.footprints });
-  else if (isInHouse(game)) drawHouse(view);
-  else drawWorld(view);
+  else if (isInHouse(game)) {
+    lookOutside(view, drawHouse(view));
+    drawPipes({ ...view, footprints: effects.footprints });
+  } else drawWorld(view);
   drawObjects(view);
   straightenPicture(screen, camera);
   const hookEnd = game.player.hook ?? effects.hookEnd;
@@ -120,6 +133,26 @@ export function drawScene(screen: Screen, game: Game, effects: Effects) {
   else drawCrosshair(view);
   drawScreenTint(screen, game, effects);
   if (dying) closeEyes(screen, dying.eyelids);
+  drawPassage(screen, game);
+}
+
+/* Draws the courtyard behind every window in the picture. */
+function lookOutside(view: View, panes: Panes) {
+  const { game, screen } = view;
+  for (const pane of panes.all) {
+    const camera = cameraOutside(game, view.camera, pane);
+    const outside: View = {
+      ...view,
+      camera,
+      game: courtyardOf(game, camera),
+      screen: screenOutside(),
+      light: MOONLIGHT,
+      isThroughGlass: true,
+    };
+    drawSnowfield({ ...outside, footprints: view.effects.footprints, glass: pane.distances });
+    drawObjects(outside);
+    copyThroughGlass(outside.screen, screen, pane);
+  }
 }
 
 /* True if nothing of the level is in front of something this far away. */
@@ -168,7 +201,8 @@ function drawObjects(view: View) {
   const onFloor = ({ x, y }: Point) => floorAt(game.level, x, y);
 
   const hasExit = !isArena(game) || (game.wayUp !== null && game.liftPowered);
-  if (hasExit && !game.stuckLift) {
+  /* The way out of the snow is the pipe. */
+  if (hasExit && !game.stuckLift && game.special !== "snow") {
     const sprite = exitSprite(game);
     const position = { x: game.exit.x + 0.5, y: game.exit.y + 0.5 };
     const bottom = onFloor(position);
@@ -264,7 +298,9 @@ function drawObjects(view: View) {
     if (depth < NEAR_LIMIT) continue;
     objects.push({ depth, draw: () => drawShot(view, column, depth, shot) });
   }
-  for (const particle of effects.particles) {
+  /* These fly around in the room. */
+  const particles = view.isThroughGlass ? [] : effects.particles;
+  for (const particle of particles) {
     const { depth, column } = project(view.camera, placeOf(particle));
     if (depth < NEAR_LIMIT || depth > FAR_LIMIT) continue;
     objects.push({ depth, draw: () => drawParticle(view, column, depth, particle) });

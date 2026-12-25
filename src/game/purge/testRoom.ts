@@ -7,6 +7,8 @@ import { createRobot } from "./spawn";
 import type { Game, Input, Robot, RobotKind } from "./types";
 
 export const FRAME = 1 / 60;
+/* Seconds until somebody is through a door and on the other side. */
+export const THROUGH_THE_DOOR = 1.1;
 
 export function press(game: Game, input: Partial<Input>) {
   updateGame(game, { ...NO_INPUT, ...input }, FRAME);

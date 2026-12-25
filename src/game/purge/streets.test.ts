@@ -52,9 +52,43 @@ describe("the streets", () => {
 
   it("leave everything in the yard alone", () => {
     for (let seed = 1; seed <= 8; seed++) {
-      const { houses, start, basement, playground } = createCourtyard(seed);
-      const places = [start, basement, playground, ...houses.flatMap(({ entrances }) => entrances)];
+      const { houses, corner, playground } = createCourtyard(seed);
+      const places = [corner, playground, ...houses.flatMap(({ entrances }) => entrances)];
       for (const place of places) expect(distanceToRoad(place)).toBeGreaterThan(6);
+    }
+  });
+
+  it("can be crossed on the pipe, with the cars under it", () => {
+    for (const seed of [1, 2, 3]) {
+      const game = createGame(seed, 1);
+      enterSpecialFloor(game, "panelki");
+      game.robots = [];
+      const walkTo = (x: number, y: number) => {
+        for (let time = 0; time < 8; time += FRAME) {
+          if (Math.hypot(x - game.player.x, y - game.player.y) < 0.15) return;
+          game.player.angle = Math.atan2(y - game.player.y, x - game.player.x);
+          press(game, { forward: 1 });
+        }
+        throw new Error(`stuck at ${game.player.x}, ${game.player.y}`);
+      };
+      walkTo(8.5, 39);
+      walkTo(9, 38);
+      const { z } = game.player;
+      walkTo(12.4, 38);
+      expect(game.player.z).toBeCloseTo(z, 1);
+      expect(z - floorAt(game.level, 12.4, 38)).toBeGreaterThan(2);
+      /* Long enough for several cars. */
+      let carsBelow = 0;
+      for (let time = 0; time < 12; time += FRAME) {
+        press(game, {});
+        const isBelow = (car: Point) => Math.abs(car.x - 12.4) < 2 && Math.abs(car.y - 38) < 1;
+        if (game.panelki!.cars.some(isBelow)) carsBelow++;
+      }
+      expect(carsBelow).toBeGreaterThan(0);
+      expect(game.status).toBe("playing");
+      walkTo(17, 38);
+      walkTo(17, 32);
+      expect(distanceToRoad(game.player)).toBeGreaterThan(0);
     }
   });
 

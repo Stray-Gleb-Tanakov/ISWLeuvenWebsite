@@ -72,6 +72,16 @@ export class Screen {
   }
 }
 
+/* light from 0, black, to 1, as it is. */
+export function dimScreen(screen: Screen, light: number) {
+  for (const colors of [screen.ink, screen.paper]) {
+    for (let cell = 0; cell < colors.length; cell++) {
+      const [red, green, blue] = unpackColor(colors[cell]);
+      colors[cell] = packColor(red * light, green * light, blue * light);
+    }
+  }
+}
+
 function isOnScreen(column: number, row: number): boolean {
   return column >= 0 && row >= 0 && column < COLUMNS && row < ROWS;
 }

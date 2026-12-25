@@ -5,7 +5,7 @@ import { flatsOfStairwell } from "./flats";
 import { createGame, updateGame } from "./game";
 import { floorAt, isSolid } from "./level";
 import { drawMap } from "./mapView";
-import { goInside } from "./panelki";
+import { goDownstairs, goInside } from "./panelki";
 import { drawScene } from "./scene";
 import { GLYPHS, Screen } from "./screen";
 import { paintChanScreen } from "./chanScreen";
@@ -96,6 +96,38 @@ describe("the picture", () => {
     }
     console.log(`stairs: ${typicalTime(frameTimes).toFixed(2)} ms per frame`);
     expect(typicalTime(frameTimes)).toBeLessThan(MAX_MILLISECONDS_PER_FRAME);
+  }, 60_000);
+
+  it("is complete in the basements, and while a door opens or shuts", () => {
+    const game = createGame(77, 1);
+    enterSpecialFloor(game, "panelki");
+    goInside(game, 4);
+    goDownstairs(game, 1, 1);
+    const { level, player, random } = game;
+    const effects = new Effects();
+    const screen = new Screen();
+    const look = () => {
+      effects.update(game, FRAME);
+      drawScene(screen, game, effects);
+      expectFullPicture(screen);
+    };
+    for (let count = 0; count < 200; ) {
+      const x = random() * level.width;
+      const y = random() * level.height;
+      if (isSolid(level, x, y)) continue;
+      const pitch = (random() * 2 - 1) * PLAYER.maxPitch;
+      Object.assign(player, { x, y, z: floorAt(level, x, y), angle: random() * Math.PI * 2, pitch });
+      look();
+      count++;
+    }
+    for (const kind of ["lift", "dark", "frontDoor"] as const) {
+      for (const isArriving of [true, false]) {
+        for (let time = 0; time < 0.9; time += 0.1) {
+          game.passage = { kind, goal: { type: "yard" }, door: null, isArriving, time };
+          look();
+        }
+      }
+    }
   }, 60_000);
 
   it("is complete in every place between the floors", () => {

@@ -3,7 +3,7 @@
 import { COLUMNS, ROWS, type Color, type Screen } from "./screen";
 import { sizeOfHouse } from "./blocks";
 import { drawHouseMap } from "./houseMap";
-import { isInHouse } from "./indoors";
+import { isInBasement, isInHouse, isInYard } from "./indoors";
 import { floorAt, isVoid, surfaceAt } from "./level";
 import { isDoorShut } from "./metalDoors";
 import type { Game, House } from "./types";
@@ -28,7 +28,7 @@ function floorBrightness(height: number): number {
 }
 
 export function drawMap(screen: Screen, game: Game) {
-  if (isInHouse(game)) {
+  if (isInHouse(game) && !isInBasement(game)) {
     drawHouseMap(screen, game);
     return;
   }
@@ -97,7 +97,7 @@ export function drawMap(screen: Screen, game: Game) {
     for (const { x, y } of door.tiles) drawTile(x, y, "█", isShut ? SHUT_DOOR : OPEN_DOOR);
     drawMarker(tile.x, tile.y, String(door.number % 10), PLAYER);
   }
-  const houses = game.panelki?.stairwell === null ? game.panelki.houses : [];
+  const houses = isInYard(game) ? game.panelki!.houses : [];
   for (const house of houses) {
     if (!isSeenAnywhere(game, house)) continue;
     const { width: houseWidth, depth } = sizeOfHouse(house);

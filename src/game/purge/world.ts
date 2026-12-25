@@ -10,7 +10,7 @@ import {
   heightAtRow,
   rowAtHeight,
   type Camera,
-  type Light,
+  type LightSource,
 } from "./camera";
 import { CAMERA } from "./config";
 import { angleDifference, hasLineOfSight } from "./geometry";
@@ -55,7 +55,7 @@ export interface WorldView {
   game: Game;
   screen: Screen;
   camera: Camera;
-  light: Light;
+  light: LightSource;
   /* Tile index -> the security cameras that could see that tile. */
   watchedTiles: Map<number, SecurityCamera[]>;
   /* Which side of which wall has a vent, by ventKey(). */

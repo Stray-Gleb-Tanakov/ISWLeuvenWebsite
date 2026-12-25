@@ -4,6 +4,7 @@
      k  black        w  steel                     space  see-through
      r a g c p e  lamps: red, amber, green, cyan, pink, white */
 
+import * as basementDrawings from "./basementDrawings";
 import * as houseDrawings from "./houseDrawings";
 import * as drawings from "./propDrawings";
 import * as winter from "./winterDrawings";
@@ -1022,7 +1023,6 @@ export const PROP_SPRITES: Record<Prop["kind"], Sprite> = {
     drawings.SWORD_IN_STONE,
     drawings.EMPTY_STONE,
   ),
-  hallDoor: createSprite([112, 88, 70], 0.95, 1, drawings.HOME_DOOR),
   radiator: createSprite([176, 172, 160], 0.6, 0.3, houseDrawings.RADIATOR),
   stove: createSprite([150, 152, 152], 0.3, 0.5, houseDrawings.POT, houseDrawings.NO_POT),
   kitchenTable: createSprite([176, 74, 62], 0.68, 0.36, houseDrawings.KITCHEN_TABLE),
@@ -1030,6 +1030,15 @@ export const PROP_SPRITES: Record<Prop["kind"], Sprite> = {
   swing: createSprite([86, 128, 150], 1.4, 0.95, houseDrawings.SWING, houseDrawings.SWING_BACK),
   birch: createSprite([206, 214, 222], 1.7, 3.7, houseDrawings.BIRCH),
   sled: createSprite([150, 112, 74], 0.42, 0.14, houseDrawings.SLED),
+  shelf: createSprite([138, 104, 72], 0.62, 0.62, basementDrawings.SHELF),
+  boxes: createSprite([164, 130, 88], 0.66, 0.4, basementDrawings.BOXES),
+  bicycle: createSprite([150, 78, 70], 0.72, 0.42, basementDrawings.BICYCLE),
+  laundry: createSprite([150, 176, 196], 1.25, 0.86, basementDrawings.LAUNDRY, basementDrawings.LAUNDRY_MOVING),
+  train: createSprite([128, 98, 70], 1.15, 0.5, basementDrawings.TRAIN, basementDrawings.TRAIN_FURTHER),
+  cinema: createSprite([112, 82, 60], 1.3, 0.86, basementDrawings.CINEMA, basementDrawings.CINEMA_FLICKER),
+  piano: createSprite([112, 70, 50], 0.95, 0.56, basementDrawings.PIANO),
+  cats: createSprite([150, 150, 152], 1.3, 0.56, basementDrawings.CATS, basementDrawings.CATS_ASLEEP),
+  suitcase: createSprite([140, 96, 64], 1.05, 0.5, basementDrawings.SUITCASE),
 };
 export const STAIRS_SPRITE = createSprite([120, 128, 138], 1.05, 1.36, drawings.STAIRS);
 /* NEXUS is smaller when he isn't angry. */

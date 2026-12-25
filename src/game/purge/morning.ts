@@ -3,11 +3,12 @@
    end it: their own front door, the door they came out of, and the doorbell. But nobody answers that,
    until the player knows whose name is on it. */
 
+import { buildBunker } from "./bunker";
 import { buildHouse, createHouse, SECTION_WIDTH, type HousePlan } from "./blocks";
 import { createSleepingFlats, HOME as HOME_ADDRESS, NEXT_HOME } from "./flats";
 import { createRandom, distanceBetween } from "./geometry";
 import { secondsToRead } from "./quietFloor";
-import { buildBunker, createSnow, createSnowTiles, flatten } from "./snowLevel";
+import { createSnow, createSnowTiles, flatten } from "./snowLevel";
 import { createTerrain, type Terrain } from "./terrain";
 import type { Ending, Estate, Game, Morning, Point, Prop } from "./types";
 import { MORNING, PANELKI } from "./specialConfig";

@@ -20,6 +20,8 @@ export type Surface =
   | "ice"
   /* A wall in the snow that isn't a server rack. */
   | "concrete"
+  | "boiler"
+  | "chimney"
   | "road"
   /* The apartment blocks in the courtyard, and the floors inside of them. */
   | "house"
@@ -101,6 +103,27 @@ export interface Level {
   seam: Seam | null;
   /* Furniture that nobody can walk through. */
   obstacles: Obstacle[];
+  pipes: Pipe[];
+  posts: Post[];
+  platforms: Platform[];
+}
+
+/* A straight piece of the heating pipe. The heights are those of its middle. */
+export interface Pipe {
+  from: Point3;
+  to: Point3;
+  radius: number;
+}
+
+/* A stand under the pipe. */
+export interface Post extends Point {
+  top: number;
+  radius: number;
+}
+
+/* Something to walk on, high above the ground. Everything can still pass under it. */
+export interface Platform extends Obstacle {
+  height: number;
 }
 
 /* A box on the floor, seen from above. */
@@ -131,6 +154,9 @@ export function createLevel(width: number, height: number): Level {
     terrain: null,
     seam: null,
     obstacles: [],
+    pipes: [],
+    posts: [],
+    platforms: [],
   };
 }
 
