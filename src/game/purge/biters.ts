@@ -1,8 +1,10 @@
 /* Robots that bite: the Cable Crawler from the vents, and packs of computer mice. */
 
 import { damagePlayer } from "./damage";
+import { floorAt } from "./level";
 import { angleToChase, scaleDamage, walk, type View } from "./robotActions";
 import { robotCentre } from "./robotBody";
+import { isFreeFalling } from "./shaft";
 import { isLitByTorch } from "./torch";
 import type { Game, Robot } from "./types";
 
@@ -49,7 +51,9 @@ export function updateCrawler(game: Game, robot: Robot, view: View, seconds: num
     if (hitWall) robot.strafeSide = robot.strafeSide === 1 ? -1 : 1;
     return;
   }
-  const canLeap = view.canSee && view.distance < CRAWLER.leapDistance && robot.cooldown <= 0;
+  const isOnGround = robot.z < floorAt(game.level, robot.x, robot.y) + 0.25;
+  const isInRange = view.canSee && view.distance < CRAWLER.leapDistance;
+  const canLeap = (isOnGround || isFreeFalling(game)) && isInRange && robot.cooldown <= 0;
   if (canLeap && view.distance > CRAWLER.biteReach) {
     robot.windup = CRAWLER.leapWindup;
     return;

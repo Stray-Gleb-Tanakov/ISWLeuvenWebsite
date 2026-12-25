@@ -45,7 +45,13 @@ export function createEmptyRoom(): Game {
 }
 
 /* Adds a robot that knows about the player but can't act, unless told otherwise. */
-export function addRobot(game: Game, kind: RobotKind, x: number, y: number, changes: Partial<Robot> = {}) {
+export function addRobot(
+  game: Game,
+  kind: RobotKind,
+  x: number,
+  y: number,
+  changes: Partial<Robot> = {},
+) {
   const robot = createRobot(game, kind, { x, y }, "hunting");
   Object.assign(robot, { stunTime: 99, facing: 0, ...changes });
   game.robots.push(robot);

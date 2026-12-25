@@ -1,6 +1,14 @@
 /* The numbers behind LEGALLY DISTINCT.exe. Change the balance here. */
 
-import type { AmmoType, ItemKind, RobotKind, ShotKind, UpgradeId, WeaponId } from "./types";
+import type {
+  AmmoType,
+  ItemKind,
+  RobotKind,
+  ShotKind,
+  SpecialFloor,
+  UpgradeId,
+  WeaponId,
+} from "./types";
 
 export const FLOOR_COUNT = 5;
 export const NEXUS_FLOOR = FLOOR_COUNT;
@@ -17,6 +25,7 @@ export const PLAYER = {
   maxPlate: 100,
   maxBattery: 100,
   crouchSpeed: 2,
+  quietSpeed: 2.9,
   runSpeed: 5.4,
   /* How quickly the running speed changes, on the ground and in the air. */
   acceleration: 12,
@@ -38,6 +47,7 @@ export const PLAYER = {
 };
 
 export const TORCH = {
+  strength: 1.35,
   /* The size of the circle: half its width in radians, and as a share of half the screen. */
   beamAngle: 0.33,
   beamRadius: 0.36,
@@ -58,7 +68,10 @@ export const LOUDNESS = {
   locker: 3.5,
   stapler: 7,
   bigGun: 13,
+  hook: 3,
+  typing: 2.5,
   door: 7,
+  metalDoor: 9,
   explosion: 9,
   sudo: 12,
 };
@@ -97,8 +110,14 @@ export const WEAPONS: Record<WeaponId, WeaponConfig> = {
     ammo: "pings",
     cooldown: 0.6,
   },
+  iswlibur: {
+    name: "ISWlibur",
+    description: "legally distinct from any other sword in any other stone",
+    ammo: null,
+    cooldown: 0.95,
+  },
 };
-export const WEAPON_ORDER: WeaponId[] = ["cutter", "stapler", "shredder", "ping"];
+export const WEAPON_ORDER: WeaponId[] = ["cutter", "stapler", "shredder", "ping", "iswlibur"];
 
 interface AmmoConfig {
   max: number;
@@ -142,6 +161,8 @@ export const BLADE = {
 export const STAPLER = { damage: 15, spread: 0.05, push: 0.8 };
 export const SHREDDER = { damage: 15, pellets: 9, spread: 0.3, push: 1.6 };
 export const PING = { damage: 65, speed: 15, bounces: 6, bounceMultiplier: 1.25, radius: 0.12 };
+/* The hyper beam. */
+export const ISWLIBUR = { damage: 420, nexusDamage: 190, range: 45, width: 0.5, kick: 4 };
 export const SUDO = { range: 12, damage: 500, nexusDamage: 180 };
 
 export const HEAL_AMOUNT = 20;
@@ -263,6 +284,26 @@ export const ROBOTS: Record<RobotKind, RobotConfig> = {
     floats: 0,
     glows: false,
   },
+  dialup: {
+    name: "Dial-Up",
+    health: 420,
+    radius: 0.32,
+    speed: 5.4,
+    score: 600,
+    height: 1.35,
+    floats: 0,
+    glows: false,
+  },
+  echo: {
+    name: "Yesterday's You",
+    health: 230,
+    radius: 0.24,
+    speed: 5,
+    score: 1000,
+    height: 0.86,
+    floats: 0,
+    glows: false,
+  },
   night: {
     name: "the Night Shift",
     health: Infinity,
@@ -272,6 +313,36 @@ export const ROBOTS: Record<RobotKind, RobotConfig> = {
     height: 1,
     floats: 0,
     glows: false,
+  },
+  off: {
+    name: "OFF",
+    health: 1500,
+    radius: 0.3,
+    speed: 0,
+    score: 0,
+    height: 1.3,
+    floats: 0,
+    glows: true,
+  },
+  roof: {
+    name: "the technician",
+    health: 420,
+    radius: 0.24,
+    speed: 0,
+    score: 1500,
+    height: 2,
+    floats: 0,
+    glows: true,
+  },
+  heap: {
+    name: "everything you broke",
+    health: 1000,
+    radius: 0.7,
+    speed: 1.5,
+    score: 3000,
+    height: 1.6,
+    floats: 0,
+    glows: true,
   },
   nexus: {
     name: "NEXUS",
@@ -291,6 +362,7 @@ export const SHOT_OWNER: Record<ShotKind, string> = {
   paper: "a paper cut",
   slab: "a Rack Walker",
   can: "a can of warm cola",
+  staple: "you. yesterday",
   ping: "your own ping",
   bark: "NEXUS",
 };
@@ -300,6 +372,10 @@ interface FloorConfig {
   lockers: number;
   cameras: number;
   vents: number;
+  cables: number;
+  terminals: number;
+  /* How many rooms wide the void is. It is always two rooms deep. */
+  voidWidth: number;
   robots: Partial<Record<RobotKind, number>>;
 }
 
@@ -310,16 +386,19 @@ export const FLOORS: FloorConfig[] = [
     lockers: 6,
     cameras: 3,
     vents: 7,
+    cables: 6,
+    terminals: 3,
+    voidWidth: 2,
     robots: {
-      sweeper: 12,
-      drone: 12,
-      printer: 4,
+      sweeper: 9,
+      drone: 9,
+      printer: 3,
       walker: 2,
-      mouse: 4,
-      vending: 2,
-      firewall: 2,
+      mouse: 1,
+      vending: 1,
+      firewall: 1,
       projector: 1,
-      courier: 1,
+      courier: 2,
     },
   },
   {
@@ -327,16 +406,19 @@ export const FLOORS: FloorConfig[] = [
     lockers: 7,
     cameras: 3,
     vents: 8,
+    cables: 8,
+    terminals: 3,
+    voidWidth: 2,
     robots: {
-      sweeper: 12,
-      drone: 13,
-      printer: 4,
-      walker: 3,
-      mouse: 4,
+      sweeper: 10,
+      drone: 10,
+      printer: 3,
+      walker: 2,
+      mouse: 1,
       vending: 2,
-      firewall: 3,
-      projector: 2,
-      courier: 1,
+      firewall: 2,
+      projector: 1,
+      courier: 2,
     },
   },
   {
@@ -344,15 +426,19 @@ export const FLOORS: FloorConfig[] = [
     lockers: 7,
     cameras: 4,
     vents: 8,
+    cables: 10,
+    terminals: 3,
+    voidWidth: 3,
     robots: {
-      sweeper: 13,
-      drone: 14,
-      printer: 5,
-      walker: 5,
-      mouse: 5,
-      vending: 3,
-      firewall: 4,
-      projector: 3,
+      sweeper: 11,
+      drone: 12,
+      printer: 4,
+      walker: 4,
+      mouse: 2,
+      vending: 2,
+      firewall: 3,
+      projector: 2,
+      dialup: 1,
       courier: 2,
     },
   },
@@ -361,16 +447,20 @@ export const FLOORS: FloorConfig[] = [
     lockers: 8,
     cameras: 5,
     vents: 8,
+    cables: 12,
+    terminals: 4,
+    voidWidth: 3,
     robots: {
-      sweeper: 14,
-      drone: 16,
-      printer: 6,
-      walker: 6,
-      mouse: 6,
-      vending: 4,
-      firewall: 5,
-      projector: 4,
-      courier: 2,
+      sweeper: 12,
+      drone: 13,
+      printer: 5,
+      walker: 5,
+      mouse: 2,
+      vending: 3,
+      firewall: 4,
+      projector: 3,
+      dialup: 1,
+      courier: 3,
     },
   },
   {
@@ -378,21 +468,26 @@ export const FLOORS: FloorConfig[] = [
     lockers: 8,
     cameras: 6,
     vents: 10,
+    cables: 14,
+    terminals: 4,
+    voidWidth: 4,
     robots: {
-      sweeper: 16,
-      drone: 18,
-      printer: 6,
-      walker: 7,
-      mouse: 6,
+      sweeper: 14,
+      drone: 15,
+      printer: 5,
+      walker: 6,
+      mouse: 2,
       vending: 4,
-      firewall: 6,
-      projector: 5,
-      courier: 2,
+      firewall: 5,
+      projector: 4,
+      dialup: 2,
+      courier: 3,
     },
   },
 ];
-export const MICE_PER_PACK = 4;
+export const MICE_PER_PACK = 3;
 export const LOOSE_ITEMS: ItemKind[] = [
+  "heal",
   "heal",
   "staples",
   "staples",
@@ -404,9 +499,9 @@ export const LOOSE_ITEMS: ItemKind[] = [
 export const LOCKED_ROOM_ITEMS: ItemKind[] = ["plate", "toner", "heal"];
 
 /* Robots get tougher, hit harder and act faster on deeper floors. */
-export const healthMultiplier = (floor: number) => 1.2 + Math.min(floor, FLOOR_COUNT) * 0.07;
-export const damageMultiplier = (floor: number) => 1.5 + Math.min(floor, FLOOR_COUNT) * 0.07;
-export const delayMultiplier = (floor: number) => 0.75 - Math.min(floor, FLOOR_COUNT) * 0.02;
+export const healthMultiplier = (floor: number) => 1.05 + Math.min(floor, FLOOR_COUNT) * 0.07;
+export const damageMultiplier = (floor: number) => 1.2 + Math.min(floor, FLOOR_COUNT) * 0.08;
+export const delayMultiplier = (floor: number) => 0.85 - Math.min(floor, FLOOR_COUNT) * 0.03;
 
 export const AWARENESS = {
   /* How far away a robot can see the player. */
@@ -446,15 +541,293 @@ export const WAVES = {
   minSteps: 9,
   maxSteps: 26,
   /* Never more hunters than this at once on the first floor, and on every floor after it. */
-  maxHunters: 14,
+  maxHunters: 10,
   extraHuntersPerFloor: 1,
   maxFirewalls: 4,
-  fuseSize: 8,
+  fuseSize: 5,
   extraPerFloor: 1,
-  firstPatrol: 20,
-  patrolPause: 26,
+  firstPatrol: 32,
+  patrolPause: 34,
   shorterPerFloor: 1,
-  patrolSize: 4,
+  patrolSize: 3,
+};
+
+/* The bottomless part of a floor. */
+export const VOID = {
+  /* Too deep for any light. */
+  floor: -40,
+  ceiling: 7,
+  /* Falling this far is the end. From panicHeight on there's just enough time for the hook. */
+  deathHeight: -9,
+  panicHeight: -0.8,
+  pillars: 3,
+  updrafts: 1,
+  updraftTop: 2.6,
+  ventilatorChance: 0.6,
+  /* Seconds before the Night Shift is back after falling into it. */
+  nightShiftReturns: 25,
+};
+
+export const CABLE = {
+  /* Seconds: the whole rhythm, how long it sparks first, and how long it bites. */
+  cycle: 3.4,
+  warningTime: 0.7,
+  liveTime: 0.7,
+  radius: 0.95,
+  /* Jumping higher than this is safe. */
+  height: 0.5,
+  damage: 45,
+  robotDamage: 110,
+};
+
+export const FAN = {
+  liftAcceleration: 36,
+  liftSpeed: 7.5,
+  /* Seconds: the whole rhythm of a ventilator, its warning, and how long it blows. */
+  cycle: 6,
+  warningTime: 0.9,
+  blowTime: 1.8,
+  windSpeed: 4.5,
+  robotWindSpeed: 5.5,
+  bladeRadius: 0.8,
+  bladeDamage: 60,
+};
+
+export const HOOK = {
+  range: 16,
+  /* Makes robots easier to hit. */
+  extraWidth: 0.25,
+  cooldown: 0.55,
+  /* It lets go by itself after this many seconds. */
+  maxTime: 1.8,
+  speed: 13,
+  acceleration: 9,
+  swingSpeed: 4,
+  arrivalDistance: 0.75,
+  /* A little jump at the end, to get onto the ledge. */
+  arrivalHop: 3.2,
+  jumpSpeed: 5.8,
+  aboveLedge: 0.55,
+  /* Robots wider than this don't move. The player does. */
+  maxPulledRadius: 0.35,
+  pullsUpTo: 1.1,
+  stunTime: 0.9,
+};
+
+export const STYLE = {
+  /* A move that was used recently is worth this much less every time. */
+  repeatMultiplier: 0.6,
+  remembersMoves: 5,
+  hookedTime: 2,
+  multipleKillTime: 1.2,
+  keptWhenHurt: 0.75,
+  fadePerSecond: 5,
+  extraFadePerRank: 4,
+  /* From this rank on, every kill gives a bit of health. */
+  healingRank: 4,
+  healPerKill: 3,
+  /* Seconds at the lowest rank before she sends somebody. */
+  boredAfter: 40,
+  boredWave: 4,
+};
+
+export const TERMINAL = {
+  uses: 3,
+  range: 22,
+  maxKills: 3,
+  killDamage: 9999,
+  effectTime: 25,
+  /* Time goes slower while the player types. Not much slower. */
+  timeScale: 0.6,
+};
+
+export const METAL_DOOR = {
+  openGap: 1.62,
+  /* Seconds to slide up or down. */
+  openTime: 1.1,
+  closeTime: 0.42,
+  /* Per floor. The hallways of the sealed room count too. */
+  maxClosed: 4,
+  open: 4,
+  nightShiftReturns: 30,
+};
+
+/* When ISW-Chan moves a door near the player. In seconds and tiles. */
+export const CHAN_DOORS = {
+  first: 18,
+  pause: 24,
+  extraPause: 20,
+  retry: 0.5,
+  range: 9,
+  /* This many robots have to be on the other side before she helps. */
+  rescueFrom: 2,
+};
+
+export const PHONE = {
+  perFloor: 3,
+  first: 28,
+  /* Seconds between two calls. */
+  pause: 34,
+  extraPause: 26,
+  range: 26,
+  ringTime: 17,
+  ringPause: 2.4,
+  lureRange: 13,
+  reach: 1.4,
+  /* How long the map shows every robot. */
+  knownFor: 20,
+  trapSize: 5,
+};
+export const MISSING_ROBOT_NAME = "something";
+
+export const INTERN = {
+  body: { radius: 0.15, height: 0.4 },
+  health: 5,
+  speed: 5.3,
+  damage: 6,
+  reach: 1.1,
+  copyDelay: 0.45,
+  followDistance: 1.35,
+  /* After this long, this far away, it takes a shortcut. */
+  lostDistance: 11,
+  lostTime: 5,
+  speaksEvery: 32,
+  fetchPause: 6,
+  fetchRange: 10,
+  safeTime: 1,
+  deathHeight: -8,
+  /* How much light it gives, and how far. */
+  light: 0.16,
+  lightRange: 2.6,
+};
+
+export const DEAL = {
+  chance: 0.7,
+  lieRange: 24,
+  /* Seconds without light. */
+  darkness: 60,
+};
+
+/* What a new run gets from the last ending: seconds with all the lamps on. */
+export const LAST_ENDING = { lampsFor: 80 };
+
+/* The way back up after NEXUS. */
+export const WAY_UP = {
+  /* Seconds after NEXUS. */
+  stairsOpenAfter: 6,
+  scorePerFloor: 750,
+  scoreAtTheEnd: 4000,
+  healPerFloor: 20,
+  /* Dial-Up doesn't wait closer to the stairs than this. */
+  quietAroundStairs: 18,
+  /* Seconds before the first wreck on a floor moves. */
+  wrecksLieStillFor: 4,
+  /* The share of the light that's left. */
+  lightLeft: 0.4,
+  phoneAfter: 9,
+  firstAmbush: 12,
+  /* The Night Shift comes after this share of its normal time. */
+  nightShiftHurry: 0.5,
+  badgeReach: 0.9,
+  /* Wrecks that get up again. */
+  wakesWithin: 5,
+  riseChance: 0.45,
+  riseTime: 1.3,
+  mostRise: 14,
+  healthLeft: 0.45,
+  brokenSpeed: 0.85,
+  meetingLight: 0.95,
+};
+
+/* NEXUS, on the player's side. */
+export const DOG = {
+  body: { radius: 0.4, height: 0.7 },
+  speed: 5.7,
+  followDistance: 1.7,
+  huntingRange: 6,
+  reach: 1.15,
+  damage: 95,
+  biteCooldown: 0.75,
+  biteTime: 0.28,
+  barkPause: 5,
+  lostDistance: 10,
+  lostTime: 3,
+  fallsBelow: -4,
+};
+
+/* The meetings the robots have about the player. */
+export const NOTES = {
+  mostLessons: 3,
+  /* The share of a habit that still counts on the next floor. */
+  keepsPerFloor: 0.35,
+  /* Seconds before ISW-Chan reads it out loud. */
+  readAfter: 7,
+  readingDistance: 2.6,
+};
+
+/* What they do with it. */
+export const LESSON = {
+  dodgePause: 1.5,
+  stepsBackWithin: 2.6,
+  stepBackSpeed: 8,
+  sideSpeed: 8.5,
+  cutsCableAfter: 0.3,
+  cutsCableWithin: 7,
+  /* Seconds before the hook works again. */
+  cableIsCutFor: 2.5,
+  looksBehindWithin: 11,
+  lookPause: 4,
+  looksFor: 1.1,
+  /* How much of the player's movement they count on, and the most they aim beside them. */
+  leadShare: 0.75,
+  mostLead: 0.55,
+  batteryPerHit: 16,
+};
+
+export const DIAL_UP = {
+  /* It hears this many times better than other robots. */
+  hearing: 2.6,
+  screamTime: 1.3,
+  listenTime: 3,
+  chaseSpeed: 5.4,
+  wanderSpeed: 1.2,
+  reach: 0.95,
+  damage: 48,
+  robotDamage: 300,
+  cooldown: 1.1,
+};
+
+export const RECORDING = {
+  /* Seconds between two steps of a recording, and how many are kept: about 8 minutes. */
+  interval: 0.125,
+  maxSteps: 4000,
+  /* Shorter runs aren't worth meeting again. */
+  minSteps: 80,
+};
+
+export const YESTERDAY = {
+  /* Seconds after the player arrives. Later if they're close by or looking, but not forever. */
+  delay: 9,
+  latest: 30,
+  keepsAway: 4,
+  waitTime: 3,
+  sightRange: 9,
+  reach: 1.35,
+  bladeDamage: 32,
+  shootingRange: 11,
+  shotsPerBurst: 4,
+  dashSpeed: 13,
+  dashPause: 1.1,
+};
+export const ACCURACY_IS_BAD = 0.35;
+
+/* The floors that come after a numbered one, in order. */
+export const SPECIAL_FLOORS: Partial<Record<number, SpecialFloor[]>> = {
+  0: ["lift"],
+  1: ["shaft", "snow"],
+  2: ["quiet"],
+  3: ["duel"],
+  4: ["archive"],
 };
 
 /* How much damage a Firewall's wall can take before it falls apart. */

@@ -1,9 +1,11 @@
 /* One run of the game: moves it on in fixed steps, and collects what the screen has to show. */
 
+import { TERMINAL } from "./config";
 import { Effects } from "./effects";
 import { createGame, updateGame } from "./game";
+import type { Yesterday } from "./recording";
 import { playEventSounds } from "./sounds";
-import type { ChanMood, Game, GameEvent, HitMethod, Input } from "./types";
+import type { ChanMood, Game, GameEvent, HitMethod, Input, LastEnding } from "./types";
 import { Voice } from "./voice";
 
 const STEP_SECONDS = 1 / 60;
@@ -27,8 +29,15 @@ export class Session {
   private unusedTime = 0;
   private pauseLeft = 0;
 
-  constructor(seed: number, mood: ChanMood, reducedMotion: boolean, floor = 0) {
-    this.game = createGame(seed, floor, mood);
+  constructor(
+    seed: number,
+    mood: ChanMood,
+    reducedMotion: boolean,
+    yesterday: Yesterday | null = null,
+    readonly lastEnding: LastEnding | null = null,
+    knowsHerName = false,
+  ) {
+    this.game = createGame(seed, 0, mood, yesterday, lastEnding, knowsHerName);
     this.effects = new Effects(reducedMotion);
   }
 
@@ -40,7 +49,8 @@ export class Session {
       return update;
     }
 
-    this.unusedTime = Math.min(this.unusedTime + seconds, STEP_SECONDS * MAX_STEPS_PER_FRAME);
+    const speed = this.game.openTerminal ? TERMINAL.timeScale : 1;
+    this.unusedTime = Math.min(this.unusedTime + seconds * speed, STEP_SECONDS * MAX_STEPS_PER_FRAME);
     while (this.unusedTime >= STEP_SECONDS && this.pauseLeft <= 0) {
       this.unusedTime -= STEP_SECONDS;
       const input = this.autoPlay?.(this.game, STEP_SECONDS) ?? readInput(STEP_SECONDS);

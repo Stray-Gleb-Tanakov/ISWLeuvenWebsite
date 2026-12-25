@@ -3,6 +3,7 @@
 
 import { getAudio, playNoise, playTone } from "./audio";
 import { distanceBetween } from "./geometry";
+import { playMuzakTick } from "./muzak";
 import type { Game } from "./types";
 
 const TICK_SECONDS = 60 / 112 / 4;
@@ -48,7 +49,31 @@ export class Music {
 }
 
 function playTick(game: Game, tick: number, delay: number) {
+  if (game.special === "quiet") return;
   const tickInBar = tick % TICKS_PER_BAR;
+  /* When the lift is stuck, there is only the lift. */
+  if (game.stuckLift) {
+    const { phase } = game.stuckLift;
+    if (phase === "riding" || phase === "arrived") playMuzakTick(tick, delay, phase === "arrived");
+    if (tickInBar % 8 === 0 && game.player.health < 30) playHeartbeat(delay);
+    return;
+  }
+  /* With OFF there is only a heart, and the clicks. */
+  if (game.special === "duel") {
+    if (tickInBar % 8 === 0 && !game.liftPowered) playHeartbeat(delay);
+    return;
+  }
+  /* Outside there is the wind, and now and then a note. */
+  if (game.special === "snow") {
+    if (tickInBar % 8 === 0 && isInDanger(game)) playHeartbeat(delay);
+    if (tick % LONELY_PAUSE === 0) playLonelyNotes(tick / LONELY_PAUSE, delay);
+    return;
+  }
+  if (game.special === "morning") {
+    if (tick % MORNING_PAUSE === 0) playMorningChord(tick / MORNING_PAUSE, delay);
+    return;
+  }
+  if (game.wayUp && tick % LONELY_PAUSE === 0) playLonelyNotes(tick / LONELY_PAUSE, delay);
   const root = ROOT_NOTES[game.floor];
   const intensity = fightIntensity(game);
 
@@ -73,6 +98,49 @@ function playTick(game: Game, tick: number, delay: number) {
   }
 }
 
+/* Slow and warm. In semitones above the root note. */
+const MORNING_PAUSE = TICKS_PER_BAR * 3;
+const MORNING_CHORDS = [
+  [0, 7, 16, 19],
+  [-3, 4, 12, 16],
+  [5, 12, 16, 21],
+  [-5, 2, 11, 19],
+];
+
+function playMorningChord(turn: number, delay: number) {
+  MORNING_CHORDS[turn % MORNING_CHORDS.length].forEach((note, index) => {
+    playTone({
+      from: 174.6 * 2 ** (note / 12),
+      duration: 7,
+      volume: 0.07,
+      wave: "triangle",
+      delay: delay + index * 0.45,
+      pan: index * 0.35 - 0.5,
+    });
+  });
+}
+
+/* Two notes at a time, far apart. In semitones above the lowest one. */
+const LONELY_PAUSE = TICKS_PER_BAR * 5;
+const LONELY_NOTES = [
+  [0, 7],
+  [3, 10],
+  [-2, 5],
+  [0, 3],
+  [-5, 7],
+  [2, 10],
+];
+
+function playLonelyNotes(turn: number, delay: number) {
+  LONELY_NOTES[turn % LONELY_NOTES.length].forEach((note, index) => {
+    const from = 220 * 2 ** (note / 12);
+    const tone = { from, to: from * 0.997, wave: "triangle", pan: index * 0.6 - 0.3 } as const;
+    playTone({ ...tone, duration: 5.5, volume: 0.075, delay: delay + index * 0.8 });
+    /* The echo off the hills. */
+    playTone({ ...tone, duration: 4, volume: 0.02, delay: delay + index * 0.8 + 0.7 });
+  });
+}
+
 function playHum(root: number, delay: number) {
   const duration = TICK_SECONDS * TICKS_PER_BAR * 2;
   playTone({ from: root * 1.5, duration, volume: 0.12, wave: "sine", delay });
@@ -94,12 +162,13 @@ function fightIntensity(game: Game): number {
     const isClose = distanceBetween(robot, game.player) < FIGHT_RANGE;
     return isFighting && isClose && robot.kind !== "night";
   });
+  if (game.heap && !game.heap.isTiny && game.heap.phase !== "gone") return 1;
   if (hunters.some((robot) => robot.kind === "nexus")) return 1;
   return Math.min(1, hunters.length * 0.25);
 }
 
 function isInDanger(game: Game): boolean {
-  if (game.player.health < 30) return true;
+  if (game.player.health < 30 || (game.snow?.cold ?? 0) > 85) return true;
   return game.robots.some((robot) => {
     return robot.kind === "night" && distanceBetween(robot, game.player) < FIGHT_RANGE;
   });

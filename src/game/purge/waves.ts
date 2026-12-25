@@ -5,16 +5,16 @@ import { WAVES } from "./config";
 import { hasLineOfSight, stepsAt } from "./geometry";
 import { floorAt } from "./level";
 import { eyesOf } from "./player";
-import { createRobot } from "./spawn";
+import { createRobot, isArena } from "./spawn";
 import type { Game, Point, RobotKind } from "./types";
 
 /* Which robots come, from the first floor to the last. Each one can be picked more than once. */
 const WAVE_ROBOTS: RobotKind[][] = [
-  ["sweeper", "sweeper", "drone", "mouse", "mouse", "mouse"],
-  ["sweeper", "sweeper", "drone", "crawler", "mouse", "mouse"],
-  ["sweeper", "sweeper", "drone", "crawler", "firewall", "mouse"],
-  ["sweeper", "drone", "drone", "crawler", "crawler", "firewall", "walker", "mouse"],
-  ["sweeper", "drone", "drone", "crawler", "crawler", "firewall", "walker", "mouse"],
+  ["sweeper", "sweeper", "sweeper", "drone", "drone", "mouse"],
+  ["sweeper", "sweeper", "drone", "drone", "crawler", "mouse"],
+  ["sweeper", "sweeper", "drone", "crawler", "firewall"],
+  ["sweeper", "drone", "drone", "crawler", "crawler", "firewall", "walker"],
+  ["sweeper", "drone", "drone", "crawler", "crawler", "firewall", "walker"],
 ];
 
 /* Places the player can't see, with a route to them that is this many steps long. */
@@ -34,6 +34,7 @@ export function findHiddenPlaces(game: Game, minSteps: number, maxSteps: number)
 }
 
 export function sendWave(game: Game, size: number) {
+  if (isArena(game) || game.special !== null) return;
   const places = findHiddenPlaces(game, WAVES.minSteps, WAVES.maxSteps);
   const kinds = WAVE_ROBOTS[Math.min(game.floor, WAVE_ROBOTS.length - 1)];
   const hunters = game.robots.filter((robot) => robot.awareness === "hunting").length;

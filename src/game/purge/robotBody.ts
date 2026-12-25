@@ -1,8 +1,10 @@
 /* How robots take up space: their size, where their eyes are, and how they move and fall. */
 
 import { PLAYER, ROBOTS } from "./config";
-import { applyGravity, moveAtAngle, type BodySize } from "./geometry";
-import { ceilingAt, floorAt } from "./level";
+import { applyGravity, moveAtAngle, moveWithCollision, type BodySize } from "./geometry";
+import { waitsForDoor } from "./lessons";
+import { ceilingAt, floorAt, isVoid } from "./level";
+import { isFreeFalling, matchHeight } from "./shaft";
 import type { Game, Point3, Robot } from "./types";
 
 /* How fast a drone goes up and down, in tiles per second. */
@@ -23,12 +25,41 @@ export function moveRobot(game: Game, robot: Robot, angle: number, distance: num
   return moveAtAngle(game.level, robot, angle, distance, robotBody(robot));
 }
 
+/* How far ahead a robot looks for the void. */
+const LOOK_AHEAD = 0.5;
+
+/* Like moveRobot, but stops at the edge of the void. */
+export function walkSafely(game: Game, robot: Robot, angle: number, distance: number): boolean {
+  const aheadX = robot.x + Math.cos(angle) * LOOK_AHEAD;
+  const aheadY = robot.y + Math.sin(angle) * LOOK_AHEAD;
+  const canFly = robot.kind === "drone" || isFreeFalling(game);
+  const wouldFall = !canFly && isVoid(game.level, aheadX, aheadY);
+  if (wouldFall || waitsForDoor(game, aheadX, aheadY)) return true;
+  return moveRobot(game, robot, angle, distance);
+}
+
+export function applyPush(game: Game, robot: Robot, seconds: number) {
+  const isMoving = Math.abs(robot.pushX) + Math.abs(robot.pushY) > 0.05;
+  if (!isMoving) return;
+  const body = robotBody(robot);
+  moveWithCollision(game.level, robot, robot.pushX * seconds, robot.pushY * seconds, body);
+  const slowdown = Math.exp(-7 * seconds);
+  robot.pushX *= slowdown;
+  robot.pushY *= slowdown;
+}
+
 export function updateRobotHeight(game: Game, robot: Robot, seconds: number) {
+  if (isFreeFalling(game)) {
+    matchHeight(game, robot, seconds);
+    return;
+  }
   if (robot.kind !== "drone") {
     applyGravity(game.level, robot, robotBody(robot), PLAYER.gravity, seconds);
     return;
   }
-  const hover = floorAt(game.level, robot.x, robot.y) + ROBOTS.drone.floats;
+  const isOverVoid = isVoid(game.level, robot.x, robot.y);
+  const floor = isOverVoid ? robot.z : floorAt(game.level, robot.x, robot.y);
+  const hover = isOverVoid ? floor : floor + ROBOTS.drone.floats;
   const isHunting = robot.awareness === "hunting";
   const wanted = isHunting ? Math.max(hover, game.player.z + ROBOTS.drone.floats) : hover;
   const highest = ceilingAt(game.level, robot.x, robot.y) - ROBOTS.drone.height;

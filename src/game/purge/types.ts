@@ -1,6 +1,10 @@
 /* The data the game works with. One tile is one unit. Angle 0 is east, clockwise. z is up. */
 
-import type { Level } from "./level";
+import type { Fan, Level } from "./level";
+import type { Notes } from "./notes";
+import type { Story } from "./quietFloor";
+import type { Recording, Yesterday } from "./recording";
+import type { Style } from "./style";
 
 export interface Point {
   x: number;
@@ -11,7 +15,7 @@ export interface Point3 extends Point {
   z: number;
 }
 
-export type WeaponId = "cutter" | "stapler" | "shredder" | "ping";
+export type WeaponId = "cutter" | "stapler" | "shredder" | "ping" | "iswlibur";
 export type AmmoType = "staples" | "toner" | "pings";
 export type ItemKind = "heal" | "plate" | "fuse" | "battery" | AmmoType;
 export type RobotKind =
@@ -25,10 +29,16 @@ export type RobotKind =
   | "vending"
   | "firewall"
   | "projector"
+  | "dialup"
+  | "echo"
   | "night"
+  | "off"
+  | "roof"
+  | "heap"
   | "nexus";
-export type ShotKind = "bolt" | "paper" | "slab" | "can" | "ping" | "bark";
-export type LockerContent = ItemKind | "sweeper" | "nothing";
+export type ShotKind = "bolt" | "paper" | "slab" | "can" | "staple" | "ping" | "bark";
+/* jacket: it belonged to the last player, who died at home. */
+export type LockerContent = ItemKind | "sweeper" | "intern" | "jacket" | "nothing";
 export type UpgradeId =
   | "whetstone"
   | "socks"
@@ -51,7 +61,16 @@ export type HitMethod =
   | "ping"
   | "reflect"
   | "explosion"
-  | "sudo";
+  | "sudo"
+  | "void"
+  | "cable"
+  | "fan"
+  | "command"
+  | "dialup"
+  | "door"
+  | "intern"
+  | "dog"
+  | "beam";
 
 export type NexusAction =
   | "stalk"
@@ -100,6 +119,13 @@ export interface Robot extends Point3 {
   shield: number;
   /* How steeply it aims. Projector only, together with chargeAngle. */
   aimSlope: number;
+  /* Game time at which the player's hook last pulled it. */
+  hookedAt: number;
+  /* It was a wreck before, and it's still getting up until this game time. */
+  isBroken: boolean;
+  risesUntil: number;
+  /* When it can use what it learned about the player again. */
+  dodgesAt: number;
   /* Seconds it has been walking into something. */
   stuckTime: number;
   /* Seconds it has existed. Used for animation. */
@@ -148,6 +174,8 @@ export interface Item extends Point {
 
 export interface Wreck extends Point {
   kind: RobotKind;
+  /* On the way back up: this one doesn't get up again. */
+  isStill?: boolean;
 }
 
 export interface Locker extends Point {
@@ -178,6 +206,318 @@ export interface Vent extends Point3 {
   timeLeft: number;
   /* How many are inside. */
   crawlers: number;
+}
+
+/* A loose cable that hangs from the ceiling. */
+export interface Cable extends Point {
+  /* Shifts its rhythm, so that not every cable sparks at once. */
+  phase: number;
+  state: "off" | "warning" | "live";
+  /* Ids of the robots it has already hit this time. 0 is the player. */
+  alreadyHit: number[];
+}
+
+/* x and y are where it stands. */
+export interface Terminal extends Point {
+  usesLeft: number;
+  /* ISW-Chan makes one offer per terminal. */
+  hasOffered: boolean;
+}
+
+/* x and y are where it stands. */
+export interface Phone extends Point {
+  /* Seconds it keeps ringing. */
+  ringsFor: number;
+  /* It has been answered. */
+  isDead: boolean;
+}
+
+/* A small robot that follows the player. */
+export interface Intern extends Point3 {
+  speedZ: number;
+  angle: number;
+  health: number;
+  /* Can't be hurt until this game time. */
+  safeUntil: number;
+  /* Seconds it has been far away from the player. */
+  lostFor: number;
+  speaksAt: number;
+  isMoving: boolean;
+  isDucking: boolean;
+  swingTime: number;
+  fetching: { itemId: number; steps: Int16Array; until: number } | null;
+  isCarrying: ItemKind | null;
+  /* What the player did, and when the Intern will do the same. */
+  copies: { type: "jump" | "swing"; at: number }[];
+}
+
+/* Furniture that falls down the shaft together with the player. */
+export interface Debris extends Point3 {
+  kind: "chair" | "locker" | "terminal" | "phone" | "laptop";
+  speedZ: number;
+  hasHit: boolean;
+}
+
+export interface Shaft {
+  phase: "bridge" | "falling" | "landing";
+  /* Seconds in this phase. */
+  time: number;
+  /* How many tiles the walls have moved up. */
+  fallen: number;
+  speed: number;
+  /* Where the player was when the bridge broke. */
+  brokenAt: number | null;
+  killsBefore: number;
+  /* The first and the last open tile, from west to east. */
+  left: number;
+  right: number;
+  nextRobotAt: number;
+  nextDebrisAt: number;
+  debris: Debris[];
+}
+
+/* Something to find in the snow. The player says a line when they get there. */
+export interface SnowPlace extends Point {
+  id: "crash" | "busStop" | "lake" | "racks" | "door" | "generator";
+  radius: number;
+  isFound: boolean;
+}
+
+export interface Wind {
+  /* Where it blows to. */
+  angle: number;
+  /* 0 to 1. */
+  strength: number;
+  /* How far it has carried the snow so far. */
+  driftX: number;
+  driftY: number;
+}
+
+/* It only moves while nobody looks. */
+export interface Snowman extends Point {
+  isPlaced: boolean;
+  isNoticed: boolean;
+  timesNoticed: number;
+  movesAt: number;
+}
+
+/* Line 2. It walks. */
+export interface Bus extends Point {
+  isHere: boolean;
+  angle: number;
+  /* Tiles walked, which also decides where its legs are. */
+  walked: number;
+  /* How many tiles it still has to go. */
+  distanceLeft: number;
+  comesAt: number;
+  isNoticed: boolean;
+}
+
+/* Only in the snow. */
+export interface Snow {
+  /* 0 to 100. */
+  cold: number;
+  /* When the cold hurts again. */
+  bitesAt: number;
+  killsBefore: number;
+  wind: Wind;
+  /* From 0, in the open, to 1, out of the wind. */
+  shelter: number;
+  places: SnowPlace[];
+  /* How often the generator's cord was pulled, and when it started. */
+  pulls: number;
+  pulledAt: number;
+  poweredAt: number | null;
+  /* From the generator to the door. They come on one by one. */
+  lamps: Point[];
+  lampsLit: number;
+  /* From 0 to 1. At 1 the ice breaks. */
+  iceCrack: number;
+  /* Where the player last stood on solid ground. */
+  shore: Point;
+  snowman: Snowman;
+  bus: Bus;
+}
+
+export type HeapAttack =
+  | "bolts"
+  | "slabs"
+  | "paper"
+  | "cans"
+  | "sweepers"
+  | "mice"
+  | "leap"
+  | "wall";
+
+/* The pile of everything the player broke. Its position and health are those of a robot. */
+export interface Heap {
+  phase: "assembling" | "crawling" | "winding" | "attacking" | "collapsed" | "gone";
+  /* Seconds in this phase. */
+  time: number;
+  /* 0 to 1. */
+  size: number;
+  /* The player hardly broke anything. */
+  isTiny: boolean;
+  /* How many robots it is made of. */
+  total: number;
+  attacks: HeapAttack[];
+  current: HeapAttack | null;
+  volleysLeft: number;
+  /* Health it got back from wrecks. */
+  eaten: number;
+}
+
+export interface Vault {
+  /* The Intern walks to it, types the number, and then it's open. */
+  state: "locked" | "walking" | "typing" | "open";
+  time: number;
+  lock: Point;
+  sword: Point;
+  hasSword: boolean;
+  digits: number;
+  /* When the player last guessed a number. */
+  triedAt: number;
+}
+
+/* NEXUS, after he was spared. */
+export interface Dog extends Point3 {
+  speedZ: number;
+  isMoving: boolean;
+  /* Seconds left with his mouth shut on something. */
+  biteTime: number;
+  cooldown: number;
+  lostFor: number;
+  barksAt: number;
+}
+
+/* The way back up, after NEXUS. */
+export interface WayUp {
+  startedAt: number;
+  dog: Dog | null;
+  /* The Intern's. */
+  hasBadge: boolean;
+  /* Wrecks that got up again on this floor. */
+  risen: number;
+}
+
+/* A floor as the player left it. */
+export interface FloorMemory {
+  level: Level;
+  /* Where the player came in, and the tile of the lift down. */
+  entrance: Point;
+  lift: Point;
+  robots: Robot[];
+  items: Item[];
+  wrecks: Wreck[];
+  lockers: Locker[];
+  cameras: SecurityCamera[];
+  vents: Vent[];
+  cables: Cable[];
+  fans: Fan[];
+  terminals: Terminal[];
+  phones: Phone[];
+  props: Prop[];
+  seenTiles: Set<number>;
+  kills: number;
+}
+
+/* home: with their own key. early: they rang the bell, and somebody was there. alone: with their own key,
+   but they left everybody behind. */
+export type Ending = "home" | "stayed" | "early" | "alone";
+
+/* What the browser remembers of it. */
+export interface LastEnding {
+  ending: Ending;
+  /* The Intern was still alive. */
+  hadIntern: boolean;
+  /* Only for whoever stayed: which day the next run is, and its seed. It's the same day again. */
+  day?: number;
+  seed?: number;
+}
+
+/* The last scene. */
+export interface Morning {
+  lines: string[];
+  told: number;
+  nextLineAt: number;
+  choice: Ending | null;
+  /* How often the player tried their own doorbell. */
+  rings: number;
+  chosenAt: number;
+}
+
+/* He repairs lifts. */
+export interface Technician {
+  action: "walking" | "listening" | "aiming" | "stabbing";
+  /* Seconds left of it. */
+  actionTime: number;
+  goal: Point;
+  /* When and where he last felt a noise. */
+  heardAt: number;
+  heard: Point;
+  strideLength: number;
+  /* His health the last time he pulled his leg back. */
+  lastHealth: number;
+  /* There is a hole in the ceiling. */
+  hasTorn: boolean;
+}
+
+export interface StuckLift {
+  phase: "riding" | "stuck" | "visited" | "lastCall" | "falling" | "arrived";
+  /* Seconds in this phase. */
+  time: number;
+  /* How far it has gone down, in tiles. */
+  travelled: number;
+  /* Phone calls that were answered. */
+  calls: number;
+  /* How much lower the east and south side are, per tile, and how fast that changes. */
+  leanX: number;
+  leanY: number;
+  leanSpeedX: number;
+  leanSpeedY: number;
+  groansAt: number;
+  unbalancedFor: number;
+  slips: number;
+  technician: Technician | null;
+}
+
+export type DealKind = "doors" | "fuse" | "forget" | "heal";
+
+/* Something ISW-Chan offers on a terminal. */
+export interface Deal {
+  kind: DealKind;
+  isLie: boolean;
+}
+
+/* Furniture that only stands there. */
+export interface Prop extends Point {
+  kind:
+    | "laptop"
+    | "chair"
+    | "flowers"
+    | "cake"
+    | "mug"
+    | "ballotBox"
+    | "plug"
+    | "heater"
+    | "pole"
+    | "mast"
+    | "generator"
+    | "busStop"
+    | "whiteboard"
+    | "badge"
+    | "can"
+    | "nightShift"
+    | "keypad"
+    | "swordStone"
+    | "homeDoor"
+    | "doorbell";
+}
+
+/* The end of the ethernet cable, while it is stuck in something. */
+export interface Hook extends Point3 {
+  /* Seconds since it got stuck. */
+  age: number;
 }
 
 export interface Player extends Point3 {
@@ -218,6 +558,8 @@ export interface Player extends Point3 {
 
   /* Distance walked since the last footstep. */
   strideLength: number;
+  hook: Hook | null;
+  hookCooldown: number;
   sudoReady: boolean;
   sitCooldown: number;
   upgrades: UpgradeId[];
@@ -233,6 +575,7 @@ export interface HeldButtons {
   sudo: boolean;
   sit: boolean;
   use: boolean;
+  hook: boolean;
 }
 
 export interface Input extends HeldButtons {
@@ -284,6 +627,74 @@ export type GameEvent =
   | { type: "waveComes"; size: number }
   | { type: "shotMissed"; streak: number }
   | { type: "goodAim"; streak: number }
+  | ({ type: "cableWarns" } & Point)
+  | ({ type: "cableSparks" } & Point3)
+  | ({ type: "windWarns" } & Point)
+  | { type: "playerFalls" }
+  | ({ type: "hookAttaches" } & Point3)
+  | ({ type: "hookMisses" } & Point3)
+  | ({ type: "hookYanks" } & Point3)
+  | { type: "hookReleases" }
+  | { type: "styleRank"; rank: number; wentUp: boolean }
+  | { type: "chanBored" }
+  | { type: "terminalOpens" }
+  | { type: "commandWorks"; name: string }
+  | ({ type: "dialUpScreams" } & Point)
+  | ({ type: "metalDoorMoves"; isOpening: boolean } & Point)
+  | ({ type: "metalDoorShuts" } & Point)
+  | { type: "metalDoorHit"; number: number }
+  | { type: "chanMovesDoor"; line: string }
+  | ({ type: "phoneRings" } & Point)
+  | { type: "phoneAnswered"; line: string }
+  | { type: "internSpeaks"; line: string; isImportant?: boolean }
+  | ({ type: "internDies" } & Point)
+  | { type: "specialFloorEntered"; special: SpecialFloor }
+  | { type: "distantSinging" }
+  | ({ type: "plateFalls" } & Point)
+  | { type: "bridgeBreaks" }
+  | { type: "fallStarts" }
+  | ({ type: "wallBursts" } & Point3)
+  | ({ type: "debrisPasses" } & Point)
+  | { type: "groundInSight" }
+  | { type: "landsInSnow" }
+  | ({ type: "offClicks" } & Point)
+  | ({ type: "offCaught" } & Point3)
+  | ({ type: "offVanishes" } & Point3)
+  | { type: "offPhase"; phase: number }
+  | ({ type: "offDies" } & Point)
+  | ({ type: "slides" } & Point3)
+  | { type: "windRises" }
+  | { type: "freezing" }
+  | { type: "placeFound"; id: SnowPlace["id"] }
+  | { type: "snowmanSeen"; times: number }
+  | { type: "busSeen" }
+  | ({ type: "busSteps" } & Point)
+  | { type: "cordPulled"; starts: boolean }
+  | ({ type: "lampLights" } & Point)
+  | { type: "chanExplainsLamps" }
+  | { type: "iceCracks"; amount: number }
+  | { type: "iceBreaks" }
+  | { type: "notesRead"; line: string }
+  | ({ type: "robotDodges" } & Point)
+  | ({ type: "cableCut" } & Point)
+  | { type: "liftStops" }
+  | { type: "liftGroans"; strength: number }
+  | { type: "liftStrains" }
+  | { type: "liftSlips" }
+  | ({ type: "canHits" } & Point)
+  | { type: "roofLands" }
+  | ({ type: "roofSteps" } & Point)
+  | ({ type: "roofListens" } & Point)
+  | ({ type: "roofAims" } & Point)
+  | ({ type: "roofStabs" } & Point)
+  | ({ type: "roofTears" } & Point)
+  | { type: "roofGone" }
+  | { type: "brakesOff" }
+  | { type: "liftArrives" }
+  | { type: "moonOpens" }
+  | { type: "memory"; line: string }
+  | { type: "figureLeaves" }
+  | { type: "yesterdayAppears"; line: string }
   | { type: "dash" }
   | { type: "jump" }
   | { type: "landed"; impact: number }
@@ -303,7 +714,40 @@ export type GameEvent =
   | { type: "nexusSits" }
   | { type: "nexusPhase"; phase: number }
   | { type: "nexusDown" }
-  | { type: "won"; spared: boolean };
+  | { type: "heapWakes" }
+  | ({ type: "heapWindsUp" } & Point)
+  | ({ type: "heapCollapses" } & Point)
+  | ({ type: "heapEats"; isMeal: boolean } & Point)
+  | ({ type: "heapFalls"; wasTiny: boolean } & Point)
+  | { type: "keypadBeeps"; digit: number }
+  | { type: "vaultOpens" }
+  | { type: "chanWondersAboutNumber" }
+  | { type: "wrongNumber"; knowsSomebody: boolean }
+  | { type: "swordPulled" }
+  /* x, y and z are where it ends. */
+  | ({ type: "hyperBeam" } & Point3)
+  | { type: "nexusDecided"; spared: boolean }
+  | { type: "stairsOpen" }
+  | { type: "climbs"; floor: number; line: string }
+  | ({ type: "wreckRises" } & Point)
+  | { type: "badgeFound" }
+  | ({ type: "dogBarks" } & Point)
+  | { type: "bellRings" }
+  | { type: "endingStarts"; ending: Ending }
+  | { type: "won"; ending: Ending };
+
+/* lift: stuck between two floors. shaft: a bridge that collapses. snow: outside. quiet: no robots,
+   only a story. duel: OFF. archive: everything the player broke. meeting and morning are on the way
+   back up. */
+export type SpecialFloor =
+  | "lift"
+  | "shaft"
+  | "snow"
+  | "quiet"
+  | "duel"
+  | "archive"
+  | "meeting"
+  | "morning";
 
 export type ChanMood = "cold" | "curious" | "attached";
 export type GameStatus = "playing" | "choosingUpgrade" | "dead" | "won";
@@ -325,9 +769,29 @@ export interface Game {
   lockers: Locker[];
   cameras: SecurityCamera[];
   vents: Vent[];
+  cables: Cable[];
+  fans: Fan[];
+  terminals: Terminal[];
+  /* The terminal the player is typing on. */
+  openTerminal: Terminal | null;
+  /* What ISW-Chan offers on that terminal. */
+  deal: Deal | null;
+  phones: Phone[];
+  nextCallAt: number;
+  /* The map shows every robot until this game time. */
+  robotsKnownUntil: number;
+  /* Null before it is found and after it has died. */
+  intern: Intern | null;
+  hasMetIntern: boolean;
+  /* isElsewhere: on a floor between the numbered ones. */
+  internDiedAt: { floor: number; isElsewhere: boolean } | null;
+  internFetchesAt: number;
+  props: Prop[];
   events: GameEvent[];
   heldButtons: HeldButtons;
 
+  /* Where the player came in. */
+  entrance: Point;
   exit: Point;
   fusesFound: number;
   fusesNeeded: number;
@@ -348,11 +812,53 @@ export interface Game {
   nextSupplyAt: number;
   chanMood: ChanMood;
   chanActsAt: number;
+  chanMovesDoorAt: number;
   torchDeadUntil: number;
+
+  /* What the player switched off on a terminal, until this game time. */
+  cablesOffUntil: number;
+  fansOffUntil: number;
+  /* And the lights: on or off until this game time. */
+  lightsUntil: number;
+  lightsAreOn: boolean;
+
+  /* Where the player last stood on something, and whether they are falling into the void. */
+  lastSafePlace: Point3;
+  isFalling: boolean;
+  style: Style;
+
+  /* The seed the current level was made with. */
+  levelSeed: number;
+  floorStartedAt: number;
+  /* The last run, and the one that is being recorded. */
+  yesterday: Yesterday | null;
+  recording: Recording | null;
+  /* This is the floor where the last run ended. */
+  isRepeatedLevel: boolean;
+  hasMetYesterday: boolean;
+  /* Set on the floors between the numbered ones. game.floor is then still the one before it. */
+  special: SpecialFloor | null;
+  /* What the robots know about the player. */
+  notes: Notes;
+  /* What ISW-Chan tells on the quiet floor. */
+  story: Story;
+  stuckLift: StuckLift | null;
+  shaft: Shaft | null;
+  snow: Snow | null;
+  heap: Heap | null;
+  vault: Vault | null;
+  morning: Morning | null;
+  /* Null on the way down. */
+  wayUp: WayUp | null;
+  /* The numbered floors, once the player has left them. */
+  memories: (FloorMemory | null)[];
 
   nextId: number;
   score: number;
   kills: number;
+  /* The same, for every kind of robot. */
+  broken: Partial<Record<RobotKind, number>>;
+  killsBeforeFloor: number;
   silentKills: number;
   damageTaken: number;
   shotsFired: number;
@@ -362,4 +868,13 @@ export interface Game {
   hitStreak: number;
   killer: string | null;
   sparedNexus: boolean;
+  ending: Ending | null;
+  /* From an earlier run: the player has seen what ISW means. */
+  knowsHerName: boolean;
+  /* The last player died at home, so this is somebody else. */
+  isNewHere: boolean;
+  /* How often the player has lived this day, from 1 on. It's always the 31st of October. */
+  day: number;
+  /* In that run one phone calls the kitchen of the last player. */
+  hasCalledKitchen: boolean;
 }

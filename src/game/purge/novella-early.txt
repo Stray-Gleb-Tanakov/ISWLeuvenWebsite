@@ -1,0 +1,40 @@
+# The hidden ending: the player knows what ISW means, and rings the bell. How this file works is explained in
+# novella.txt.
+#
+# Nobody ever says if this is real. The player doesn't turn around, because last time they did.
+# isw is the same person as "her". She isn't ISW-Chan here, so it says what's on the doorbell.
+
+
+== 15-breakfast ==
+I rang my own doorbell. She just buzzed me in, she didn't even ask who it was.
+Third floor, by the stairs. Somebody's making soup again, at eight in the morning.
+The door's open a bit. You shouldn't do that in this building, but okay.
+It's all still there. The tablecloth too.
+There are two cups on the table. I touch them. They're both hot.
+isw: you're early.
+She's behind me. I'm not turning around. I did that last time.
+isw: you can sit down, you know.
+So I sit down, with my back to her. That's a bit rude, I know.
+isw: how was it.
+Long, I say. {broken} robots.
+isw: did you eat something.
+No. I can hear her break two eggs into a pan.
+
+if the dog is alive:
+  isw: the dog isn't allowed on the couch, by the way.
+  I can hear from here that he's on the couch.
+
+if the boy is alive:
+  isw: the small one's in the wardrobe. it likes it in there.
+
+if the boy left his badge:
+  There's a badge on the fridge, with a magnet. I had that one in my pocket.
+
+I keep listening for the servers. There's only the fridge, and that's a different sound.
+isw: i'm not smiling, by the way. in case you were wondering.
+I was, actually.
+isw: are you going to look at me?
+In a minute, I say.
+isw: okay.
+She sits down. I can hear the chair. The eggs are burning and nobody gets up.
+My tea's still hot.

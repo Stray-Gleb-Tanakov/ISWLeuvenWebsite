@@ -1,7 +1,7 @@
 /* Builds a level: twelve rooms on a grid, on different heights, joined by hallways with stairs. */
 
-import { ARENA } from "./config";
-import { createRandom, STEP_HEIGHT } from "./geometry";
+import { ARENA, VOID } from "./config";
+import { createRandom, shuffle, STEP_HEIGHT } from "./geometry";
 import { createLevel, setTile, tileIndex, type Level } from "./level";
 import {
   furnish,
@@ -11,7 +11,10 @@ import {
   type RoomSide,
   type RoomTheme,
 } from "./rooms";
+import { placeMetalDoors } from "./doorPlan";
+import type { Fan } from "./level";
 import type { Point } from "./types";
+import { breakCatwalk, carveVoid, isRoomInside, type Hallway, type TileArea } from "./voidRooms";
 
 const COLUMNS = 4;
 const ROWS = 3;
@@ -40,27 +43,36 @@ const THEMES: RoomTheme[] = [
   "maze",
 ];
 /* Most rooms are dark. The first one never is, and a maze always is. */
-const LIT_ROOM_CHANCE = 0.35;
-const ROOM_LIGHT = 0.42;
+const LIT_ROOM_CHANCE = 0.25;
+const ROOM_LIGHT = 0.15;
 
 export interface GeneratedLevel {
   level: Level;
   start: Point;
   exit: Point;
   treasures: Point[];
+  fans: Fan[];
+  /* Every way into this room has a closed metal door. */
+  sealedRoom: TileArea | null;
 }
 
-export function generateLevel(seed: number): GeneratedLevel {
+/* voidWidth is how many rooms wide the void is. */
+export function generateLevel(seed: number, voidWidth = 2): GeneratedLevel {
   const random = createRandom(seed);
   const level = createLevel(COLUMNS * SLOT_SIZE + 1, ROWS * SLOT_SIZE + 1);
-  const builder: Builder = { level, random, treasures: [] };
+  const builder: Builder = { level, random, treasures: [], fans: [] };
   const rooms = createRooms(random);
 
   for (const room of rooms) digRoom(level, room);
-  connectRooms(builder, rooms);
+  const connections = connectRooms(builder, rooms);
+  const area = pickVoidArea(random, voidWidth);
+  const catwalks = addCatwalks(builder, rooms, connections, area);
   const [startRoom, exitRoom] = furthestRooms(rooms);
   startRoom.theme = "office";
   exitRoom.theme = "racks";
+  carveVoid(builder, rooms, connections.map(({ hallway }) => hallway), area);
+  for (const catwalk of catwalks) breakCatwalk(level, catwalk);
+  const sealedRoom = placeMetalDoors({ level, random, rooms, connections });
   for (const room of rooms) {
     const isLit = room === startRoom || (room.theme !== "maze" && random() < LIT_ROOM_CHANCE);
     setUpRoom(level, room, isLit);
@@ -73,6 +85,8 @@ export function generateLevel(seed: number): GeneratedLevel {
     start: { x: startRoom.x + 0.5, y: startRoom.y + 0.5 },
     exit: { x: exitRoom.x + exitRoom.width - 1, y: exitRoom.y + exitRoom.height - 1 },
     treasures: builder.treasures,
+    fans: builder.fans,
+    sealedRoom,
   };
 }
 
@@ -94,18 +108,9 @@ function createRooms(random: () => number): Room[] {
       base: 0,
       theme,
       openings: new Set<RoomSide>(),
+      isIsland: false,
     };
   });
-}
-
-function shuffle<Item>(items: Item[], random: () => number): Item[] {
-  for (let index = items.length - 1; index > 0; index--) {
-    const other = Math.floor(random() * (index + 1));
-    const item = items[index];
-    items[index] = items[other];
-    items[other] = item;
-  }
-  return items;
 }
 
 function digRoom(level: Level, room: Room) {
@@ -119,7 +124,8 @@ function setUpRoom(level: Level, room: Room, isLit: boolean) {
     for (let x = room.x; x < room.x + room.width; x++) {
       const index = tileIndex(level, x, y);
       level.floors[index] = room.base;
-      level.ceilings[index] = room.base + ROOM_CEILINGS[room.theme];
+      const ceiling = room.base + ROOM_CEILINGS[room.theme];
+      level.ceilings[index] = room.isIsland ? VOID.ceiling : ceiling;
       if (isLit) level.light[index] = ROOM_LIGHT;
     }
   }
@@ -136,6 +142,14 @@ interface Connection {
   from: number;
   to: number;
 }
+interface UsedConnection extends Connection {
+  hallway: Hallway;
+}
+interface HallwayOptions {
+  isLocked: boolean;
+  /* In tiles. Random if it isn't given. */
+  width?: number;
+}
 
 function possibleConnections(): Connection[] {
   const connections: Connection[] = [];
@@ -149,7 +163,7 @@ function possibleConnections(): Connection[] {
 }
 
 /* First enough hallways to reach every room, then a few more to make loops. */
-function connectRooms(builder: Builder, rooms: Room[]) {
+function connectRooms(builder: Builder, rooms: Room[]): UsedConnection[] {
   const { random } = builder;
   const connections = shuffle(possibleConnections(), random);
   const reached = new Set([0]);
@@ -164,14 +178,49 @@ function connectRooms(builder: Builder, rooms: Room[]) {
     reached.add(next.from).add(next.to);
     used.add(next);
   }
-  for (const connection of used) digHallway(builder, rooms, connection, false);
+  const result = [...used].map((connection) => {
+    return { ...connection, hallway: digHallway(builder, rooms, connection, { isLocked: false }) };
+  });
 
   for (const connection of connections) {
     const heightDifference = Math.abs(rooms[connection.from].base - rooms[connection.to].base);
     const isUseful = !used.has(connection) && heightDifference <= LEVEL_HEIGHT;
     if (!isUseful || random() > EXTRA_HALLWAY_CHANCE) continue;
-    digHallway(builder, rooms, connection, random() < LOCKED_CHANCE);
+    const isLocked = random() < LOCKED_CHANCE;
+    result.push({ ...connection, hallway: digHallway(builder, rooms, connection, { isLocked }) });
   }
+  return result;
+}
+
+/* Two rooms deep and somewhere on the grid. The outer walls stay where they are. */
+function pickVoidArea(random: () => number, width: number): TileArea {
+  const column = Math.floor(random() * (COLUMNS - width + 1));
+  const row = Math.floor(random() * (ROWS - 1));
+  return {
+    left: column * SLOT_SIZE + 1,
+    top: row * SLOT_SIZE + 1,
+    right: (column + width) * SLOT_SIZE,
+    bottom: (row + 2) * SLOT_SIZE,
+  };
+}
+
+/* Narrow shortcuts over the void, between rooms that have no bridge yet. */
+function addCatwalks(
+  builder: Builder,
+  rooms: Room[],
+  existing: Connection[],
+  area: TileArea,
+): Hallway[] {
+  const isConnected = ({ from, to }: Connection) =>
+    existing.some((connection) => connection.from === from && connection.to === to);
+  return possibleConnections()
+    .filter((connection) => {
+      const from = rooms[connection.from];
+      const to = rooms[connection.to];
+      const isOverVoid = isRoomInside(area, from) && isRoomInside(area, to);
+      return isOverVoid && !isConnected(connection) && Math.abs(from.base - to.base) <= 1;
+    })
+    .map((connection) => digHallway(builder, rooms, connection, { isLocked: false, width: 1 }));
 }
 
 /* One level up or down, or sometimes the same. */
@@ -186,8 +235,8 @@ function digHallway(
   { level, random }: Builder,
   rooms: Room[],
   connection: Connection,
-  isLocked: boolean,
-) {
+  options: HallwayOptions,
+): Hallway {
   const from = rooms[connection.from];
   const to = rooms[connection.to];
   const isHorizontal = connection.to === connection.from + 1;
@@ -199,7 +248,7 @@ function digHallway(
   const end = isHorizontal
     ? Math.min(from.y + from.height, to.y + to.height)
     : Math.min(from.x + from.width, to.x + to.width);
-  const width = random() < 0.4 ? 3 : 2;
+  const width = options.width ?? (random() < 0.4 ? 3 : 2);
   const side = start + Math.floor(random() * (end - start - width + 1));
 
   const first = isHorizontal ? from.x + from.width : from.y + from.height;
@@ -207,7 +256,7 @@ function digHallway(
   const length = last - first + 1;
   for (let step = 0; step < length; step++) {
     const floor = from.base + ((to.base - from.base) * (step + 1)) / (length + 1);
-    const isDoor = isLocked && step === Math.floor(length / 2);
+    const isDoor = options.isLocked && step === Math.floor(length / 2);
     for (let offset = 0; offset < width; offset++) {
       const x = isHorizontal ? first + step : side + offset;
       const y = isHorizontal ? side + offset : first + step;
@@ -218,6 +267,9 @@ function digHallway(
       level.surfaces[index] = from.base === to.base ? "ground" : "step";
     }
   }
+  return isHorizontal
+    ? { x: first, y: side, width: length, height: width, isHorizontal }
+    : { x: side, y: first, width, height: length, isHorizontal };
 }
 
 /* The steps of a hallway are never too high: the shortest one has two tiles between the rooms. */
@@ -227,7 +279,7 @@ if (HIGHEST_HALLWAY_STEP > STEP_HEIGHT) throw new Error("hallway steps are too h
 /* ---------- NEXUS's chamber ---------- */
 
 const ARENA_CEILING = 4;
-const ARENA_LIGHT = 0.55;
+const ARENA_LIGHT = 0.3;
 /* Digits in the drawing are blocks to stand on, this much higher per number. */
 const ARENA_BLOCK_HEIGHT = 0.45;
 

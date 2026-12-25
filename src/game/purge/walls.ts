@@ -1,10 +1,11 @@
 /* What walls, floors and ceilings look like. These follow the RPG's first-person view: one colour per
    floor, server racks when you're close, and blinking lamps in the distance. */
 
-import type { Surface } from "./level";
+import type { MetalDoor, Surface } from "./level";
 import type { Color } from "./screen";
 import type { VentState } from "./types";
 import { paintDecoration } from "./wallDecorations";
+import { FLATS } from "./specialConfig";
 
 export interface Paint {
   glyph: string;
@@ -83,6 +84,37 @@ function paintFlatPanel({ down }: WallSpot, color: Color): Paint {
   return isJoint ? plain("─", color, 0.35) : plain("█", color, 0.62);
 }
 
+export interface ShaftSpot {
+  hash: number;
+  across: number;
+  /* Measured from where the fall began. */
+  height: number;
+}
+
+/* This high between two rings of light. They pass less than twice per second. */
+const RING_DISTANCE = 9;
+
+/* A wall that goes by at full speed: the lamps are streaks, and only the big things keep a shape.
+   Everything changes slowly from top to bottom, otherwise it would flicker. */
+export function paintShaftWall({ hash, across, height }: ShaftSpot, floor: number): Paint {
+  const color = floorColor(floor);
+  const inRing = height - Math.floor(height / RING_DISTANCE) * RING_DISTANCE;
+  if (inRing < 0.7) {
+    const edge = 1 - Math.abs(inRing - 0.35) / 0.35;
+    return { glyph: "█", color: HAZARD, brightness: 0.15 + edge * 0.45, glows: true };
+  }
+  const isStreak = across > 0.1 && across < 0.17;
+  if (isStreak) {
+    const glow = 0.35 + 0.3 * Math.sin(height * 0.9 + (hash % 63));
+    return { glyph: "█", color: ledColor(hash), brightness: glow, glows: true };
+  }
+  const isPipe = hash % 5 === 0 && across > 0.55 && across < 0.8;
+  if (isPipe) return plain("█", METAL, across < 0.6 ? 0.9 : 0.55);
+  const isSeam = across < 0.03 || across > 0.97;
+  const isGroove = (across * 9) % 1 < 0.18;
+  return plain("█", color, isSeam || isGroove ? 0.3 : 0.5 + (hash % 5) * 0.03);
+}
+
 /* A server rack: seven units with a lamp, and vents or drive bays next to it. */
 function paintRack(spot: WallSpot, color: Color, time: number): Paint {
   const { hash, across, down, distance } = spot;
@@ -124,6 +156,99 @@ export function paintDoor(across: number, down: number): Paint {
   }
   const isFrame = across < 0.07 || across > 0.93 || down < 0.05;
   return isFrame ? plain("█", DOOR, 0.75) : plain("▒", DOOR, 0.45);
+}
+
+const STEEL: Color = [134, 146, 158];
+const STEEL_DARK: Color = [46, 52, 60];
+const SAFETY_WHITE: Color = [236, 238, 232];
+/* Three pixels wide and five high. */
+const DIGITS = [
+  "111101101101111",
+  "010110010010111",
+  "111001111100111",
+  "111001111001111",
+  "101101111001001",
+  "111100111001111",
+  "111100111101111",
+  "111001010010010",
+  "111101111101111",
+  "111101111001111",
+];
+const DIGIT = { width: 0.5, bottom: 0.56, height: 0.8 };
+
+/* Steel slats with a number on them. aboveEdge is the height above the bottom edge of the door, so
+   everything on it moves along when it slides. across runs over the whole door, in tiles. */
+export function paintMetalDoor(door: MetalDoor, across: number, aboveEdge: number): Paint {
+  const fromMiddle = across - door.tiles.length / 2;
+  if (aboveEdge < 0.14) return paintHazardEdge(across, aboveEdge);
+  const isLamp = aboveEdge > 1.46 && aboveEdge < 1.54 && Math.abs(fromMiddle) < 0.3;
+  if (isLamp) {
+    const color = door.state === "closed" ? LED_RED : LED_AMBER;
+    return { glyph: "█", color, brightness: 0.9, glows: true };
+  }
+  const digitX = Math.floor((fromMiddle / DIGIT.width + 0.5) * 3);
+  const digitY = 4 - Math.floor(((aboveEdge - DIGIT.bottom) / DIGIT.height) * 5);
+  const isOnDigit = digitX >= 0 && digitX < 3 && digitY >= 0 && digitY < 5;
+  if (isOnDigit && DIGITS[door.number % 10][digitY * 3 + digitX] === "1") {
+    return plain("█", SAFETY_WHITE, 0.95);
+  }
+  const isFrame = across < 0.06 || across > door.tiles.length - 0.06;
+  const isGap = aboveEdge % 0.2 < 0.03;
+  if (isFrame || isGap) return plain("█", STEEL_DARK, 0.8);
+  return plain(aboveEdge % 0.2 > 0.16 ? "█" : "▓", STEEL, 0.6);
+}
+
+const PANEL: Color = [146, 146, 150];
+const WINDOW_FRAME: Color = [206, 206, 202];
+const DARK_WINDOW: Color = [58, 70, 92];
+const KITCHEN_LIGHT: Color = [255, 204, 116];
+/* One window in so many has a light on. */
+const DARK_WINDOWS = 11;
+
+export interface FlatSpot {
+  /* The tile of the wall. */
+  tileX: number;
+  tileY: number;
+  across: number;
+  /* Counted from the roof, in tiles. */
+  belowTop: number;
+}
+
+/* An apartment block made of concrete panels: one window per tile and per floor. */
+export function paintFlats({ tileX, tileY, across, belowTop }: FlatSpot, isSomebodyHome: boolean): Paint {
+  const floor = Math.floor(belowTop / FLATS.floorHeight);
+  const down = (belowTop % FLATS.floorHeight) / FLATS.floorHeight;
+  const isJoint = across < 0.03 || down < 0.03;
+  if (isJoint) return plain("█", PANEL, 0.45);
+  const isWindow = across > 0.24 && across < 0.76 && down > 0.28 && down < 0.72;
+  if (!isWindow) return plain("█", PANEL, 0.7);
+  const isFrame = across < 0.28 || across > 0.72 || down < 0.32 || down > 0.68;
+  if (isFrame || Math.abs(across - 0.5) < 0.02) return plain("█", WINDOW_FRAME, 0.85);
+  const { ownWindow } = FLATS;
+  const isOwn =
+    tileX === ownWindow.tileX && tileY === ownWindow.tileY && floor === ownWindow.floor;
+  const isNeighbourUp = hashTile(tileX * 53 + tileY, floor) % DARK_WINDOWS === 0;
+  const isLit = isOwn ? isSomebodyHome : isNeighbourUp;
+  if (isLit) return { glyph: "█", color: KITCHEN_LIGHT, brightness: 1, glows: true };
+  return plain("█", DARK_WINDOW, 0.7);
+}
+
+const CONCRETE: Color = [122, 126, 132];
+const POWER_ON: Color = [255, 186, 66];
+const POWER_OFF: Color = [120, 28, 26];
+
+/* The bunker in the snow, with a strip light just under its roof. */
+export function paintConcrete(across: number, belowTop: number, hasPower: boolean): Paint {
+  const isLight = belowTop > 0.32 && belowTop < 0.46 && across > 0.1 && across < 0.9;
+  if (isLight && hasPower) return { glyph: "█", color: POWER_ON, brightness: 1, glows: true };
+  if (isLight) return plain("█", POWER_OFF, 0.6);
+  const isJoint = across < 0.03 || across > 0.97 || Math.abs(belowTop - 1.3) < 0.02;
+  if (isJoint) return plain("█", CONCRETE, 0.4);
+  /* The holes that are left from pouring it. */
+  const isHole = Math.abs(across - 0.5) < 0.05 && Math.abs((belowTop % 0.9) - 0.75) < 0.04;
+  if (isHole) return plain("█", CONCRETE, 0.25);
+  const stain = Math.sin(across * 9 + belowTop * 3) * 0.05;
+  return plain("█", CONCRETE, 0.68 + stain);
 }
 
 const VENT_METAL: Color = [120, 130, 138];
@@ -168,6 +293,8 @@ function surfaceColor(surface: Surface, floor: number): Color {
       return CARDBOARD;
     case "platform":
     case "lift":
+    case "bridge":
+    case "fan":
       return METAL;
     default:
       return FLOOR_COLORS[floor];
@@ -189,7 +316,7 @@ export interface GroundSpot {
   surface: Surface;
 }
 
-export function paintGround(spot: GroundSpot, floor: number): Paint {
+export function paintGround(spot: GroundSpot, floor: number, time: number): Paint {
   const { distance, surface } = spot;
   const x = spot.x - Math.floor(spot.x);
   const y = spot.y - Math.floor(spot.y);
@@ -208,12 +335,63 @@ export function paintGround(spot: GroundSpot, floor: number): Paint {
       return plain(isSeam ? "█" : "▒", color, isSeam ? 0.75 : 0.55);
     case "lift":
       return paintLiftFloor(x, y);
+    case "bridge": {
+      /* A metal grating: thin bars with nothing in between. */
+      const isBar = (x * 7) % 1 < 0.4 || (y * 7) % 1 < 0.4;
+      return isBar ? plain("█", color, isSeam ? 0.85 : 0.6) : plain(" ", color, 0.1);
+    }
+    case "fan":
+      return paintFloorFan(x, y, time);
+    case "void":
+      return plain(" ", color, 0);
+    case "snow":
+      return plain("█", SNOW, 0.95);
     default: {
+      const page = surface === "paper" && paintPages(spot);
+      if (page) return page;
       const style = FLOOR_GLYPHS.find(({ maxDistance }) => distance < maxDistance)!;
       if (isSeam) return plain("─", color, style.brightness * 1.5);
       return plain(style.glyph, color, style.brightness);
     }
   }
+}
+
+export const SNOW: Color = [204, 220, 240];
+const PAPER: Color = [226, 222, 210];
+const PAGES_PER_TILE = 3;
+
+/* Printed pages, each at its own angle. Null between them. */
+function paintPages({ x, y }: GroundSpot): Paint | null {
+  const hash = hashTile(Math.floor(x), Math.floor(y));
+  for (let page = 0; page < PAGES_PER_TILE; page++) {
+    const seed = hashTile(hash % 1000, page);
+    const angle = (seed % 63) / 10;
+    const offsetX = x - Math.floor(x) - 0.2 - ((seed >> 4) % 60) / 100;
+    const offsetY = y - Math.floor(y) - 0.2 - ((seed >> 9) % 60) / 100;
+    const across = offsetX * Math.cos(angle) + offsetY * Math.sin(angle);
+    const down = offsetY * Math.cos(angle) - offsetX * Math.sin(angle);
+    if (Math.abs(across) > 0.15 || Math.abs(down) > 0.2) continue;
+    const isText = Math.abs(across) < 0.11 && Math.abs(down) < 0.16 && (down * 18 + 9) % 1 < 0.4;
+    return plain("█", PAPER, isText ? 0.4 : 0.85);
+  }
+  return null;
+}
+
+/* The only thing between the player and the void. It glows a little. */
+export function paintVoidEdge(x: number, y: number): Paint {
+  const isYellow = Math.floor((x + y) * 6) % 2 === 0;
+  return { glyph: "█", color: isYellow ? HAZARD : HAZARD_BLACK, brightness: 0.55, glows: true };
+}
+
+const FAN_BLADES = 4;
+
+function paintFloorFan(x: number, y: number, time: number): Paint {
+  const fromCentre = Math.hypot(x - 0.5, y - 0.5) * 2;
+  if (fromCentre > 0.92) return plain("▒", METAL, 0.5);
+  if (fromCentre > 0.82) return { glyph: "█", color: HAZARD, brightness: 0.6, glows: true };
+  const angle = Math.atan2(y - 0.5, x - 0.5) / (Math.PI * 2) + 1;
+  const isBlade = (angle * FAN_BLADES + time * 3) % 1 < 0.45;
+  return isBlade ? plain("█", METAL, 0.85) : plain("█", VENT_HOLE, 1);
 }
 
 /* Metal with a glowing yellow edge, so it can be found in the dark. */
@@ -245,6 +423,7 @@ export function paintRiser(spot: RiserSpot, floor: number): Paint {
       return paintCrate(across, belowTop % 0.5, color);
     case "platform":
     case "lift":
+    case "bridge":
       if (belowTop < 0.09) return paintHazardEdge(across, belowTop);
       return plain(across % 0.5 < 0.03 ? "│" : "▓", color, belowTop % 1 < 0.04 ? 0.3 : 0.5);
     default:

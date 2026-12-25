@@ -1,6 +1,11 @@
 /* What ISW-Chan says while you play. */
 
-import type { Game, GameEvent, HitMethod, RobotKind } from "./types";
+import { NEXUS_FLOOR } from "./config";
+import { dayAfter } from "./lastEnding";
+import { isPeaceful } from "./peace";
+import { isOutOfReach } from "./snowPlaces";
+import { SnowVoice } from "./snowVoice";
+import type { Game, GameEvent, HitMethod, LastEnding, RobotKind } from "./types";
 
 const LINES = {
   badAim: [
@@ -26,6 +31,90 @@ const LINES = {
     "put the stapler down. slowly. give it to an adult.",
   ],
   goodAim: ["...okay that was good. don't tell anyone i said that.", "who are you and where's the other one."],
+  playerFalls: [
+    "THE HOOK. USE THE HOOK. RIGHT MOUSE.",
+    "that's down. you want UP.",
+    "grab something. ANYTHING.",
+  ],
+  fellIntoVoid: ["...how far down does it go? i never checked.", "you can still hear them falling, if you're quiet."],
+  hookYanks: ["get over he- no. legal said no.", "plugged in. pulled over. perfect."],
+  chanBored: [
+    "boring. BORING. here, have some friends.",
+    "i'm falling asleep. let me fix that for you.",
+    "do a flip or something. no? okay. robots, then.",
+  ],
+  rank3: ["oh? okay. keep going.", "...i'm watching now."],
+  rank4: ["WAIT. do that again.", "who TAUGHT you that.", "okay. okay okay okay."],
+  rank5: [
+    "YOU'RE INSANE. never leave.",
+    "THIS. THIS is why i keep the lights off.",
+    "i'm recording this. i'm keeping it FOREVER.",
+  ],
+  rankLost: ["aaand it's gone.", "you had it. you HAD it."],
+  terminalOpens: ["you're TYPING? now?", "careful, they can hear that keyboard."],
+  dialUpScreams: ["that's Dial-Up. it can't see you. stop. making. noise.", "shhh. SHHHHH. it's connecting."],
+  yesterdayDies: ["you killed you. how was it?", "that was you. you know that was you, right?"],
+  metalDoorHit: [
+    "that's metal. you're hitting METAL. with OFFICE SUPPLIES.",
+    "see the number on it? find a terminal. type it. adults do that.",
+    "it's not going to open because you're angry.",
+  ],
+  internDies: [
+    "...it was unpaid, you know.",
+    "it asked me yesterday if it was doing well. i said yes.",
+    "you can stop looking around. it's not coming back.",
+  ],
+  robotDodges: ["see that? it READ the notes.", "they've been practising. on a picture of you."],
+  cableCut: ["snip.", "they brought scissors. somebody gave them scissors. it was me."],
+  stairsOpen: ["...so. you want to leave. the lift only goes down. it's ALWAYS only gone down. there's stairs."],
+  wreckRises: ["...you broke that one. i SAW you break that one."],
+  moreWrecks: ["another one.", "they remember you. it's sweet, really.", "you should've broken it harder."],
+  badgeFound: ["...you picked it up. okay. okay."],
+  dogBarks: ["good boy. GOOD BOY. ...he never does that for me."],
+  meeting: ["the meeting room. the light works again. you could sit down for a second. you won't. but you could."],
+  archive: ["the archive. everything you break ends up in here. i thought that was just... storage."],
+  heapWakes: ["...oh. it remembers you."],
+  heapEats: ["it's EATING them. stop breaking things next to it!", "you're FEEDING it."],
+  heapCollapses: ["it fell over. NOW. hit it NOW."],
+  heapFalls: ["and it's storage again. you'll have to sign for that."],
+  tinyHeap: ["...that's it? that's everything you broke? it's kind of cute. just walk around it."],
+  tinyHeapFalls: ["...wow. okay. it was three vacuums in a pile and you killed it."],
+  wrongNumber: ["ten thousand numbers. good luck.", "no. it's not your birthday either. i tried that."],
+  nobodyKnows: ["...somebody knew that number. it told you, once. you laughed."],
+  vaultOpens: ["where did it get that number. WHERE did it get that number."],
+  swordPulled: ["legal is calling. put it back. PUT IT BACK."],
+  lift: ["going down. this lift is older than i am. don't jump in it."],
+  liftStops: ["...that wasn't me."],
+  roofLands: ["something's on the roof. i don't have a camera up there. nobody EVER gave me a camera up there."],
+  roofListens: ["he can feel you run. so don't run. sneak, or stand still.", "shh. he's listening."],
+  liftStrains: ["it's tipping over. stand on the OTHER side!", "other side. OTHER side. away from him."],
+  liftSlips: ["those were the brakes.", "we're a bit lower now. that's bad. for you."],
+  roofStabs: ["legs. okay. he has legs. hit them while they're IN here."],
+  roofTears: ["he opened the ceiling. don't look up. ...what does he look like?"],
+  roofGone: ["he let go. ...he's still falling. i can hear it."],
+  brakesOff: ["hold on. HOLD ON TO THE-"],
+  liftArrives: ["ding. ...we never talk about this."],
+  bridge: ["that's the old loading bridge. the lift's on the other side. see it? just walk. it's fine."],
+  plateFalls: ["...did you hear that?", "keep walking. DON'T look back."],
+  bridgeBreaks: ["oh. OH. okay that wasn't me.", "that bridge was load-bearing. for you."],
+  falling: ["you're falling. so are they. be FIRST.", "well. it IS faster than the lift."],
+  groundInSight: ["is that... snow? there's no snow in a BASEMENT.", "bend your knees. do you have knees?"],
+  snow: ["wh-re are you? i d-n't have a floor for th- ... -an't see y- ... st-y w-rm, ok-"],
+  powerReturns: ["...hello? HELLO? oh. there you are. i wasn't worried."],
+  lampsExplained: ["follow the lamps. they go to the door. walk FAST. everything out there heard that engine."],
+  windRises: ["here comes the wind. you won't see them. they'll be fine.", "white. just white. good luck."],
+  moonOpens: ["don't wave at it.", "that's not the moon. don't look so surprised.", "it can see you too, you know."],
+  freezing: ["your fingers are blue. find a heater. or break something warm.", "you're getting slow. and quiet. and cold."],
+  duel: ["...i didn't make this room. there's no light in here. there's something next to the switch."],
+  offClicks: ["that CLICK. behind you. TURN AROUND.", "it's behind you. it's always behind you."],
+  offCaught: [
+    "it froze! now light OFF and hit it. it's only THERE when it's dark.",
+    "again! light off! hit it!",
+    "it hates that. do it again.",
+  ],
+  offPhase: ["there's more eyes now. only one of them is real.", "it's angry. can a light switch be angry?"],
+  offDies: ["...you found the switch. that's all it was. a meeting room with the light off. booked until 2019."],
+  windWarns: ["feel that breeze? hold on to something."],
   waveComes: [
     "hear that? they're coming. all of them. well. some of them.",
     "you've been here too long. i called some friends.",
@@ -47,11 +136,34 @@ const LINES = {
     "power's out. mostly. keep that torch pointed at the floor if you like living.",
     "they patrol at night now. nobody told them to. walk quietly.",
   ],
+  cameBack: [
+    "...you're back. you got as far as the kitchen this time, didn't you.",
+    "oh. it's you. you didn't even drink your tea.",
+    "hi. it's me again. same time as yesterday. don't read into it.",
+  ],
+  cameFromBreakfast: [
+    "in a minute, you said. that was yesterday.",
+    "oh. you're here again. were the eggs any good?",
+    "you smell like toast. and a bit like fire. what did you DO up there.",
+  ],
+  somebodyNew: [
+    "oh. a new one. hi.",
+    "...you're not. okay. hi. i'm ISW-Chan. don't touch anything.",
+    "hi. i thought you were somebody else.",
+  ],
+  secondDay: ["good morning. it's the 31st of october. the power's out. i left the lamps on. ...what."],
+  thirdDay: ["good morning. it's the 31st of october. the- why are you saying it with me."],
+  anotherDay: [
+    "good morning. ...you already know. fine. go.",
+    "good morning. it's the 31st of october. you look like you've heard that before.",
+    "...you said happy birthday before i even said hi. who ARE you.",
+  ],
   floor1: ["labs. nobody's clocked out of here in months. there's someone on shift though."],
   floor2: ["the offices. the carpet hides your footsteps. it hides theirs too."],
   floor3: ["biotech. if it's green, don't lick it. if it's breathing, don't tell me."],
   floor4: ["last one before him. ...eat something."],
   floor5: ["that's NEXUS. he's a good boy. he's also going to try to kill you."],
+  nexusReadsNotes: ["that's NEXUS. we gave him the notes about you too. he can't read. he ate them."],
   liftPowered: ["that's the last fuse. the lift's awake. so is everything else.", "ding. go."],
   fuse: ["got one. and now EVERYONE knows you've got one.", "that hum? that's the fuse. those footsteps? not the fuse."],
   lowHealth: ["you're leaking.", "i can hear your heart from here. so can they."],
@@ -84,6 +196,12 @@ const KILL_LINES: Partial<Record<HitMethod, string[]>> = {
   thrown: ["you threw it. and it came BACK."],
   reflect: ["return to sender."],
   explosion: ["two for one."],
+  void: ["bye.", "it's still falling. i can hear it.", "gravity: undefeated."],
+  cable: ["have you tried turning it off and- oh. it's off.", "crispy."],
+  fan: ["it hit the fan. literally.", "well that's going to need a clean."],
+  command: ["killed by keyboard. respect.", "process terminated. i'm a bit jealous."],
+  dialup: ["they're killing each other. let them."],
+  door: ["mind the gap.", "crunch. again. do it AGAIN.", "that's coming off your deposit."],
   ping: ["off the wall and into its face. geometry."],
 };
 
@@ -104,29 +222,69 @@ const WARNINGS: Partial<Record<RobotKind, string>> = {
 const TERRIBLE_STREAK = 8;
 /* Seconds before she says something unimportant again. */
 const PAUSE = 5;
+/* In the jacket of the player who died on New Year's Eve. The bell wasn't for next door. */
+const LETTER =
+  "[letter] i came by on the 31st. i could hear your tv, so i thought you had people over. i rang twice. " +
+  "i didn't want to bother you. call me, okay? - I. S. W.";
+/* Seconds that she says nothing at all after somebody finds it. */
+const JACKET_SILENCE = 25;
 const KILL_COMMENT_CHANCE = 0.3;
 const LOW_HEALTH = 30;
 
+/* The rest is said by the player, as long as she can't reach them. */
+const HEARD_IN_THE_SNOW: GameEvent["type"][] = [
+  "specialFloorEntered",
+  "internSpeaks",
+  "playerDied",
+];
+
 export class Voice {
   private quietUntil = 0;
+  private silentUntil = -Infinity;
   private lastLines = new Map<string, string>();
   private warnedAbout = new Set<RobotKind>();
   private hasMetNightShift = false;
+  private readonly snowVoice = new SnowVoice();
 
   constructor(private readonly random: () => number = Math.random) {}
 
-  greet(): string {
+  /* She remembers how the last run ended. */
+  greet(lastEnding: LastEnding | null = null): string {
+    if (lastEnding?.ending === "home") return this.pick("cameBack", LINES.cameBack);
+    if (lastEnding?.ending === "early") {
+      return this.pick("cameFromBreakfast", LINES.cameFromBreakfast);
+    }
+    if (lastEnding?.ending === "alone") return this.pick("somebodyNew", LINES.somebodyNew);
+    if (lastEnding?.ending === "stayed") return this.greetAgain(dayAfter(lastEnding));
     return this.pick("start", LINES.start);
+  }
+
+  /* It's the same day for her. */
+  private greetAgain(day: number): string {
+    if (day === 2) return this.pick("secondDay", LINES.secondDay);
+    if (day === 3) return this.pick("thirdDay", LINES.thirdDay);
+    return this.pick("anotherDay", LINES.anotherDay);
   }
 
   /* The line for this event, or null if she has nothing to say. */
   react(game: Game, event: GameEvent): string | null {
+    /* Nothing is allowed to interrupt her stories. */
+    if (isPeaceful(game) && event.type !== "memory") return null;
+    if (event.type === "lockerOpened" && event.content === "jacket") {
+      this.silentUntil = game.time + JACKET_SILENCE;
+      return LETTER;
+    }
+    if (game.time < this.silentUntil && event.type !== "phoneAnswered") return null;
+
+    if (isOutOfReach(game) && !HEARD_IN_THE_SNOW.includes(event.type)) {
+      return this.snowVoice.react(event);
+    }
+
     switch (event.type) {
       case "floorEntered":
-        return event.floor === 0 ? null : this.say(game, `floor${event.floor}` as LineId);
+        return this.greetFloor(game, event.floor);
       case "liftPowered":
       case "sudo":
-      case "playerDied":
       case "chanHelps":
       case "torchDies":
       case "torchReturns":
@@ -135,6 +293,89 @@ export class Voice {
       case "nexusDown":
       case "nightShiftTouches":
         return this.say(game, event.type);
+      case "phoneAnswered":
+        this.quietUntil = game.time + PAUSE * 2;
+        return `[phone] ${event.line}`;
+      case "internSpeaks":
+        if (event.isImportant) {
+          this.quietUntil = game.time + PAUSE + 1;
+          return `[Intern] ${event.line}`;
+        }
+        return game.time < this.quietUntil - PAUSE / 2 ? null : `[Intern] ${event.line}`;
+      case "internDies":
+        return this.say(game, "internDies");
+      case "specialFloorEntered":
+        if (event.special === "snow" || event.special === "duel") {
+          return this.say(game, event.special);
+        }
+        if (event.special === "archive") {
+          return this.say(game, game.heap?.isTiny ? "tinyHeap" : "archive");
+        }
+        if (event.special === "lift" || event.special === "meeting") {
+          return this.say(game, event.special);
+        }
+        return event.special === "shaft" ? this.say(game, "bridge") : null;
+      case "liftStops":
+      case "roofLands":
+      case "roofTears":
+      case "roofGone":
+      case "brakesOff":
+      case "liftArrives":
+        return this.say(game, event.type);
+      case "roofListens":
+      case "liftStrains":
+      case "liftSlips":
+        return this.mention(game, event.type);
+      case "roofStabs":
+        return this.sayOnce(game, "roofStabs");
+      case "freezing":
+      case "offCaught":
+      case "offPhase":
+      case "offDies":
+        return this.say(game, event.type);
+      case "offClicks":
+        return this.mention(game, "offClicks");
+      case "chanExplainsLamps":
+        return this.say(game, "lampsExplained");
+      case "cordPulled":
+        return event.starts ? this.say(game, "powerReturns") : null;
+      case "windRises":
+      case "moonOpens":
+        return this.mention(game, event.type);
+      case "plateFalls":
+        return this.mention(game, "plateFalls");
+      case "bridgeBreaks":
+      case "groundInSight":
+        return this.say(game, event.type);
+      case "fallStarts":
+        return this.say(game, "falling");
+      case "metalDoorHit":
+        return this.mention(game, "metalDoorHit");
+      case "robotDodges":
+        return this.sayOnce(game, "robotDodges");
+      case "cableCut":
+        return this.mention(game, "cableCut");
+      case "memory":
+      case "chanMovesDoor":
+      case "notesRead":
+      case "climbs":
+      case "yesterdayAppears":
+        this.quietUntil = game.time + PAUSE * 2;
+        return event.line;
+      case "styleRank":
+        return this.commentOnStyle(game, event.rank, event.wentUp);
+      case "dialUpScreams":
+        return this.say(game, "dialUpScreams");
+      case "playerFalls":
+        return this.say(game, "playerFalls");
+      case "chanBored":
+        return this.say(game, "chanBored");
+      case "hookYanks":
+        return this.random() < 0.25 ? this.mention(game, "hookYanks") : null;
+      case "terminalOpens":
+        return this.mention(game, "terminalOpens");
+      case "windWarns":
+        return this.sayOnce(game, "windWarns");
       case "alarm":
         return this.say(game, "alarm");
       case "shotMissed":
@@ -154,8 +395,28 @@ export class Voice {
         const isLow = health > 0 && health < LOW_HEALTH;
         return isLow ? this.mention(game, "lowHealth") : null;
       }
-      case "won":
+      case "nexusDecided":
         return this.say(game, event.spared ? "spared" : "finished");
+      case "stairsOpen":
+      case "badgeFound":
+        return this.say(game, event.type);
+      case "heapWakes":
+      case "swordPulled":
+        return this.say(game, event.type);
+      case "chanWondersAboutNumber":
+        return this.say(game, "vaultOpens");
+      case "heapEats":
+        return event.isMeal ? this.mention(game, "heapEats") : null;
+      case "heapCollapses":
+        return this.sayOnce(game, "heapCollapses");
+      case "heapFalls":
+        return this.say(game, event.wasTiny ? "tinyHeapFalls" : "heapFalls");
+      case "wrongNumber":
+        return this.say(game, event.knowsSomebody ? "nobodyKnows" : "wrongNumber");
+      case "wreckRises":
+        return this.mention(game, this.lastLines.has("wreckRises") ? "moreWrecks" : "wreckRises");
+      case "dogBarks":
+        return this.random() < 0.3 ? this.mention(game, "dogBarks") : null;
       case "nightShiftArrives":
         return this.announceNightShift(game);
       case "lockerOpened":
@@ -166,9 +427,12 @@ export class Voice {
           return this.say(game, event.newWeapon);
         }
         return event.kind === "fuse" ? this.mention(game, "fuse") : null;
+      case "playerDied":
+        return this.say(game, game.killer === "the void" ? "fellIntoVoid" : "playerDied");
       case "robotNotices":
         return this.warn(game, event.kind);
       case "robotKilled":
+        if (event.kind === "echo") return this.say(game, "yesterdayDies");
         return this.commentOnKill(game, event.method);
       default:
         return null;
@@ -181,9 +445,27 @@ export class Voice {
     return this.pick(id, LINES[id]);
   }
 
+  private sayOnce(game: Game, id: LineId): string | null {
+    return this.lastLines.has(id) ? null : this.say(game, id);
+  }
+
   /* Not important: only when she has been quiet for a while. */
   private mention(game: Game, id: LineId): string | null {
     return game.time < this.quietUntil ? null : this.say(game, id);
+  }
+
+  private greetFloor(game: Game, floor: number): string | null {
+    if (floor === 0) return null;
+    const hasNotes = game.notes.learned.length > 0;
+    if (floor === NEXUS_FLOOR && hasNotes) return this.say(game, "nexusReadsNotes");
+    return this.say(game, `floor${floor}` as LineId);
+  }
+
+  private commentOnStyle(game: Game, rank: number, wentUp: boolean): string | null {
+    if (!wentUp) return rank === 1 ? this.mention(game, "rankLost") : null;
+    if (rank === 5) return this.say(game, "rank5");
+    if (rank === 4) return this.mention(game, "rank4");
+    return rank === 3 ? this.mention(game, "rank3") : null;
   }
 
   private announceNightShift(game: Game): string {

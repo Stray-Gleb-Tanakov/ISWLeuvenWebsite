@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import PhotosensitivityWarning from "@/components/PhotosensitivityWarning";
 import { UPGRADES } from "@/game/purge/config";
 import { KEYS } from "@/game/purge/controls";
+import { HELPLINES, STORIES, STORY_TITLES, type Story } from "@/game/purge/novella";
 import type { Game, UpgradeId } from "@/game/purge/types";
 import { formatTime } from "./PurgeHud";
 import { MOUSE_SPEED, type BestRun } from "./storage";
@@ -47,24 +48,28 @@ const Overlay = ({ children }: { children: ReactNode }) => (
 
 interface TitleMenuProps {
   best: BestRun | null;
+  found: Story[];
   keyLabel: (code: string) => string;
   settings: ReactNode;
   onStart: () => void;
+  onIntro: () => void;
   onExit: () => void;
 }
 
-export const TitleMenu = ({ best, keyLabel, settings, onStart, onExit }: TitleMenuProps) => {
+export const TitleMenu = (props: TitleMenuProps) => {
+  const { best, found, keyLabel, settings, onStart, onIntro, onExit } = props;
   const walkKeys = [KEYS.forward, KEYS.left, KEYS.back, KEYS.right].map(keyLabel).join("");
   const controls = [
     [walkKeys, "run"],
     ["mouse", "look around, up and down too"],
     ["space", "jump. onto tables, crates, whatever"],
     ["shift", "dash, also in the air. nothing can hit you while you do"],
-    [keyLabel(KEYS.crouch), "hold to sneak. no footsteps"],
+    [keyLabel(KEYS.crouch), "hold to sneak. on a snowy slope: slide"],
     ["left click", "attack (or enter)"],
-    ["right click", `throw the blade (or ${keyLabel(KEYS.throwBlade)})`],
+    ["right click", `ethernet hook, hold it (or ${keyLabel(KEYS.hook)}). also grabs robots`],
+    [keyLabel(KEYS.throwBlade), "throw the blade. it comes back"],
     [keyLabel(KEYS.torch), "flashlight. the battery runs out, and they see it too"],
-    [keyLabel(KEYS.use), "open lockers"],
+    [keyLabel(KEYS.use), "open lockers, type on terminals, answer phones"],
     ["1-4 / wheel", "weapons"],
     [keyLabel(KEYS.sudo), "sudo rm -rf. once per floor"],
     ["tab", "map"],
@@ -72,7 +77,7 @@ export const TitleMenu = ({ best, keyLabel, settings, onStart, onExit }: TitleMe
 
   return (
     <div className="game-log-scroll fixed inset-0 bg-black/70 overflow-y-auto">
-      <div className="min-h-full flex flex-col justify-center gap-4 p-[5%] max-w-3xl mx-auto">
+      <div className="min-h-full flex flex-col justify-center gap-3 px-[5%] py-3 max-w-5xl mx-auto">
         <div>
           <h1 className="text-4xl md:text-6xl font-bold text-primary">LEGALLY DISTINCT.exe</h1>
           <p className="mt-2 w-fit border border-amber-400 px-2 text-sm font-bold text-amber-300">
@@ -84,7 +89,7 @@ export const TitleMenu = ({ best, keyLabel, settings, onStart, onExit }: TitleMe
           </p>
           <p className="text-foreground mt-2">
             The power is out and the robots still do their rounds. Find the fuses, get the lift
-            running, go down. Shoot the cameras before they see you.
+            running, go down. Don't look down. Kill things in creative ways, she likes that.
           </p>
           <p className="text-pink-300 text-sm mt-1">
             [ISW-Chan] if one hasn't seen you yet, one good swing is enough. so be quiet.
@@ -95,11 +100,14 @@ export const TitleMenu = ({ best, keyLabel, settings, onStart, onExit }: TitleMe
           <button autoFocus onClick={onStart} className={PRIMARY_BUTTON}>
             Start
           </button>
+          <button onClick={onIntro} className={SECONDARY_BUTTON}>
+            Watch the intro
+          </button>
           <button onClick={onExit} className={SECONDARY_BUTTON}>
             Back to the terminal
           </button>
         </div>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
+        <dl className="grid grid-cols-[auto_1fr] lg:grid-cols-[auto_1fr_auto_1fr] gap-x-5 gap-y-1 text-sm">
           {controls.map(([keys, action]) => (
             <div key={keys} className="contents">
               <dt className="text-primary">{keys}</dt>
@@ -107,17 +115,28 @@ export const TitleMenu = ({ best, keyLabel, settings, onStart, onExit }: TitleMe
             </div>
           ))}
         </dl>
-        {settings}
-        {best && (
-          <p className="text-xs text-muted-foreground">
-            your best: {best.score.toLocaleString("en")} ·{" "}
-            {best.won ? "finished" : `floor ${best.floor + 1}`} · {formatTime(best.seconds)}
-          </p>
-        )}
+        <div className="flex flex-col gap-1">
+          {settings}
+          {best && (
+            <p className="text-xs text-muted-foreground">
+              your best: {best.score.toLocaleString("en")} ·{" "}
+              {best.won ? "finished" : `floor ${best.floor + 1}`} · {formatTime(best.seconds)}
+            </p>
+          )}
+          {found.length > 0 && <FoundEndings found={found} />}
+        </div>
       </div>
     </div>
   );
 };
+
+/* Only once there is one, so nobody knows beforehand that there are more. */
+const FoundEndings = ({ found }: { found: Story[] }) => (
+  <p className="text-xs text-muted-foreground">
+    endings, {found.length} of {STORIES.length}:{" "}
+    {STORIES.map((ending) => (found.includes(ending) ? STORY_TITLES[ending] : "???")).join(" · ")}
+  </p>
+);
 
 interface PauseMenuProps {
   settings: ReactNode;
@@ -187,31 +206,25 @@ interface GameOverMenuProps {
   game: Game;
   line: string | null;
   isNewBest: boolean;
+  /* The slideshow that the player has just seen, if they saw all of it. */
+  seenStory: Story | null;
   onRestart: () => void;
   onExit: () => void;
 }
 
-export const GameOverMenu = ({ game, line, isNewBest, onRestart, onExit }: GameOverMenuProps) => {
-  const { title, description } = describeEnding(game);
-  const titleColor = game.status === "won" ? "text-primary" : "text-red-400";
+export const GameOverMenu = (props: GameOverMenuProps) => {
+  const { game, line, isNewBest, seenStory, onRestart, onExit } = props;
+  const helpline = seenStory && HELPLINES[seenStory];
+  const { title, description } = seenStory ? { title: STORY_TITLES[seenStory] } : describeEnding(game);
+  /* Nobody gets points for these, and ISW-Chan has nothing to say about them. */
+  const isOnlyTitle = seenStory === "glass" || game.ending === "alone";
+  const winColor = isOnlyTitle ? "text-slate-300" : "text-primary";
+  const titleColor = game.status === "won" ? winColor : "text-red-400";
   return (
     <Overlay>
       <h2 className={`text-4xl font-bold ${titleColor}`}>{title}</h2>
-      <p className="text-foreground">{description}</p>
-      {line && <p className="text-pink-300 text-sm">[ISW-Chan] {line}</p>}
-      <p className="text-3xl">
-        {game.score.toLocaleString("en")}
-        {isNewBest && <span className="text-amber-300 text-base"> your best yet</span>}
-      </p>
-      <p className="text-sm text-muted-foreground">
-        robots broken: {game.kills}, never saw you: {game.silentKills} · {formatTime(game.time)}
-      </p>
-      {game.shotsFired > 0 && (
-        <p className="text-sm text-muted-foreground">
-          you hit {accuracyOf(game)}% of your shots.{" "}
-          <span className="text-pink-300">{judgeAccuracy(accuracyOf(game))}</span>
-        </p>
-      )}
+      {description && <p className="max-w-2xl text-foreground">{description}</p>}
+      {!isOnlyTitle && <Score game={game} line={line} isNewBest={isNewBest} />}
       <div className="flex gap-3">
         <button onClick={onRestart} className={PRIMARY_BUTTON}>
           Again
@@ -220,9 +233,31 @@ export const GameOverMenu = ({ game, line, isNewBest, onRestart, onExit }: GameO
           Back to the terminal
         </button>
       </div>
+      {helpline && <p className="max-w-2xl text-xs text-muted-foreground">{helpline}</p>}
     </Overlay>
   );
 };
+
+const Score = ({ game, line, isNewBest }: Pick<GameOverMenuProps, "game" | "line" | "isNewBest">) => (
+  <>
+    {line && !line.startsWith("[") && (
+      <p className="text-pink-300 text-sm">[ISW-Chan] {line}</p>
+    )}
+    <p className="text-3xl">
+      {game.score.toLocaleString("en")}
+      {isNewBest && <span className="text-amber-300 text-base"> your best yet</span>}
+    </p>
+    <p className="text-sm text-muted-foreground">
+      robots broken: {game.kills}, never saw you: {game.silentKills} · {formatTime(game.time)}
+    </p>
+    {game.shotsFired > 0 && (
+      <p className="text-sm text-muted-foreground">
+        you hit {accuracyOf(game)}% of your shots.{" "}
+        <span className="text-pink-300">{judgeAccuracy(accuracyOf(game))}</span>
+      </p>
+    )}
+  </>
+);
 
 function accuracyOf({ shotsHit, shotsFired }: Game): number {
   return Math.round((shotsHit / shotsFired) * 100);
@@ -236,18 +271,19 @@ function judgeAccuracy(percentage: number): string {
   return "[ISW-Chan] show me your hands. are you a robot?";
 }
 
-function describeEnding(game: Game): { title: string; description: string } {
-  if (game.status !== "won") {
-    return {
-      title: "lights out",
-      description: `${game.killer} got you on floor ${game.floor + 1}.`,
-    };
+interface EndingText {
+  title: string;
+  description?: string;
+}
+
+function describeEnding(game: Game): EndingText {
+  /* The slideshow was skipped. */
+  if (game.status === "won") return { title: game.ending === "stayed" ? STORY_TITLES.stayed : "home" };
+  const place = `on floor ${game.floor + 1}`;
+  if (game.wayUp) {
+    const description = `${game.killer} got you ${place}, on the way out. You were going home.`;
+    return { title: "almost", description };
   }
-  if (game.sparedNexus) {
-    return {
-      title: "good boy",
-      description: "NEXUS is asleep on your foot. You're going to be here a while.",
-    };
-  }
-  return { title: "purged", description: "It's very quiet down here now." };
+  const again = game.day > 1 ? " It's 13:37 again." : "";
+  return { title: "lights out", description: `${game.killer} got you ${place}.${again}` };
 }

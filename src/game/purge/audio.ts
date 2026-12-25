@@ -14,6 +14,10 @@ export interface SoundPosition {
 
 export const CENTRED: SoundPosition = { volume: 1, pan: 0 };
 
+export function softer({ volume, pan }: SoundPosition, share: number): SoundPosition {
+  return { volume: volume * share, pan };
+}
+
 interface SoundOptions extends Partial<SoundPosition> {
   from: number;
   /* The pitch slides to this frequency. Stays the same if left out. */

@@ -1,16 +1,42 @@
 /* Sparks, screen shake and other things that only exist on the screen. */
 
+import { BEAM_TIME } from "./beamView";
 import { PLAYER, TURN } from "./config";
 import { distanceBetween } from "./geometry";
+import { isBlowing } from "./hazards";
+import { isFreeFalling } from "./shaft";
+import { breathInTheCold, driftingSnow } from "./snowParticles";
+import { footprintKey } from "./snowView";
+import { SNOW } from "./walls";
 import { ceilingAt, floorAt, isSolid } from "./level";
+import { isPeaceful } from "./peace";
 import { eyesOf } from "./player";
+import { randomBetween } from "./random";
 import { isTorchWorking } from "./torch";
 import type { Color } from "./screen";
+import { STUCK_LIFT } from "./specialConfig";
 import { ROBOT_SPRITES } from "./sprites";
-import type { Game, GameEvent, Point, WeaponId } from "./types";
+import type {
+  Game,
+  GameEvent,
+  Player,
+  Point,
+  Point3,
+  Snow,
+  WeaponId,
+} from "./types";
 
 const MAX_PARTICLES = 500;
 const BRICK: Color = [186, 86, 58];
+const WIND: Color = [92, 104, 112];
+const FALLING_DUST: Color = [150, 170, 176];
+const FALLING_DUST_PER_SECOND = 110;
+const AIR_PER_SECOND = 70;
+const MAX_FOOTPRINTS = 1800;
+/* In a gust the wind wipes out this many footprints per second. */
+const WIPED_FOOTPRINTS = 90;
+const WIND_VISIBLE_RANGE = 16;
+const DUST_PER_SECOND = 45;
 const GRAVITY = 9;
 const AMBIENT_SPARKS_PER_SECOND = 0.7;
 
@@ -18,7 +44,9 @@ const SPARK: Color = [255, 196, 90];
 const FIRE: Color = [255, 150, 60];
 const SMOKE: Color = [110, 100, 96];
 const STEEL_SPARK: Color = [220, 236, 255];
+const LIGHTNING: Color = [150, 225, 255];
 const DUST: Color = [220, 200, 150];
+const BEAM_SPARK: Color = [255, 170, 225];
 const DOOR_SPLINTER: Color = [200, 150, 40];
 
 export interface Particle extends Point {
@@ -30,6 +58,8 @@ export interface Particle extends Point {
   glyph: string;
   color: Color;
   glows: boolean;
+  /* Carried by the wind: it doesn't fall. */
+  drifts?: boolean;
 }
 
 interface Burst {
@@ -50,6 +80,10 @@ export class Effects {
   hitMarker = 0;
   hurt = 0;
   hurtAngle = 0;
+  /* The whole screen is white, from a landing in the snow. */
+  whiteout = 0;
+  /* Where somebody walked through the snow, oldest first. */
+  readonly footprints = new Set<number>();
   sudoGlow = 0;
   swingCombo = 1;
   timeSinceSwing = Infinity;
@@ -63,6 +97,11 @@ export class Effects {
   eyeHeight: number = PLAYER.eyeHeight;
   landing = 0;
   dashBlur = 0;
+  /* The last hyper beam, for as long as it can be seen. */
+  beam: { end: Point3; timeLeft: number } | null = null;
+  /* Where the hook hit something, for a moment after it let go. */
+  hookEnd: Point3 | null = null;
+  private hookTime = 0;
 
   /* With reducedMotion the picture doesn't shake or sway. */
   constructor(public reducedMotion = false) {}
@@ -130,6 +169,153 @@ export class Effects {
         this.hitMarker = 1;
         break;
       }
+      case "cableWarns":
+        this.addSparks(event, this.eyeHeight - 0.1, 5, SPARK);
+        break;
+      case "cableSparks":
+        this.addSparks(event, event.z + 0.35, 26, LIGHTNING);
+        break;
+      case "hookAttaches":
+      case "hookYanks":
+      case "hookMisses":
+        this.hookEnd = { x: event.x, y: event.y, z: event.z };
+        this.hookTime = 0.18;
+        this.recoil = 0.35;
+        if (event.type !== "hookMisses") this.addSparks(event, event.z, 8, STEEL_SPARK);
+        break;
+      case "dialUpScreams":
+        this.addShake(0.5);
+        break;
+      case "internDies":
+        this.addSparks(event, this.eyeHeight - 0.4, 26, SPARK);
+        break;
+      case "slides": {
+        const spray = { glyphs: "·■·", glows: true, duration: 0.6 };
+        this.addBurst(event, event.z + 0.1, { count: 7, speed: 2.6, color: SNOW, ...spray });
+        this.leaveFootprint(event.x, event.y);
+        break;
+      }
+      case "robotMoves":
+        this.leaveFootprint(event.x, event.y);
+        break;
+      case "wreckRises":
+        this.addSparks(event, this.eyeHeight - 0.45, 16, SPARK);
+        this.addShake(0.2);
+        break;
+      case "climbs":
+        this.particles = [];
+        break;
+      case "specialFloorEntered":
+        this.particles = [];
+        this.footprints.clear();
+        break;
+      case "cordPulled": {
+        const smoke = { glyphs: "▒░", glows: false, duration: 1.4 };
+        const count = event.starts ? 40 : 9;
+        this.addBurst(this.lastPrint, this.eyeHeight, { count, speed: 1.6, color: SMOKE, ...smoke });
+        this.addShake(event.starts ? 0.8 : 0.25);
+        break;
+      }
+      case "lampLights":
+        this.addSparks(event, this.eyeHeight + 1.2, 12, SPARK);
+        break;
+      case "hyperBeam":
+        this.beam = { end: { x: event.x, y: event.y, z: event.z }, timeLeft: BEAM_TIME };
+        this.recoil = 1.5;
+        this.muzzleFlash = this.reducedMotion ? 0 : 0.9;
+        this.addShake(0.9);
+        this.addSparks(event, event.z, 34, BEAM_SPARK);
+        break;
+      case "swordPulled":
+        this.sudoGlow = 0.8;
+        this.addShake(0.9);
+        break;
+      case "heapWakes":
+      case "heapCollapses":
+        this.addShake(0.7);
+        break;
+      case "heapEats":
+        this.addSparks(event, this.eyeHeight - 0.2, 8, SPARK);
+        break;
+      case "heapFalls": {
+        const scrap = { glyphs: "#%@▓■xo", glows: false, duration: 1.8 };
+        const count = event.wasTiny ? 24 : 130;
+        this.addBurst(event, this.eyeHeight, { count, speed: 6, color: SMOKE, ...scrap });
+        this.addSparks(event, this.eyeHeight, count / 2, SPARK);
+        this.addShake(event.wasTiny ? 0.2 : 1.8);
+        break;
+      }
+      case "liftStops":
+      case "liftArrives":
+        this.addShake(1.1);
+        break;
+      case "roofLands":
+        this.addShake(1.6);
+        this.addCeilingDust({ x: 2.5, y: 2.5 }, 46);
+        break;
+      case "roofSteps":
+        this.addShake(0.22);
+        this.addCeilingDust(event, 9);
+        break;
+      case "roofAims":
+        this.addCeilingDust(event, 26);
+        break;
+      case "roofStabs":
+        this.addShake(0.9);
+        this.addCeilingDust(event, 20);
+        this.addSparks(event, STUCK_LIFT.ceiling - 0.1, 16, SPARK);
+        this.addSparks(event, 0.1, 8, SPARK);
+        break;
+      case "roofTears":
+        this.addShake(0.7);
+        this.addSparks(event, STUCK_LIFT.ceiling, 40, SPARK);
+        break;
+      case "liftSlips":
+        this.addShake(1.3);
+        this.addCeilingDust({ x: 2.5, y: 2.5 }, 20);
+        break;
+      case "brakesOff":
+        this.addShake(1);
+        break;
+      case "iceCracks":
+        this.addShake(0.25 + event.amount * 0.5);
+        break;
+      case "iceBreaks":
+        this.whiteout = 0.8;
+        this.addShake(1.2);
+        break;
+      case "offVanishes":
+      case "offCaught": {
+        const shreds = { glyphs: "▓▒░", glows: false, duration: 0.9 };
+        const count = event.type === "offCaught" ? 34 : 12;
+        this.addBurst(event, event.z, { count, speed: 2.4, color: [120, 126, 140], ...shreds });
+        break;
+      }
+      case "plateFalls":
+        this.addSparks(event, this.eyeHeight - 0.6, 6, STEEL_SPARK);
+        this.addShake(0.12);
+        break;
+      case "bridgeBreaks":
+        this.addShake(1.4);
+        break;
+      case "wallBursts": {
+        const rubble = { glyphs: "#%@▓■xo", glows: false, duration: 1.2 };
+        this.addBurst(event, event.z, { count: 22, speed: 5, color: STEEL_SPARK, ...rubble });
+        this.addSparks(event, event.z, 12, SPARK);
+        this.addShake(0.3);
+        break;
+      }
+      case "landsInSnow":
+        this.whiteout = 1;
+        this.addShake(1.2);
+        break;
+      case "metalDoorShuts":
+        this.addShake(0.45);
+        this.addSparks(event, this.eyeHeight - 0.5, 14, STEEL_SPARK);
+        break;
+      case "commandWorks":
+        this.hitMarker = 1;
+        break;
       case "ventRattles":
         this.addSparks(event, this.eyeHeight + 0.8, 4, DUST);
         break;
@@ -177,6 +363,25 @@ export class Effects {
     this.addBurst(position, height, { count, color, ...style });
   }
 
+  /* It trickles down from where the roof bends. */
+  private addCeilingDust(position: Point, count: number) {
+    const height = STUCK_LIFT.ceiling - 0.05;
+    for (let index = 0; index < count; index++) {
+      this.particles.push({
+        x: position.x + randomBetween(-0.35, 0.35),
+        y: position.y + randomBetween(-0.35, 0.35),
+        height,
+        speedX: randomBetween(-0.2, 0.2),
+        speedY: randomBetween(-0.2, 0.2),
+        speedUp: randomBetween(-0.8, 0),
+        timeLeft: randomBetween(0.5, 1.3),
+        glyph: "·",
+        color: DUST,
+        glows: false,
+      });
+    }
+  }
+
   private addExplosion(position: Point, height: number) {
     const fire = { glyphs: "█▓▒*", glows: true, duration: 0.55 };
     const smoke = { glyphs: "▒░", glows: false, duration: 1.2 };
@@ -216,18 +421,79 @@ export class Effects {
     this.landing = fade(this.landing, 5);
     this.dashBlur = fade(this.dashBlur, 4);
     this.timeSinceSwing += seconds;
+    this.hookTime -= seconds;
+    if (this.beam) {
+      this.beam.timeLeft -= seconds;
+      if (this.beam.timeLeft <= 0) this.beam = null;
+    }
+    if (this.hookTime <= 0) this.hookEnd = null;
 
     const { player } = game;
+    if (game.snow && player.isOnGround) this.trackPlayer(player);
+    if (game.snow) this.addWeather(game, game.snow, seconds);
     const speed = player.isOnGround ? Math.hypot(player.speedX, player.speedY) : 0;
     this.walkCycle += speed * seconds * 1.5;
-    this.updateShownWeapon(player.weapon, seconds);
+    this.updateShownWeapon(game, seconds);
     this.updateTorch(game, seconds);
     this.updateEyeHeight(game, seconds);
     this.addAmbientSparks(game, seconds);
+    this.addWind(game, seconds);
+    if (game.isFalling) this.addFallingDust(game, seconds);
+    if (isFreeFalling(game)) this.addRushingAir(game, seconds);
+    this.whiteout = fade(this.whiteout, 0.45);
     this.updateParticles(game, seconds);
   }
 
-  private updateShownWeapon(weapon: WeaponId, seconds: number) {
+  private addWeather(game: Game, { wind }: Snow, seconds: number) {
+    const share = this.reducedMotion ? 0.3 : 1;
+    this.particles.push(...driftingSnow(game, wind, seconds * share));
+    this.particles.push(...breathInTheCold(game, wind, this.eyeHeight, seconds));
+    if (wind.strength > 0.6) this.wipeFootprints(WIPED_FOOTPRINTS * seconds);
+  }
+
+  /* The oldest ones first. In a storm there is no walking back along your own trail. */
+  private wipeFootprints(amount: number) {
+    let left = Math.ceil(amount);
+    for (const oldest of this.footprints) {
+      if (left-- <= 0) return;
+      this.footprints.delete(oldest);
+    }
+  }
+
+  /* Left, right, left, right. */
+  private lastPrint: Point = { x: 0, y: 0 };
+  private isLeftFoot = false;
+
+  private trackPlayer({ x, y, speedX, speedY }: Player) {
+    if (Math.hypot(x - this.lastPrint.x, y - this.lastPrint.y) < 0.55) return;
+    this.lastPrint = { x, y };
+    this.isLeftFoot = !this.isLeftFoot;
+    const angle = Math.atan2(speedY, speedX);
+    const side = this.isLeftFoot ? 0.13 : -0.13;
+    this.leaveFootprint(x - Math.sin(angle) * side, y + Math.cos(angle) * side, angle);
+  }
+
+  /* A few small squares, from heel to toe. */
+  private leaveFootprint(x: number, y: number, angle = 0) {
+    for (const along of [-0.09, 0, 0.09]) {
+      const toeX = x + Math.cos(angle) * along;
+      const toeY = y + Math.sin(angle) * along;
+      this.footprints.add(footprintKey(toeX, toeY));
+      this.footprints.add(footprintKey(toeX - Math.sin(angle) * 0.07, toeY + Math.cos(angle) * 0.07));
+    }
+    for (const oldest of this.footprints) {
+      if (this.footprints.size <= MAX_FOOTPRINTS) return;
+      this.footprints.delete(oldest);
+    }
+  }
+
+  /* On the quiet floor the player puts everything away. */
+  private updateShownWeapon(game: Game, seconds: number) {
+    const { weapon } = game.player;
+    if (isPeaceful(game)) {
+      this.weaponRaised = Math.max(0, this.weaponRaised - seconds * 0.8);
+      return;
+    }
     if (weapon === this.shownWeapon) {
       this.weaponRaised = Math.min(1, this.weaponRaised + seconds * 7);
       return;
@@ -263,10 +529,88 @@ export class Effects {
     this.addSparks({ x, y }, ceilingAt(level, x, y) - 0.05, 6, SPARK);
   }
 
+  /* Dust shows where the air goes: up, or across a bridge. */
+  private addWind(game: Game, seconds: number) {
+    for (const fan of game.fans) {
+      const { area } = fan;
+      const centre = { x: (area.left + area.right) / 2, y: (area.back + area.front) / 2 };
+      const isFar = distanceBetween(centre, game.player) > WIND_VISIBLE_RANGE;
+      const isOff = fan.kind === "side" && !isBlowing(game, fan);
+      if (isFar || isOff || Math.random() > seconds * DUST_PER_SECOND) continue;
+
+      const speed = fan.kind === "side" ? 7 : 0;
+      const angle = fan.kind === "side" ? fan.angle : 0;
+      const height =
+        fan.kind === "side"
+          ? fan.machine.z + randomBetween(-0.6, 0.6)
+          : fan.maxHeight - randomBetween(0.5, 5);
+      this.particles.push({
+        x: randomBetween(area.left, area.right),
+        y: randomBetween(area.back, area.front),
+        height,
+        speedX: Math.cos(angle) * speed,
+        speedY: Math.sin(angle) * speed,
+        speedUp: fan.kind === "up" ? 5 : 0,
+        timeLeft: 0.7,
+        glyph: fan.kind === "up" ? "│" : "─",
+        color: WIND,
+        glows: true,
+        drifts: true,
+      });
+    }
+  }
+
+  /* The air comes from below, together with bits of the bridge. */
+  private addRushingAir({ player, shaft }: Game, seconds: number) {
+    this.dashBlur = Math.max(this.dashBlur, 0.35);
+    const count = Math.random() < (seconds * AIR_PER_SECOND) % 1 ? 1 : 0;
+    const total = Math.floor(seconds * AIR_PER_SECOND) + count;
+    for (let index = 0; index < total; index++) {
+      const angle = Math.random() * TURN;
+      const distance = randomBetween(0.8, 5);
+      this.particles.push({
+        x: player.x + Math.cos(angle) * distance,
+        y: player.y + Math.sin(angle) * distance,
+        height: player.z - randomBetween(3, 7),
+        speedX: 0,
+        speedY: 0,
+        speedUp: this.reducedMotion ? 3 : shaft!.speed,
+        timeLeft: 0.9,
+        glyph: "│",
+        color: WIND,
+        glows: true,
+        drifts: true,
+      });
+    }
+  }
+
+  /* It hangs still in the air. The player falls past it, and that shows how fast. */
+  private addFallingDust({ player }: Game, seconds: number) {
+    this.dashBlur = Math.max(this.dashBlur, 0.8);
+    const count = Math.ceil(seconds * FALLING_DUST_PER_SECOND);
+    for (let index = 0; index < count; index++) {
+      const angle = Math.random() * TURN;
+      const distance = randomBetween(0.5, 2.5);
+      this.particles.push({
+        x: player.x + Math.cos(angle) * distance,
+        y: player.y + Math.sin(angle) * distance,
+        height: player.z - randomBetween(0, 4),
+        speedX: 0,
+        speedY: 0,
+        speedUp: 0,
+        timeLeft: 0.8,
+        glyph: "│",
+        color: FALLING_DUST,
+        glows: true,
+        drifts: true,
+      });
+    }
+  }
+
   private updateParticles({ level }: Game, seconds: number) {
     for (const particle of this.particles) {
       particle.timeLeft -= seconds;
-      particle.speedUp -= GRAVITY * seconds;
+      if (!particle.drifts) particle.speedUp -= GRAVITY * seconds;
       particle.x += particle.speedX * seconds;
       particle.y += particle.speedY * seconds;
       particle.height += particle.speedUp * seconds;
@@ -290,8 +634,4 @@ function torchTarget(game: Game): number {
   if (!nightShift) return batteryLight;
   const distance = distanceBetween(nightShift, game.player);
   return batteryLight * Math.max(0.55, Math.min(1, distance / 10));
-}
-
-function randomBetween(min: number, max: number): number {
-  return min + Math.random() * (max - min);
 }

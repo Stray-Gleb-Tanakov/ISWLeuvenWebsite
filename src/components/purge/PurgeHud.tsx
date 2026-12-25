@@ -1,10 +1,31 @@
 import ChanReaction from "./ChanReaction";
-import { AWARENESS, NEXUS_FLOOR, PLAYER, WEAPON_ORDER, WEAPONS } from "@/game/purge/config";
+import NoSignal from "./NoSignal";
+import StyleMeter from "./StyleMeter";
+import TerminalConsole from "./TerminalConsole";
+import Whiteboard from "./Whiteboard";
+import {
+  AWARENESS,
+  NEXUS_FLOOR,
+  PLAYER,
+  ROBOTS,
+  WEAPON_ORDER,
+  WEAPONS,
+} from "@/game/purge/config";
+import { terminalInReach } from "@/game/purge/commands";
 import { KEYS } from "@/game/purge/controls";
 import { canDecideAboutNexus } from "@/game/purge/game";
 import { angleTo, distanceBetween, normalizeAngle } from "@/game/purge/geometry";
+import { heapName } from "@/game/purge/heap";
+import { isDecoy } from "@/game/purge/off";
 import { lockerInReach, maxDashes } from "@/game/purge/player";
-import type { Game, Player } from "@/game/purge/types";
+import { phoneInReach } from "@/game/purge/phones";
+import { canGoBack, canGoHome, canRing } from "@/game/purge/morning";
+import { isPeaceful } from "@/game/purge/peace";
+import { canInterruptStory } from "@/game/purge/quietFloor";
+import { isAtGenerator, isOutOfReach, snowObjective } from "@/game/purge/snowPlaces";
+import type { Game, Player, Robot } from "@/game/purge/types";
+import { canGuessNumber, canPullSword } from "@/game/purge/vault";
+import { isNearHeater } from "@/game/purge/weather";
 
 const LOW_HEALTH = 30;
 /* Clockwise, starting straight ahead. */
@@ -29,49 +50,85 @@ export function formatTime(seconds: number): string {
   return `${Math.floor(seconds / 60)}:${String(wholeSeconds).padStart(2, "0")}`;
 }
 
+/* Lines of anybody else than ISW-Chan start with their name. */
+function speakerColor(line: string): string {
+  if (line.startsWith("[Intern]")) return "text-cyan-200";
+  if (line.startsWith("[you]") || line.startsWith("[letter]")) return "text-slate-200 italic";
+  return line.startsWith("[") ? "text-amber-200" : "text-pink-300";
+}
+
 const PurgeHud = ({ game, line, announcement, keyLabel }: PurgeHudProps) => (
   <div className="absolute inset-0 pointer-events-none text-[clamp(10px,1.35vw,18px)] leading-tight [text-shadow:0_1px_2px_#000,0_0_3px_#000]">
     {line && (
       <p
         role="status"
-        className="absolute top-[3%] left-[2%] max-w-[60%] text-pink-300 bg-black/60 px-2 py-0.5"
+        className={`absolute top-[3%] left-[2%] max-w-[60%] bg-black/60 px-2 py-0.5 ${speakerColor(line)}`}
       >
-        [ISW-Chan] {line}
+        {line.startsWith("[") ? line : `[ISW-Chan] ${line}`}
       </p>
     )}
     <Objective game={game} />
-    <NexusHealth game={game} keyLabel={keyLabel} />
+    <BossHealth game={game} keyLabel={keyLabel} />
     {announcement && (
       <div className="absolute top-[24%] inset-x-0 text-center text-foreground">
         <p className="text-[1.7em] font-bold">{announcement.title}</p>
         <p className="text-[0.85em] text-muted-foreground">{announcement.subtitle}</p>
       </div>
     )}
+    <StyleMeter game={game} />
+    {game.isFalling && <FallingHint />}
     <ActionHint game={game} keyLabel={keyLabel} />
-    <ChanReaction game={game} />
+    <ChanBox game={game} />
     <Condition game={game} keyLabel={keyLabel} />
-    <Weapons game={game} />
+    {!isPeaceful(game) && <Weapons game={game} />}
+    {!game.openTerminal && <Whiteboard game={game} />}
+    {game.openTerminal && (
+      <div className="pointer-events-auto">
+        <TerminalConsole game={game} />
+      </div>
+    )}
   </div>
 );
 
+/* Her face, for as long as she can see the player. */
+const ChanBox = ({ game }: { game: Game }) => {
+  const hasLeft = game.morning?.choice === "home";
+  if (hasLeft || isOutOfReach(game)) return <NoSignal />;
+  return game.story.isDark ? null : <ChanReaction game={game} />;
+};
+
+/* Where the player is. An arrow means that they are on their way out. */
+function placeName({ special, floor, wayUp }: Game): string {
+  if (special === "lift") return "between floors";
+  return `floor ${floor + 1}/${NEXUS_FLOOR + 1}${wayUp ? " ↑" : ""}`;
+}
+
 const Objective = ({ game }: { game: Game }) => {
+  if (isPeaceful(game)) return null;
   const isSearching = game.fusesNeeded > 0 && !game.liftPowered;
+  /* In the snow the player has to find the way by themselves. */
+  const hasArrow = game.liftPowered && game.special !== "snow" && game.special !== "lift";
   return (
     <div className="absolute top-[3%] right-[2%] text-right bg-black/50 px-2 py-0.5">
       <p className="text-[0.75em] text-muted-foreground">
-        floor {game.floor + 1}/{NEXUS_FLOOR + 1} · {formatTime(game.time)}
+        {placeName(game)} · {formatTime(game.time)}
       </p>
       {isSearching && (
         <p className="text-foreground">
           fuses {game.fusesFound}/{game.fusesNeeded}
         </p>
       )}
-      {game.liftPowered && <p className="text-amber-300">lift {directionToLift(game)}</p>}
+      {game.special === "snow" && <p className="text-sky-200">{snowObjective(game)}</p>}
+      {hasArrow && (
+        <p className="text-amber-300">
+          {game.wayUp ? "stairs" : "lift"} {directionToExit(game)}
+        </p>
+      )}
     </div>
   );
 };
 
-function directionToLift({ player, exit }: Game): string {
+function directionToExit({ player, exit }: Game): string {
   const lift = { x: exit.x + 0.5, y: exit.y + 0.5 };
   const angle = normalizeAngle(angleTo(player, lift) - player.angle);
   const eighths = Math.round(angle / (Math.PI / 4));
@@ -79,22 +136,37 @@ function directionToLift({ player, exit }: Game): string {
   return `${arrow} ${Math.round(distanceBetween(player, lift))}m`;
 }
 
-const NexusHealth = ({ game, keyLabel }: GameAndKeys) => {
-  const nexus = game.robots.find((robot) => robot.kind === "nexus");
-  if (!nexus || nexus.action === "down") return null;
-  const percentage = (nexus.health / nexus.maxHealth) * 100;
+function findBoss({ robots, heap }: Game): Robot | undefined {
+  return robots.find((robot) => {
+    if (robot.kind === "heap") return heap !== null && !heap.isTiny && heap.phase !== "assembling";
+    return robot.kind === "nexus" || (robot.kind === "off" && !isDecoy(robot));
+  });
+}
+
+const BossHealth = ({ game, keyLabel }: GameAndKeys) => {
+  const boss = findBoss(game);
+  if (!boss || boss.action === "down") return null;
+  const percentage = (boss.health / boss.maxHealth) * 100;
+  const canSaySit = boss.kind === "nexus" && game.player.sitCooldown <= 0;
   return (
     <div className="absolute top-[8%] inset-x-0 text-center text-red-400">
-      <p>NEXUS</p>
+      <p>{boss.kind === "heap" ? heapName(game) : ROBOTS[boss.kind].name}</p>
       <div className="mx-auto mt-1 h-2 w-1/3 border border-red-400/60">
         <div className="h-full bg-red-500" style={{ width: `${percentage}%` }} />
       </div>
-      {game.player.sitCooldown <= 0 && (
+      {canSaySit && (
         <p className="mt-1 text-[0.75em] text-pink-300">[{keyLabel(KEYS.sit)}] "sit."</p>
       )}
     </div>
   );
 };
+
+/* There are about two seconds to read this, so it's short. */
+const FallingHint = () => (
+  <p className="absolute top-[36%] inset-x-0 text-center text-[1.8em] font-bold text-sky-300">
+    RIGHT CLICK: HOOK SOMETHING
+  </p>
+);
 
 const ActionHint = ({ game, keyLabel }: GameAndKeys) => {
   const text = game.status === "playing" ? actionHint(game, keyLabel(KEYS.use)) : null;
@@ -114,6 +186,16 @@ function actionHint(game: Game, useKey: string): string | null {
     if (!isNextToHim) return "he's not getting up. go to him";
     return `[${useKey}] pat him · [click] finish it`;
   }
+  if (game.openTerminal) return null;
+  if (canPullSword(game)) return `[${useKey}] pull it out`;
+  if (canGuessNumber(game)) return `[${useKey}] guess the number`;
+  if (canRing(game)) return `[${useKey}] ring at ${game.knowsHerName ? "I. S. W." : "your own door"}`;
+  if (canGoHome(game)) return `[${useKey}] go home`;
+  if (canGoBack(game)) return `[${useKey}] go back in`;
+  if (canInterruptStory(game)) return `[${useKey}] interrupt her`;
+  if (isAtGenerator(game)) return `[${useKey}] pull the cord`;
+  if (phoneInReach(game)) return `[${useKey}] pick up`;
+  if (terminalInReach(game)) return `[${useKey}] type something`;
   return lockerInReach(game) ? `[${useKey}] open` : null;
 }
 
@@ -121,10 +203,19 @@ const Condition = ({ game, keyLabel }: GameAndKeys) => {
   const { player } = game;
   const isLow = player.health < LOW_HEALTH;
   const dashesUsed = maxDashes(player) - player.dashesLeft;
+  if (game.special === "morning") return null;
+  if (game.special === "quiet") {
+    return (
+      <div className="absolute bottom-[3%] left-[2%]">
+        <Battery player={player} torchKey={keyLabel(KEYS.torch)} />
+      </div>
+    );
+  }
   return (
     <div className="absolute bottom-[3%] left-[2%]">
       <Stealth game={game} />
       <Battery player={player} torchKey={keyLabel(KEYS.torch)} />
+      {game.snow && <Cold cold={game.snow.cold} isWarm={isNearHeater(game)} />}
       <p className={isLow ? "text-red-400" : "text-green-300"}>
         <span className="text-[2em] font-bold">{Math.ceil(player.health)}</span> health
       </p>
@@ -132,6 +223,7 @@ const Condition = ({ game, keyLabel }: GameAndKeys) => {
       <p className="text-[0.8em] text-muted-foreground">
         dash {"■".repeat(player.dashesLeft)}
         {"□".repeat(dashesUsed)}
+        <span className={player.hookCooldown > 0 ? "opacity-40" : "text-sky-300"}> · hook</span>
         {player.sudoReady && (
           <span className="text-pink-300"> · [{keyLabel(KEYS.sudo)}] sudo</span>
         )}
@@ -155,8 +247,19 @@ const Battery = ({ player, torchKey }: { player: Player; torchKey: string }) => 
   );
 };
 
+const Cold = ({ cold, isWarm }: { cold: number; isWarm: boolean }) => {
+  const blocks = Math.round((cold / 100) * BATTERY_BLOCKS);
+  return (
+    <p className={`text-[0.8em] ${cold > 75 ? "text-white" : "text-sky-300"}`}>
+      cold {"█".repeat(blocks)}
+      {"░".repeat(BATTERY_BLOCKS - blocks)}
+      {isWarm && <span className="text-amber-300"> warm</span>}
+    </p>
+  );
+};
+
 const Stealth = ({ game }: { game: Game }) => {
-  const robots = game.robots.filter((robot) => robot.kind !== "night" && robot.kind !== "nexus");
+  const robots = game.robots.filter((robot) => !["night", "nexus", "roof"].includes(robot.kind));
   const isHunted = robots.some((robot) => robot.awareness === "hunting");
   const isSuspected = robots.some((robot) => robot.suspicion > AWARENESS.suspicious);
   if (isHunted) return <p className="text-[0.8em] text-red-400">they know you're here</p>;
@@ -174,6 +277,8 @@ const Weapons = ({ game }: { game: Game }) => {
       <p className="text-[0.8em]">
         {WEAPON_ORDER.map((weapon, index) => {
           const isOwned = player.weapons.includes(weapon);
+          /* Nobody has to know that there is a fifth one. */
+          if (weapon === "iswlibur" && !isOwned) return null;
           const isSelected = weapon === player.weapon;
           const color = isSelected ? "text-primary" : "text-muted-foreground";
           return (

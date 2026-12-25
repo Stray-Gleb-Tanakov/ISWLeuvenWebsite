@@ -9,9 +9,10 @@ import {
   hasLineOfSight,
   normalizeAngle,
 } from "./geometry";
+import { dialUpHears } from "./dialUp";
 import { floorAt } from "./level";
 import { chestOf } from "./player";
-import { moveRobot, robotCentre } from "./robotBody";
+import { robotCentre, walkSafely } from "./robotBody";
 import { isRoomLit, isTorchWorking } from "./torch";
 import type { Game, Point, Robot } from "./types";
 
@@ -35,8 +36,17 @@ export function stopHunting(game: Game, robot: Robot) {
 /* Lets every robot within earshot hear something. Sleeping robots hear half as far. */
 export function makeNoise(game: Game, source: Point, loudness: number) {
   for (const robot of game.robots) {
+    if (robot.kind === "dialup") {
+      dialUpHears(game, robot, source, loudness);
+      continue;
+    }
+    if (robot.kind === "roof") {
+      const technician = game.stuckLift?.technician;
+      if (technician) Object.assign(technician, { heardAt: game.time, heard: { ...source } });
+      continue;
+    }
     const canReact = robot.awareness !== "hunting" && robot.health > 0;
-    if (!canReact || robot.kind === "night") continue;
+    if (!canReact || robot.kind === "night" || robot.kind === "echo") continue;
 
     const hearingRange = robot.awareness === "asleep" ? loudness / 2 : loudness;
     if (distanceBetween(robot, source) > hearingRange) continue;
@@ -128,7 +138,7 @@ function patrol(game: Game, robot: Robot, seconds: number) {
   if (angleDifference(goalAngle, robot.facing) > 0.5) return;
 
   const { speed } = ROBOTS[robot.kind];
-  const hitWall = moveRobot(game, robot, goalAngle, speed * 0.35 * seconds);
+  const hitWall = walkSafely(game, robot, goalAngle, speed * 0.35 * seconds);
   if (hitWall || distanceBetween(robot, robot.patrolGoal) < 0.2) {
     robot.patrolGoal = null;
     robot.restTime = 0.8 + game.random() * 3;

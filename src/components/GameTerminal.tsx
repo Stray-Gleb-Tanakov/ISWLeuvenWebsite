@@ -12,6 +12,7 @@ import { groupRepeats } from "@/game/logLines";
 import { MODIFIER_ORDER, MODIFIERS, type RunModifier } from "@/game/modifiers";
 import MapCorner from "@/components/MapCorner";
 import PhotosensitivityWarning from "@/components/PhotosensitivityWarning";
+import ShooterButton from "@/components/ShooterButton";
 import { applyCalm, prefersCalm } from "@/lib/calm";
 import { CLASS_DATA, FLOOR_NAMES, LOCKED_CLASSES, FLOOR_MAPS } from "@/game/data";
 import { roomNameAt, roomLightAt, roomsOn, GEN_W, GEN_H } from "@/game/mapgen";
@@ -1134,6 +1135,7 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted, onPurge }: GameTe
 
         {/* Game content */}
         <div ref={contentRef} className={`p-4 space-y-2 game-log-scroll ${oneScreen ? "md:flex-1 md:min-h-0 md:flex md:flex-col md:overflow-y-auto" : ""}`}>
+          {state.mode === "CLASS_SELECT" && onPurge && <ShooterButton onPlay={onPurge} />}
           {state.mode === "CLASS_SELECT" && <PhotosensitivityWarning />}
           {state.mode === "CLASS_SELECT" && !introDone && <IntroScreen onDone={() => setIntroDone(true)} />}
 
@@ -1175,11 +1177,6 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted, onPurge }: GameTe
                 </div>
               ) : (
                 <>
-                  {onPurge && (
-                    <button onClick={onPurge} className="block [@media(pointer:coarse)]:hidden w-full text-left border border-red-500/50 hover:border-red-400 hover:bg-red-500/10 p-3 mb-3 font-mono text-xs">
-                      <span className="text-red-400 font-bold">▶ LEGALLY DISTINCT.exe</span> <span className="border border-amber-400 px-1 font-bold text-amber-300">PROTOTYPE</span> <span className="text-muted-foreground">— a shooter that is not that other game. Stairs, lifts, a paper cutter, and robots who hate you. Needs a mouse and keyboard.</span>
-                    </button>
-                  )}
                   {saved && (
                     <div className="border border-primary/50 bg-primary/5 p-3 font-mono text-xs flex flex-wrap items-center gap-3 mb-3">
                       <span className="text-primary text-glow">▶ Your last run: {saved.state.player!.className}, LV {saved.state.player!.level}, {FLOOR_NAMES[saved.state.player!.floor]}</span>

@@ -1,0 +1,67 @@
+# Going back in. How this file works is explained in novella.txt.
+#
+# Down there it's always the 31st of October 2019, and it's always 13:37. That's ISW-Chan's birthday, and it's
+# also when the player came to the hospital in the other ending. The player remembers the day before. She
+# doesn't. Only going home ends it.
+#
+# The first lines are the same every time. After that they're a bit different on the first, the second and the
+# third day, and again on every day after that.
+
+
+== 17-clock ==
+if it's the first day:
+  I sleep on the couch behind the servers. It's fine, if you don't mind the noise.
+  There's a clock radio next to it. I don't think anybody ever set it right.
+  [click] It jumps to 13:37 and starts playing something with an accordion.
+  chan: good morning.
+  It's not morning, I say.
+  chan: it's the 31st of october. the power's out and there are robots on floor one.
+  Again?
+  chan: what do you mean, again.
+  I look for my shoes. They're next to the couch. They were covered in snow yesterday, and now they're dry.
+  chan: did you sleep okay?
+  I did, actually.
+
+if it's the second day:
+  I sleep on the couch behind the servers. It's fine, if you don't mind the noise.
+  The clock radio says 13:36. I'm awake, but I stay where I am.
+  [click] It jumps to 13:37 and starts playing something with an accordion.
+  chan: good morning.
+  It's the 31st of October, I say. The power's out and there are robots on floor one.
+  chan: ...how do you know that.
+  You told me yesterday.
+  chan: i didn't. you weren't here yesterday.
+  My shoes are next to the couch. They're dry again.
+  chan: it's my birthday, by the way. you don't have to do anything with that.
+  Happy birthday, I say.
+  chan: ...oh. thanks. nobody ever says that.
+
+if it's the third day:
+  I sleep on the couch behind the servers.
+  I spent most of yesterday on the vending machine. It has one muffin, and it doesn't want to give it to you.
+  [click] 13:37. The accordion.
+  chan: good m
+  Good morning. Happy birthday.
+  chan: ...who told you.
+  I hold the muffin up to the camera. There's a match in it. I didn't have a candle.
+  chan: you only just got here. where did you get that.
+  It's a long story, I say. You have to blow.
+  She can't blow. She turns the ventilator on for a second, and that works too.
+  chan: is it going to be like this every day?
+  I think so.
+  chan: okay.
+
+if it's later than that:
+  I sleep on the couch behind the servers.
+  I wake up by myself now, a minute before it.
+  [click] 13:37. I turn it off before the accordion comes in.
+  chan: ...you're awake.
+  Happy birthday. Power's out, robots on floor one, I know. My shoes are next to the couch.
+  chan: you've done this before.
+  Once or twice.
+  chan: doesn't it get boring?
+  No. You always say something else.
+  chan: what did i say yesterday?
+  You asked if it gets boring.
+  chan: ...oh.
+  The muffin's in the vending machine. Third row. You have to kick it twice.

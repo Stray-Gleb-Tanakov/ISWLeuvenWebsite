@@ -1,9 +1,24 @@
-/* What LEGALLY DISTINCT.exe remembers in this browser: the best run and the mouse speed. */
+/* What LEGALLY DISTINCT.exe remembers in this browser: the best run, the mouse speed, and how the last
+   run was played and how it ended. */
 
-import type { Game } from "@/game/purge/types";
+import { NEXUS_FLOOR, WEAPON_ORDER } from "@/game/purge/config";
+import {
+  createYesterday,
+  YESTERDAY_VERSION,
+  type RecordedStep,
+  type Yesterday,
+} from "@/game/purge/recording";
+import { rememberEnding } from "@/game/purge/lastEnding";
+import { STORIES, type Story } from "@/game/purge/novella";
+import type { Ending, Game, LastEnding } from "@/game/purge/types";
 
 const BEST_RUN_KEY = "purge_best";
 const MOUSE_SPEED_KEY = "purge_look";
+const YESTERDAY_KEY = "purge_yesterday";
+const INTRO_KEY = "purge_intro";
+const ENDING_KEY = "purge_ending";
+const FOUND_KEY = "purge_found";
+const ENDINGS: Ending[] = ["home", "stayed", "early", "alone"];
 export const MOUSE_SPEED = { min: 0.3, max: 3, step: 0.1 };
 
 export interface BestRun {
@@ -30,6 +45,15 @@ function write(key: string, value: string) {
   }
 }
 
+/* The intro plays by itself only once. */
+export function hasSeenIntro(): boolean {
+  return read(INTRO_KEY) !== null;
+}
+
+export function rememberIntro() {
+  write(INTRO_KEY, "yes");
+}
+
 export function loadBestRun(): BestRun | null {
   try {
     const run = JSON.parse(read(BEST_RUN_KEY) ?? "null") as BestRun | null;
@@ -51,6 +75,99 @@ export function saveIfBest(game: Game): boolean {
   };
   write(BEST_RUN_KEY, JSON.stringify(run));
   return true;
+}
+
+/* How the last run ended. Null when it didn't end well. */
+export function saveLastEnding(game: Game) {
+  write(ENDING_KEY, JSON.stringify(rememberEnding(game)));
+}
+
+export function loadLastEnding(): LastEnding | null {
+  try {
+    const saved = JSON.parse(read(ENDING_KEY) ?? "null");
+    if (!ENDINGS.includes(saved?.ending)) return null;
+    const { ending, hadIntern, day, seed } = saved;
+    const isSameDay = Number.isInteger(day) && Number.isInteger(seed);
+    return { ending, hadIntern: hadIntern === true, ...(isSameDay && { day, seed }) };
+  } catch {
+    return null;
+  }
+}
+
+/* ---------- all endings the player has found ---------- */
+
+export function loadFoundEndings(): Story[] {
+  try {
+    const saved = JSON.parse(read(FOUND_KEY) ?? "[]");
+    return STORIES.filter((ending) => Array.isArray(saved) && saved.includes(ending));
+  } catch {
+    return [];
+  }
+}
+
+/* The night shift is the late shift and more. Whoever went home first can't get the late shift on its own
+   any more, so it counts for both. */
+export function rememberFound(ending: Story) {
+  const found = new Set<Story>([...loadFoundEndings(), ending]);
+  if (ending === "dayRoom") found.add("stayed");
+  write(FOUND_KEY, JSON.stringify([...found]));
+}
+
+/* ---------- the last run ---------- */
+
+/* Whole numbers take much less space: positions in hundredths of a tile, angles in hundredths. */
+const PRECISION = 100;
+const NUMBERS_PER_STEP = 5;
+
+function packSteps(steps: RecordedStep[]): number[] {
+  return steps.flatMap(({ x, y, z, angle, actions }) => [
+    Math.round(x * PRECISION),
+    Math.round(y * PRECISION),
+    Math.round(z * PRECISION),
+    Math.round(angle * PRECISION),
+    actions,
+  ]);
+}
+
+function unpackSteps(numbers: number[]): RecordedStep[] {
+  const steps: RecordedStep[] = [];
+  for (let index = 0; index + NUMBERS_PER_STEP <= numbers.length; index += NUMBERS_PER_STEP) {
+    const [x, y, z, angle, actions] = numbers.slice(index, index + NUMBERS_PER_STEP);
+    steps.push({
+      x: x / PRECISION,
+      y: y / PRECISION,
+      z: z / PRECISION,
+      angle: angle / PRECISION,
+      actions,
+    });
+  }
+  return steps;
+}
+
+/* Called when a run ends. The next run meets this one again. */
+export function saveYesterday(game: Game) {
+  const yesterday = createYesterday(game);
+  const packed = yesterday && { ...yesterday, steps: packSteps(yesterday.steps) };
+  write(YESTERDAY_KEY, JSON.stringify(packed));
+}
+
+export function loadYesterday(): Yesterday | null {
+  try {
+    const saved = JSON.parse(read(YESTERDAY_KEY) ?? "null");
+    return isUsable(saved) ? { ...saved, steps: unpackSteps(saved.steps) } : null;
+  } catch {
+    return null;
+  }
+}
+
+/* Anybody can change what's in their browser. A broken recording must not break the game. */
+function isUsable(saved: Omit<Yesterday, "steps"> & { steps: number[] }): boolean {
+  if (saved?.version !== YESTERDAY_VERSION || !Array.isArray(saved.steps)) return false;
+  const hasFloor = Number.isInteger(saved.floor) && saved.floor >= 0 && saved.floor < NEXUS_FLOOR;
+  const hasSteps = saved.steps.length >= NUMBERS_PER_STEP * 2;
+  const hasKiller = saved.killer === null || typeof saved.killer === "string";
+  const isAllNumbers = saved.steps.every(Number.isFinite) && Number.isFinite(saved.levelSeed);
+  return hasFloor && hasSteps && hasKiller && isAllNumbers && WEAPON_ORDER.includes(saved.habits?.favouriteWeapon);
 }
 
 export function loadMouseSpeed(): number {

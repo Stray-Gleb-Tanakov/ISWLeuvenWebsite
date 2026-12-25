@@ -1,0 +1,184 @@
+/* The slideshow after the walk home. With reduced motion only the fading is left. */
+
+.novella-fade {
+  animation: novella-fade 1.4s ease-out both;
+}
+
+.novella-drift {
+  animation:
+    novella-fade 1.4s ease-out both,
+    novella-drift 40s linear both;
+}
+
+/* Black for a moment, and then wide awake. */
+.novella-jolt {
+  animation: novella-jolt 1.1s cubic-bezier(0.1, 0.9, 0.2, 1) both;
+}
+
+/* The bottom edge is soft, for the pictures that are moved up. */
+.novella-photo {
+  position: absolute;
+  inset: 0;
+  mask-image: linear-gradient(to top, transparent, black 18%);
+}
+
+/* So slowly that nobody sees it happen. */
+.novella-visitor {
+  animation: novella-fade 6s ease-in both;
+}
+
+.novella-white {
+  position: absolute;
+  inset: 0;
+  background: #dcdad0;
+}
+
+/* What the doctor says isn't there, stops being there. */
+.novella-fade-away {
+  animation: novella-fade-away 9s ease-in both;
+}
+
+/* And out of the white comes the white room. */
+.novella-fade-back {
+  animation: novella-fade-away 3.5s ease-out reverse both;
+}
+
+@keyframes novella-fade-away {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 0.94;
+  }
+}
+
+/* The snow in the kitchen gets deeper from line to line, and nobody sees it move. */
+.novella-piling {
+  transition: opacity 9s linear;
+}
+
+/* Once. It's not a flash: it takes more than half a second to get there. */
+.novella-firework {
+  animation: novella-firework 6s ease-out both;
+}
+
+@keyframes novella-firework {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+}
+
+.novella-spark {
+  transform-origin: 117px 21px;
+  animation: novella-spark 3.4s ease-out 0.4s both;
+}
+
+@keyframes novella-spark {
+  0% {
+    opacity: 0;
+    transform: scale(0.15);
+  }
+  18% {
+    opacity: 1;
+  }
+  55% {
+    opacity: 0.8;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.06) translateY(1.2px);
+  }
+}
+
+.novella-snow circle {
+  fill: rgb(214 226 246 / 0.85);
+  animation: novella-snow 7s linear infinite;
+}
+
+@keyframes novella-snow {
+  0% {
+    opacity: 0;
+  }
+  12%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--drift-x), var(--drift-y));
+  }
+}
+
+/* At the very end, when there is nothing left to read. */
+.novella-to-window {
+  transform-origin: 70% 30%;
+  animation: novella-to-window 14s ease-in-out both;
+}
+
+@keyframes novella-to-window {
+  to {
+    transform: scale(1.7);
+  }
+}
+
+/* Every part of a digit is there, but only some of them are lit. */
+.novella-clock path {
+  fill: none;
+  stroke: rgb(120 20 18 / 0.28);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+}
+
+.novella-clock path.is-lit {
+  stroke: #ff4a38;
+}
+
+.novella-clock circle {
+  fill: #ff4a38;
+}
+
+.novella-clock .is-lit {
+  filter: drop-shadow(0 0 1.1px #ff2a1c);
+}
+
+/* The writing on the wall comes back one word at a time. */
+.novella-writing {
+  mix-blend-mode: multiply;
+}
+
+.novella-writing path {
+  animation: novella-fade 0.9s ease-out both;
+}
+
+@keyframes novella-jolt {
+  0%,
+  38% {
+    opacity: 0;
+    transform: scale(1.22) translateY(5%);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1.22) translateY(5%);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes novella-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes novella-drift {
+  to {
+    transform: scale(1.09);
+  }
+}

@@ -7,22 +7,40 @@
 import { heightAtRow, rowAtHeight, type Camera, type Light } from "./camera";
 import { CAMERA } from "./config";
 import { angleDifference, hasLineOfSight } from "./geometry";
-import { floorAt, isInside, isSolid, tileAt, tileIndex, type Level } from "./level";
+import {
+  floorAt,
+  isInside,
+  isSolid,
+  isVoid,
+  tileAt,
+  tileIndex,
+  type Level,
+  type MetalDoor,
+} from "./level";
+import { paintLiftCeiling, paintLiftFloor, paintLiftWall } from "./liftView";
 import { COLUMNS, ROWS, type Screen } from "./screen";
+import { isFreeFalling } from "./shaft";
+import { areLampsOff, lightOfTile } from "./torch";
 import type { Game, SecurityCamera, Vent } from "./types";
 import {
   hashTile,
   paintCeiling,
   paintDoor,
   paintGround,
+  paintMetalDoor,
   paintRiser,
+  paintShaftWall,
   paintVent,
+  paintVoidEdge,
   paintWall,
   type Paint,
 } from "./walls";
 
 const MAX_TILES = 90;
-const LAMP_RANGE = 26;
+const LAMP_RANGE = 17;
+const LAMP_STRENGTH = 0.62;
+/* From this height on the front of something is a cliff, not a stair. */
+const CLIFF_HEIGHT = 3;
 /* Cameras further away than this don't get their red light drawn. */
 const CAMERA_DRAW_DISTANCE = 24;
 
@@ -35,6 +53,10 @@ export interface WorldView {
   watchedTiles: Map<number, SecurityCamera[]>;
   /* Which side of which wall has a vent, by ventKey(). */
   vents: Map<number, Vent>;
+  /* Tile index -> the metal door on it. */
+  metalDoors: Map<number, MetalDoor>;
+  /* The player asked for less movement and flashing. */
+  isCalm: boolean;
 }
 
 export function drawWorld(view: WorldView) {
@@ -42,7 +64,7 @@ export function drawWorld(view: WorldView) {
 }
 
 /* Where a ray is: which tile, how far it has come, and which side of the tile it entered through. */
-interface Ray {
+export interface Ray {
   directionX: number;
   directionY: number;
   tileX: number;
@@ -94,7 +116,7 @@ function drawColumn(view: WorldView, column: number) {
     const floor = level.floors[index];
     const ceiling = level.ceilings[index];
     ray.lastTile = index;
-    ray.roomLight = level.light[index];
+    ray.roomLight = lightOfTile(game, index);
     drawFloor(view, column, ray, rows, floor, leaving);
     drawCeiling(view, column, ray, rows, ceiling, leaving);
 
@@ -138,15 +160,45 @@ function drawFloor(
   const index = tileIndex(game.level, ray.tileX, ray.tileY);
   const surface = game.level.surfaces[index];
   const watchers = view.watchedTiles.get(index);
+  const edges = surface === "void" ? [] : findVoidEdges(game.level, ray.tileX, ray.tileY);
   for (let row = start; row < rows.bottom; row++) {
     const distance = ((camera.z - floor) * camera.rowsPerTile) / (row + 0.5 - camera.horizon);
     const x = camera.x + ray.directionX * distance;
     const y = camera.y + ray.directionY * distance;
-    const paint = paintGround({ x, y, distance, surface }, game.floor);
+    const isEdge = edges.some((edge) => isAtEdge(edge, x, y));
+    const normalPaint = () => {
+      if (game.stuckLift) return paintLiftFloor(x, y, game.stuckLift);
+      return paintGround({ x, y, distance, surface }, game.floor, game.time);
+    };
+    const paint = isEdge ? paintVoidEdge(x, y) : normalPaint();
     const isWatched = watchers?.some((watcher) => isInView(watcher, x, y));
     drawPaint(view, column, row, distance, isWatched ? inRedLight(paint) : paint, 0.14, ray.roomLight);
   }
   rows.bottom = start;
+}
+
+/* Which sides of a tile end in the void, as offsets. */
+function findVoidEdges(level: Level, tileX: number, tileY: number): [number, number][] {
+  const sides: [number, number][] = [
+    [1, 0],
+    [-1, 0],
+    [0, 1],
+    [0, -1],
+  ];
+  return sides.filter(([offsetX, offsetY]) => {
+    const x = tileX + offsetX;
+    const y = tileY + offsetY;
+    return isInside(level, x, y) && isVoid(level, x, y);
+  });
+}
+
+const EDGE_WIDTH = 0.09;
+
+function isAtEdge([offsetX, offsetY]: [number, number], x: number, y: number): boolean {
+  const insideX = x - Math.floor(x);
+  const insideY = y - Math.floor(y);
+  if (offsetX !== 0) return offsetX > 0 ? insideX > 1 - EDGE_WIDTH : insideX < EDGE_WIDTH;
+  return offsetY > 0 ? insideY > 1 - EDGE_WIDTH : insideY < EDGE_WIDTH;
 }
 
 function drawCeiling(
@@ -164,8 +216,10 @@ function drawCeiling(
     const distance = ((ceiling - camera.z) * camera.rowsPerTile) / (camera.horizon - row - 0.5);
     const x = camera.x + ray.directionX * distance;
     const y = camera.y + ray.directionY * distance;
-    const isLit = ray.roomLight > 0.2;
-    const paint = paintCeiling(x, y, game.floor, isLit ? game.time : null);
+    const isLit = ray.roomLight > 0.1;
+    const paint = game.stuckLift
+      ? paintLiftCeiling(x, y, game.stuckLift)
+      : paintCeiling(x, y, game.floor, isLit ? game.time : null);
     drawPaint(view, column, row, distance, paint, 0.14, ray.roomLight);
   }
   rows.top = Math.max(rows.top, end);
@@ -190,7 +244,11 @@ function drawStepUp(
   for (let row = start; row < rows.bottom; row++) {
     const belowTop = floor - heightAtRow(camera, row, ray.distance);
     const height = floor - currentFloor;
-    const paint = paintRiser({ surface, across, belowTop, height }, game.floor);
+    const heightInLevel = heightAtRow(camera, row, ray.distance);
+    const paint =
+      height > CLIFF_HEIGHT
+        ? paintWallAt(view, ray, ray.isVerticalSide ? 1 : 0, across, heightInLevel)
+        : paintRiser({ surface, across, belowTop, height }, game.floor);
     if (ray.isVerticalSide) paint.brightness *= 0.75;
     drawPaint(view, column, row, ray.distance, paint, 0.5, ray.roomLight);
   }
@@ -214,15 +272,28 @@ function drawLowerCeiling(
   rows.top = Math.max(rows.top, end);
 }
 
-/* Where along the side of a tile the ray came in, from 0 to 1. */
-function acrossTile(camera: Camera, ray: Ray): number {
-  const position = ray.isVerticalSide
+/* The x or the y where the ray came into a tile, whichever runs along that side. */
+function positionAlongSide(camera: Camera, ray: Ray): number {
+  return ray.isVerticalSide
     ? camera.x + ray.distance * ray.directionX
     : camera.y + ray.distance * ray.directionY;
+}
+
+/* Two of the four sides would be mirrored otherwise. */
+const isMirrored = (ray: Ray) => (ray.isVerticalSide ? ray.directionY > 0 : ray.directionX < 0);
+
+/* Where along the side of a tile the ray came in, from 0 to 1. */
+export function acrossTile(camera: Camera, ray: Ray): number {
+  const position = positionAlongSide(camera, ray);
   const across = position - Math.floor(position);
-  /* Two of the four sides would be mirrored otherwise. */
-  const isMirrored = ray.isVerticalSide ? ray.directionY > 0 : ray.directionX < 0;
-  return isMirrored ? 1 - across : across;
+  return isMirrored(ray) ? 1 - across : across;
+}
+
+/* The same for a whole metal door, which is several tiles wide. In tiles. */
+function acrossDoor(camera: Camera, ray: Ray, { tiles }: MetalDoor): number {
+  const starts = tiles.map(({ x, y }) => (ray.isVerticalSide ? x : y));
+  const across = positionAlongSide(camera, ray) - Math.min(...starts);
+  return isMirrored(ray) ? tiles.length - across : across;
 }
 
 function drawWall(
@@ -240,11 +311,16 @@ function drawWall(
   const side = ray.isVerticalSide ? 1 : 0;
   const wallTile = tileIndex(level, ray.tileX, ray.tileY);
   const vent = view.vents.get(ventKey(wallTile, ray.lastTile));
+  const metalDoor = view.metalDoors.get(wallTile);
 
   for (let row = start; row < end; row++) {
     const height = heightAtRow(camera, row, ray.distance);
     const ventPaint = vent && paintVent(vent.state, across, height - vent.z, game.time);
     const wallPaint = () => {
+      if (metalDoor) {
+        const aboveEdge = height - level.floors[wallTile] - metalDoor.gap;
+        return paintMetalDoor(metalDoor, acrossDoor(camera, ray, metalDoor), aboveEdge);
+      }
       if (isDoor) return paintDoor(across, doorPosition(level, ray, height));
       return paintWallAt(view, ray, side, across, height);
     };
@@ -255,9 +331,27 @@ function drawWall(
   }
 }
 
+/* With reduced motion the walls seem to go by much slower. */
+const CALM_FALL = 0.2;
+
 /* Walls are as many racks high as they need to be. */
-function paintWallAt(view: WorldView, ray: Ray, side: number, across: number, height: number) {
+export function paintWallAt(
+  view: WorldView,
+  ray: Ray,
+  side: number,
+  across: number,
+  height: number,
+) {
   const { game } = view;
+  if (game.stuckLift) {
+    return paintLiftWall({ tileX: ray.tileX, tileY: ray.tileY, across, height }, game.stuckLift);
+  }
+  if (isFreeFalling(game)) {
+    const speedShown = view.isCalm ? CALM_FALL : 1;
+    const heightInShaft = height - game.shaft!.fallen * speedShown;
+    const hash = hashTile(ray.tileX * 2 + side, ray.tileY);
+    return paintShaftWall({ hash, across, height: heightInShaft }, game.floor);
+  }
   const storey = Math.floor(height);
   const hash = hashTile(ray.tileX * 2 + side + storey * 131, ray.tileY);
   const down = 1 - (height - storey);
@@ -289,7 +383,8 @@ export function drawPaint(
 ) {
   const cell = row * COLUMNS + column;
   let light = view.light.at(cell, distance, roomLight);
-  if (paint.glows) light = Math.max(light, 0.85 * (1 - distance / LAMP_RANGE));
+  const isGlowing = paint.glows && !areLampsOff(view.game);
+  if (isGlowing) light = Math.max(light, LAMP_STRENGTH * (1 - distance / LAMP_RANGE));
   view.screen.draw(column, row, paint.glyph, paint.color, paint.brightness * light, paperStrength);
   view.screen.depths[cell] = distance;
 }
@@ -310,6 +405,14 @@ export function findVentSides({ level, vents }: Game): Map<number, Vent> {
   );
 }
 
+export function findMetalDoors({ level }: Game): Map<number, MetalDoor> {
+  return new Map(
+    level.metalDoors.flatMap((door) => {
+      return door.tiles.map(({ x, y }): [number, MetalDoor] => [tileIndex(level, x, y), door]);
+    }),
+  );
+}
+
 /* ---------- the red light of security cameras ---------- */
 
 export function findWatchedTiles(game: Game): Map<number, SecurityCamera[]> {
@@ -322,7 +425,7 @@ export function findWatchedTiles(game: Game): Map<number, SecurityCamera[]> {
     const reach = CAMERA.range;
     for (let y = Math.floor(camera.y - reach); y <= camera.y + reach; y++) {
       for (let x = Math.floor(camera.x - reach); x <= camera.x + reach; x++) {
-        if (!isInside(level, x, y) || isSolid(level, x, y)) continue;
+        if (!isInside(level, x, y) || isSolid(level, x, y) || isVoid(level, x, y)) continue;
         const tile = { x: x + 0.5, y: y + 0.5, z: floorAt(level, x, y) + 0.1 };
         if (!isInView(camera, tile.x, tile.y, 0.25)) continue;
         if (!hasLineOfSight(level, camera, tile)) continue;

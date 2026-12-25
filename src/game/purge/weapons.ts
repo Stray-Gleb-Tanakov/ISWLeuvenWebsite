@@ -24,11 +24,15 @@ import {
   distanceBetween,
   hasLineOfSight,
 } from "./geometry";
+import { findCameraOnLine, findRobotOnLine, pointAhead } from "./aiming";
 import { ceilingAt, floorAt, isSolid, tileAt } from "./level";
+import { fireHyperBeam } from "./iswlibur";
 import { chestOf, eyesOf } from "./player";
 import { robotCentre } from "./robotBody";
 import { breakCamera, breakCamerasNear } from "./securityCameras";
-import type { Game, HitMethod, Point, Point3, Robot, SecurityCamera, Shot } from "./types";
+import { addStyle } from "./style";
+import type { Game, HitMethod, Point, Point3, Robot, Shot } from "./types";
+import { OFF } from "./specialConfig";
 
 export function useWeapon(game: Game) {
   const { player } = game;
@@ -38,6 +42,11 @@ export function useWeapon(game: Game) {
   }
 
   const { ammo, cooldown } = WEAPONS[player.weapon];
+  if (player.weapon === "iswlibur") {
+    player.weaponCooldown = cooldown;
+    fireHyperBeam(game);
+    return;
+  }
   if (ammo) {
     if (player.ammo[ammo] <= 0) {
       game.events.push({ type: "outOfAmmo" });
@@ -101,6 +110,7 @@ function swingBlade(game: Game) {
     damageRobot(game, robot, damage, isLunge ? "lunge" : "blade", player, 4);
   }
   const parried = parryShots(game);
+  if (parried) addStyle(game, "denied");
   breakCamerasNear(game, pointAhead(game, reach * 0.8), 0.9, "blade");
   hitWallWithBlade(game, reach, robotsHit.length > 0 || parried);
 }
@@ -146,10 +156,15 @@ function hitWallWithBlade(game: Game, reach: number, hitSomethingElse: boolean) 
   const wall = castRay(level, eyesOf(player), player.angle, player.pitch, reach);
   if (wall.surface === "nothing") return;
 
-  if (tileAt(level, wall.tileX, wall.tileY) === "D") {
+  const tile = tileAt(level, wall.tileX, wall.tileY);
+  if (tile === "D") {
     breakDoor(game, wall.tileX, wall.tileY);
     return;
   }
+  const metalDoor = level.metalDoors.find(({ tiles }) => {
+    return tiles.some(({ x, y }) => x === wall.tileX && y === wall.tileY);
+  });
+  if (metalDoor) game.events.push({ type: "metalDoorHit", number: metalDoor.number });
   if (hitSomethingElse) return;
   game.events.push({ type: "clang", ...pointAhead(game, wall.distance) });
   makeNoise(game, player, LOUDNESS.bladeOnWall);
@@ -310,61 +325,9 @@ function fireBullet(
   return false;
 }
 
-interface LinePosition {
-  along: number;
-  beside: number;
-  /* How far the line passes above the point. Negative is below it. */
-  above: number;
-}
-
-/* Where a point is compared to a line from the player's eyes. */
-function positionOnLine(game: Game, point: Point3, angle: number, slope: number): LinePosition {
-  const eyes = eyesOf(game.player);
-  const offsetX = point.x - eyes.x;
-  const offsetY = point.y - eyes.y;
-  const along = offsetX * Math.cos(angle) + offsetY * Math.sin(angle);
-  const beside = Math.abs(offsetY * Math.cos(angle) - offsetX * Math.sin(angle));
-  return { along, beside, above: eyes.z + slope * along - point.z };
-}
-
-/* Shots are forgiving up and down: aiming at both is hard enough with a mouse. */
-const VERTICAL_FORGIVENESS = 0.22;
-
-function findRobotOnLine(
-  game: Game,
-  angle: number,
-  slope: number,
-  maxDistance: number,
-): Robot | null {
-  let nearest: Robot | null = null;
-  let nearestDistance = maxDistance + 0.3;
-  for (const robot of game.robots) {
-    if (robot.health <= 0) continue;
-    const { radius, height } = ROBOTS[robot.kind];
-    const { along, beside, above } = positionOnLine(game, robotCentre(robot), angle, slope);
-    const isBeside = beside < radius + 0.1;
-    const isAtHeight = Math.abs(above) < height / 2 + VERTICAL_FORGIVENESS;
-    if (along > 0 && isBeside && isAtHeight && along < nearestDistance) {
-      nearest = robot;
-      nearestDistance = along;
-    }
-  }
-  return nearest;
-}
-
-function findCameraOnLine(
-  game: Game,
-  angle: number,
-  slope: number,
-  maxDistance: number,
-): SecurityCamera | null {
-  const camera = game.cameras.find((candidate) => {
-    if (candidate.isBroken) return false;
-    const { along, beside, above } = positionOnLine(game, candidate, angle, slope);
-    const isOnLine = beside < CAMERA.radius && Math.abs(above) < CAMERA.radius;
-    return isOnLine && along > 0 && along < maxDistance + 0.4;
-  });
-  return camera ?? null;
+function sudoDamageFor(robot: Robot): number {
+  if (robot.kind === "off") return OFF.sudoDamage;
+  return robot.kind === "nexus" ? SUDO.nexusDamage : SUDO.damage;
 }
 
 export function useSudo(game: Game) {
@@ -377,7 +340,7 @@ export function useSudo(game: Game) {
     const isInRange = distanceBetween(player, robot) < SUDO.range;
     if (robot.health <= 0 || !isInRange) continue;
     if (!hasLineOfSight(game.level, eyesOf(player), robotCentre(robot))) continue;
-    const damage = robot.kind === "nexus" ? SUDO.nexusDamage : SUDO.damage;
+    const damage = sudoDamageFor(robot);
     damageRobot(game, robot, damage, "sudo", player);
   }
   makeNoise(game, player, LOUDNESS.sudo);
@@ -484,19 +447,4 @@ function hitPlayerWithShot(game: Game, shot: Shot) {
 
 function comingFrom(shot: Shot): Point {
   return { x: shot.x - shot.speedX, y: shot.y - shot.speedY };
-}
-
-/* A point in front of the player's eyes. */
-function pointAhead(
-  { player }: Game,
-  distance: number,
-  angle = player.angle,
-  slope = player.pitch,
-): Point3 {
-  const eyes = eyesOf(player);
-  return {
-    x: eyes.x + Math.cos(angle) * distance,
-    y: eyes.y + Math.sin(angle) * distance,
-    z: eyes.z + slope * distance,
-  };
 }

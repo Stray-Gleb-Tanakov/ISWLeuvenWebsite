@@ -1,9 +1,56 @@
 /* A level: a grid of tiles that each have their own floor and ceiling height. */
 
-import type { Point } from "./types";
+import { terrainHeight, type Terrain } from "./terrain";
+import type { Point, Point3 } from "./types";
 
 /* What a tile's floor is made of. It decides how the tile looks and sounds. */
-export type Surface = "ground" | "step" | "table" | "crate" | "platform" | "lift";
+export type Surface =
+  | "ground"
+  | "step"
+  | "table"
+  | "crate"
+  | "platform"
+  | "lift"
+  | "bridge"
+  | "fan"
+  /* Ground covered in printed pages. */
+  | "paper"
+  | "snow"
+  | "ice"
+  /* A wall in the snow that isn't a server rack. */
+  | "concrete"
+  | "flats"
+  /* The same, but the light in the player's own kitchen is off. */
+  | "darkFlats"
+  /* Nothing at all. Falling in is deadly. */
+  | "void";
+
+export interface FanArea {
+  left: number;
+  right: number;
+  back: number;
+  front: number;
+}
+
+/* Blows everything in its area upwards. */
+export interface UpFan {
+  kind: "up";
+  area: FanArea;
+  /* It has no effect above this height. */
+  maxHeight: number;
+}
+
+/* A big ventilator beside a bridge that blows across it every few seconds. */
+export interface SideFan {
+  kind: "side";
+  area: FanArea;
+  /* Which way it blows. */
+  angle: number;
+  phase: number;
+  machine: Point3;
+}
+
+export type Fan = UpFan | SideFan;
 
 export type LiftState = "low" | "rising" | "high" | "falling";
 
@@ -17,10 +64,19 @@ export interface Lift {
   waitTime: number;
 }
 
+export interface MetalDoor {
+  /* Painted on it. Terminals use it to tell doors apart. */
+  number: number;
+  tiles: Point[];
+  state: "open" | "closed" | "opening" | "closing";
+  /* How much room there is under it. */
+  gap: number;
+}
+
 export interface Level {
   width: number;
   height: number;
-  /* One string per row: "#" is a wall, "D" a locked door, "." is open. */
+  /* One string per row: "#" is a wall, "D" a locked door, "M" a closed metal door, "." is open. */
   tiles: string[];
   floors: Float32Array;
   ceilings: Float32Array;
@@ -28,6 +84,9 @@ export interface Level {
   light: Float32Array;
   surfaces: Surface[];
   lifts: Lift[];
+  metalDoors: MetalDoor[];
+  /* Hills instead of flat tiles. Then floors only has the average height of every tile. */
+  terrain: Terrain | null;
 }
 
 /* What's left when the lights are off. */
@@ -46,6 +105,8 @@ export function createLevel(width: number, height: number): Level {
     light: new Float32Array(size).fill(DARK),
     surfaces: Array<Surface>(size).fill("ground"),
     lifts: [],
+    metalDoors: [],
+    terrain: null,
   };
 }
 
@@ -66,6 +127,7 @@ export function isSolid(level: Level, x: number, y: number): boolean {
 }
 
 export function floorAt(level: Level, x: number, y: number): number {
+  if (level.terrain) return terrainHeight(level.terrain, x, y);
   return level.floors[tileIndex(level, x, y)] ?? 0;
 }
 
@@ -75,6 +137,15 @@ export function ceilingAt(level: Level, x: number, y: number): number {
 
 export function surfaceAt(level: Level, x: number, y: number): Surface {
   return level.surfaces[tileIndex(level, x, y)] ?? "ground";
+}
+
+export function isVoid(level: Level, x: number, y: number): boolean {
+  return surfaceAt(level, x, y) === "void";
+}
+
+/* Surfaces that somebody can normally stand on. */
+export function isWalkingSurface(surface: Surface): boolean {
+  return ["ground", "step", "bridge", "paper", "snow", "ice"].includes(surface);
 }
 
 export function setTile(level: Level, x: number, y: number, tile: string) {

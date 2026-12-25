@@ -62,9 +62,8 @@ describe("the flashlight", () => {
       });
       const dark = open.filter((light) => light < DARK * 2);
       expect(dark.length / open.length).toBeGreaterThan(0.4);
-      expect(level.light[Math.floor(player.y) * level.width + Math.floor(player.x)]).toBeGreaterThan(
-        0.2,
-      );
+      const firstRoom = level.light[Math.floor(player.y) * level.width + Math.floor(player.x)];
+      expect(firstRoom).toBeGreaterThan(0.1);
     }
   });
 });

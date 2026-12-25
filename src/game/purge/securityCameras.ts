@@ -12,6 +12,7 @@ import {
   stepsAt,
 } from "./geometry";
 import { chestOf } from "./player";
+import { addStyle } from "./style";
 import type { Game, HitMethod, Point3, SecurityCamera } from "./types";
 
 export function updateCameras(game: Game, seconds: number) {
@@ -58,6 +59,7 @@ export function breakCamera(game: Game, camera: SecurityCamera) {
   if (camera.isBroken) return;
   camera.isBroken = true;
   game.score += CAMERA.score;
+  addStyle(game, "blinded");
   game.events.push({ type: "cameraBroken", x: camera.x, y: camera.y, height: camera.z });
 }
 

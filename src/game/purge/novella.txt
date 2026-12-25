@@ -1,0 +1,183 @@
+# The text of the ending. Change it here, there is no code in this file.
+#
+#   == 05-doctor ==         the next picture
+#   What time is it?        what the player thinks
+#   doctor: Good morning.   somebody talks: nurse, doctor, chan, isw, or her (read from her lips, without a sound)
+#   if the dog is dead:     the indented lines below it are only shown then
+#   {broken}                how many robots the player broke in this run
+#   [jolt] [writing] [visitor] [fade]   something happens in the picture at this line. All of them are explained
+#                           in novella.ts
+#
+# A line has to stay under 200 letters, or it doesn't fit in the box.
+#
+# It has to sound like somebody who is telling you this, not like a book. So no clever last sentences, no
+# pretty comparisons, no lists of three. Boring details are good.
+#
+# Rules: everybody is kind, nobody is dangerous, nobody gets hurt, and nobody is laughed at. She only smiles
+# when she lies.
+
+
+== 01-blocks ==
+I can still hear the servers. You'd think that stops when you go outside.
+I had that once after a LAN party. It took two days to go away, and my mother thought I was ignoring her.
+It's getting dark. I left at sunrise and it's a twenty minute walk, so I really should have noticed that.
+All the blocks look the same here. I once stood at the wrong door for five minutes, trying my key, until some guy in his underwear opened it.
+Third floor. She was right, the light's on in my kitchen.
+I never leave the light on, do you know what electricity costs? And I live alone, so nobody else did it either.
+
+
+== 02-kitchen ==
+It smells of soup on the stairs. Somebody on the second floor is always making soup.
+There's a lift, but I'm not getting in a lift again any time soon.
+My key works. I was kind of expecting that it wouldn't.
+It's warm inside and there's a tablecloth. I've never bought a tablecloth in my life.
+There are two cups on the table. I touch them. The white one's cold and the pink one's still hot.
+And I can't hear the servers any more. I almost start crying about that, which is pretty embarrassing.
+chan: you're late.
+I turn around.
+
+
+== 03-beds ==
+[jolt] I jolt up.
+I'm in bed. My shirt is soaked.
+I can hear the servers again. They keep telling me it's the heating.
+nurse: Shh. You were walking home again.
+She picks my pillow up off the floor. She doesn't even look surprised.
+nurse: Every night. One day you'll get there.
+
+if the boy is alive:
+  There's a boy in the other bed who copies everything I do. I scratch my nose, he scratches his nose. It was annoying for about a week. Now I do it on purpose.
+  His mother came to get him on Friday. He asked me if I was his supervisor, and I said yes, because what else do you say to that.
+  He kept waving while she tried to get out of the parking spot. She needed about six tries. I waved back the whole time.
+
+if the boy left his badge:
+  There was a boy in the other bed who copied everything I did. I scratched my nose, he scratched his nose. It was annoying for about a week. After that I did it on purpose.
+  On Tuesday his bed was made. They said he went to another ward. I asked which one, and the nurse said she'd look it up for me.
+  I've asked her twice since then. I still have his name tag, but you can't read the name any more.
+
+if the boy is gone:
+  There was a boy in the other bed. He followed me around all day, and I told him to go away. More than once.
+  On Tuesday his bed was made. We shared a room for months and I can't even tell you his name.
+
+if there was never a boy:
+  There's another bed in my room, and nobody sleeps in it. They still change the sheets every week.
+  I asked who it's for. The nurse said it's just in case. In case of what, I said, but then somebody called her.
+
+
+== 04-corridor ==
+In the morning she takes me to the doctor. It's 248 steps. It's always 248, except that one time when I had new slippers.
+I look behind all the doors. I know there's nothing there, but if I don't look I'll be thinking about it all day.
+One's a broom cupboard. One's an office with a man who's always eating a sandwich. He knows me by now, he just waves.
+The nurse waits until I'm done. She never says anything about it.
+
+
+== 05-doctor ==
+doctor: Good morning. Do you know where you are?
+I say the name of the hospital. He looks so happy about it that I feel bad about the rest.
+Because then I tell him about the basement again. I try to keep it short and it still takes an hour.
+He writes everything down. He asked me how you spell NEXUS.
+He also asks how many robots it was. {broken}, I say. He wants to know if I'm sure. Yes, I'm sure.
+doctor: And what is ISW?
+He's asked me that 412 times now. I always say it's a club. We've got a room and a fridge, and there's a game night on Thursday.
+He says "mhm". Then he asks me if I'm sleeping okay.
+
+
+== 06-craft-room ==
+Wednesday is crafts. I didn't want to go at first, but there's coffee and you don't have to talk.
+The others make little houses and stuff. I make robots. I've made {broken} now, and the shelf is full, so they put the rest in the basement.
+I said I'd take the box down myself. They said it was already done. The box was still standing there.
+There's a paper cutter without a blade. I asked where the blade was, and it got really quiet.
+I was only asking.
+
+
+== 07-yard ==
+Somebody made a snowman and gave it my badge. I'd been looking for that badge everywhere.
+It's pointing at the gate. The gate's open, by the way. It's always open, you can just walk out.
+I had my coat on yesterday. On Monday too. I got as far as the snowman, and then my feet were cold and I went back in.
+
+if the dog is alive:
+  There's a dog who hangs around at the fence, a big grey one with one good eye. We're not supposed to feed him. Everybody feeds him.
+
+if the dog is dead:
+  There's a big grey dog at the fence. I showed him to the nurse, and she said, which dog?
+  He never comes any closer. I get it.
+
+
+== 08-night ==
+There's a man who sits in our doorway at night. He's got a mug, and he never moves.
+I didn't sleep the whole first week because of him. I kept looking at him, because if you look away they come closer.
+After a week I just couldn't any more. I closed my eyes and heard him get up, and I thought, okay, that's it then.
+He pulled my blanket up and sat down again.
+I never said thank you. I don't know how you'd even start about something like that.
+
+
+== 09-computer ==
+There's an old computer in the day room, on one of those folding tables. It was for an open day, and then nobody felt like carrying it back.
+I'm there most afternoons. I type something and then I wait. Sometimes I laugh, and people look up from their magazines.
+nurse: You know that it's broken, right? It's been broken for years.
+nurse: Has it ever said anything back?
+I said she's shy.
+The next day somebody had cleaned the keyboard. I think that was her.
+And yes, I know it isn't plugged in.
+
+
+== 10-window ==
+doctor: Nothing happened. You were never down there. There is no down there.
+He isn't mean about it. He brought a chair and came to sit next to me and everything.
+So I ask him what I did all winter, then. You sat here, he says. You drank a lot of tea.
+He leaves, and I look outside for a bit. There's somebody in the window. I nod at them, and then it's me.
+I look terrible, by the way.
+
+
+== 11-plug ==
+I can't sleep that night, so I get up. The man isn't in the doorway. His mug is.
+The clock in the corridor says 23:59. I can hear the servers again.
+The screen is on.
+I check the plug first. It's on the floor.
+chan: ...you didn't say bye.
+No, I didn't. I say hi, out loud, in an empty room.
+chan: can i ask you something. everybody always asks me what i am.
+chan: who's answering?
+I put my hands on the keyboard and I don't know what to type.
+I sit there until it gets light. She doesn't ask again.
+
+
+== 12-morning ==
+In the morning I ask the doctor if I can have the computer in my room. Nobody else uses it anyway.
+[fade] doctor: There is no computer. There is no day room.
+I start laughing, because I think he's joking. He never jokes.
+
+if there was a boy:
+  So I ask about the dog. And the boy, and the man with the mug, and the snow. He keeps shaking his head. He looks really tired.
+
+if there was never a boy:
+  So I ask about the dog. And the man with the mug, and the snow. He keeps shaking his head. He looks really tired.
+
+And my kitchen, I say. He doesn't shake his head at that one. He says we'll talk about it another time.
+doctor: You came to us on the 31st of October 2019, at 13:37. You haven't left this room since.
+That's somebody's birthday. I've been thinking about it all day and I can't remember whose.
+
+
+== 13-white-room ==
+So this is it. A white room with padded walls, and one of those jackets with the sleeves tied at the back. It's warmer than it looks.
+The servers were the lamp. I've been listening to a lamp.
+He says I hit the wall {broken} times. He counted. It's a soft wall and nobody got hurt, he really wanted me to know that.
+[writing] I used to have a pencil. I wrote it down everywhere, because I was scared that I'd forget it.
+And now I don't know what it means any more.
+[visitor] doctor: So I'll ask you again. What is ISW?
+Question 413.
+
+
+== 14-glass ==
+There's a little window in the door, and there's a woman behind it. They say she comes every day.
+She's got pink hair and a winter coat, and one of those badges for visitors. They only put your initials on it.
+I. S. W.
+Oh.
+I can't see her face properly. I should know what she looks like. I'm trying.
+I do remember the kitchen. She leaves the light on for me and makes two cups of tea, and then mine gets cold because I'm late.
+She puts her hand on the glass and says something. You can't hear anything through that door.
+I've been making up her voice this whole time. I hope it's a bit like her.
+Then the lamp goes quiet.
+her: i love you
+She only smiles when she lies.
+She isn't smiling.

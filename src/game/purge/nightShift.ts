@@ -9,15 +9,13 @@ import {
   distanceBetween,
   followSteps,
   hasLineOfSight,
-  stepsAt,
 } from "./geometry";
-import { floorAt } from "./level";
 import { eyesOf } from "./player";
 import { moveRobot, robotCentre, updateRobotHeight } from "./robotBody";
 import { createRobot } from "./spawn";
 import { isRoomLit, isTorchWorking } from "./torch";
 import { findHiddenPlaces } from "./waves";
-import type { Game, Point, Robot } from "./types";
+import type { Game, Robot } from "./types";
 
 /* It scrapes over the floor this often while it moves, in seconds. */
 const SCRAPE_INTERVAL = 0.55;

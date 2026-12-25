@@ -1,22 +1,55 @@
 /* The player's flashlight: a small circle of light, and a battery that runs out. */
 
-import { PLAYER, TORCH } from "./config";
+import { INTERN, PLAYER, TORCH } from "./config";
 import { distanceBetween, hasLineOfSight, normalizeAngle, angleTo, slopeTo } from "./geometry";
 import { tileIndex } from "./level";
+import { isPeaceful } from "./peace";
 import { eyesOf } from "./player";
 import type { Game, Point, Point3 } from "./types";
 
-/* How bright a room is by itself. Most rooms are close to 0. */
-export function roomLightAt({ level }: Game, { x, y }: Point): number {
-  return level.light[tileIndex(level, x, y)] ?? 0;
+/* The light when it was switched on or off on a terminal. */
+const SWITCHED_ON = 0.4;
+const SWITCHED_OFF = 0.01;
+/* From here on robots can see the player without a flashlight. */
+const LIT = 0.1;
+
+/* Nothing glows when the plug is out, and in OFF's room. */
+export function areLampsOff({ story, special, liftPowered }: Game): boolean {
+  return story.isDark || (special === "duel" && !liftPowered);
+}
+
+/* How bright a tile is, without the player's flashlight. */
+export function lightOfTile(game: Game, index: number): number {
+  if (game.story.isDark) return 0;
+  return ownLight(game, index) + internLight(game, index);
+}
+
+/* The little lamp on the Intern's head. Robots don't mind it. */
+function internLight({ level, intern }: Game, index: number): number {
+  if (!intern) return 0;
+  const x = (index % level.width) + 0.5;
+  const y = Math.floor(index / level.width) + 0.5;
+  const distance = Math.hypot(x - intern.x, y - intern.y);
+  return INTERN.light * Math.max(0, 1 - distance / INTERN.lightRange);
+}
+
+/* Most rooms are close to 0. */
+function ownLight(game: Game, index: number): number {
+  const { level, time, lightsUntil, lightsAreOn } = game;
+  if (time < lightsUntil) return lightsAreOn ? SWITCHED_ON : SWITCHED_OFF;
+  return level.light[index] ?? 0;
+}
+
+export function roomLightAt(game: Game, { x, y }: Point): number {
+  return lightOfTile(game, tileIndex(game.level, x, y));
 }
 
 export function isRoomLit(game: Game, point: Point): boolean {
-  return roomLightAt(game, point) > 0.2;
+  return ownLight(game, tileIndex(game.level, point.x, point.y)) > LIT;
 }
 
-export function isTorchWorking({ player, torchDeadUntil }: Game): boolean {
-  return player.torchOn && player.battery > 0 && torchDeadUntil === 0;
+export function isTorchWorking({ player, torchDeadUntil, story }: Game): boolean {
+  return player.torchOn && player.battery > 0 && torchDeadUntil === 0 && !story.isDark;
 }
 
 /* True if the circle of light falls on this point. */
@@ -43,6 +76,7 @@ export function toggleTorch(game: Game) {
 /* Empties the battery while the flashlight is on, and slowly fills it while it's off. */
 export function updateBattery(game: Game, seconds: number) {
   const { player } = game;
+  if (isPeaceful(game)) return;
   if (!player.torchOn) {
     player.battery = Math.min(PLAYER.maxBattery, player.battery + TORCH.chargePerSecond * seconds);
     return;

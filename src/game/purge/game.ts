@@ -6,12 +6,14 @@
 
 import {
   ARENA_SUPPLY_POINTS,
-  FLOOR_COUNT,
   NEXUS,
   ROBOTS,
   TURN,
   UPGRADES,
+  WAY_UP,
 } from "./config";
+import { updateChanDoors } from "./chanDoors";
+import { closeTerminal, openTerminal, terminalInReach } from "./commands";
 import { enterFloor } from "./floors";
 import {
   angleDifference,
@@ -20,10 +22,20 @@ import {
   createRandom,
   distanceBetween,
 } from "./geometry";
-import { floorAt, isSolid, updateLifts } from "./level";
+import { updateDog } from "./dog";
+import { updateHazards } from "./hazards";
+import { updateIntern } from "./intern";
+import { floorAt, isSolid, isVoid, updateLifts } from "./level";
 import { createArena } from "./levelGenerator";
+import { updateMetalDoors } from "./metalDoors";
+import { applyLastEnding, cameWithIntern, dayAfter, isSomebodyElse } from "./lastEnding";
+import { applyLessons } from "./lessons";
 import { tellNexusToSit } from "./nexus";
 import { spawnNightShift } from "./nightShift";
+import { createNotes, updateNotes, watchPlayer } from "./notes";
+import { canGoBack, canGoHome, canRing, goBack, goHome, ringBell, updateMorning } from "./morning";
+import { isPeaceful } from "./peace";
+import { answerPhone, phoneInReach, updatePhones } from "./phones";
 import {
   createPlayer,
   eyesOf,
@@ -33,13 +45,30 @@ import {
   pickUpNearbyItems,
 } from "./player";
 import { separateRobots, updateRobot } from "./robots";
+import { canInterruptStory, createStory, interruptStory } from "./quietFloor";
+import { recordPlayer, type Yesterday } from "./recording";
 import { updateCameras } from "./securityCameras";
 import { dropItem, isArena } from "./spawn";
 import { isRoomLit, isTorchWorking, toggleTorch, updateBattery } from "./torch";
+import { isAtGenerator, pullCord } from "./snowPlaces";
+import { goDown, updateSpecialFloor } from "./specialFloors";
+import { createStyle, updateStyle } from "./style";
 import { updateVents } from "./vents";
 import { updatePatrols } from "./waves";
-import type { ChanMood, Game, HeldButtons, Input, ItemKind, Robot, UpgradeId } from "./types";
+import type {
+  ChanMood,
+  Game,
+  HeldButtons,
+  Input,
+  ItemKind,
+  LastEnding,
+  Robot,
+  UpgradeId,
+} from "./types";
+import { canGuessNumber, canPullSword, guessNumber, pullSword } from "./vault";
+import { goUp, startWayUp, updateWayUp } from "./wayUp";
 import { throwBlade, updateShots, updateThrownBlade, useSudo, useWeapon } from "./weapons";
+import { updateYesterday } from "./yesterday";
 
 const NO_BUTTONS: HeldButtons = {
   attack: false,
@@ -50,6 +79,7 @@ const NO_BUTTONS: HeldButtons = {
   sudo: false,
   sit: false,
   use: false,
+  hook: false,
 };
 export const NO_INPUT: Input = {
   ...NO_BUTTONS,
@@ -68,7 +98,17 @@ const SUPPLY_INTERVAL = 9;
 const MAX_ARENA_SUPPLIES = 6;
 const ARENA_SUPPLIES: ItemKind[] = ["heal", "staples", "toner", "heal", "pings"];
 
-export function createGame(seed: number, floor = 0, chanMood: ChanMood = "curious"): Game {
+/* yesterday, lastEnding and knowsHerName are about earlier runs in this browser. */
+export function createGame(
+  seed: number,
+  floor = 0,
+  chanMood: ChanMood = "curious",
+  yesterday: Yesterday | null = null,
+  lastEnding: LastEnding | null = null,
+  knowsHerName = false,
+): Game {
+  /* Somebody new has no yesterday, doesn't know her, and she doesn't know them. */
+  const isNewHere = isSomebodyElse(lastEnding);
   const game: Game = {
     seed,
     random: createRandom(seed),
@@ -85,8 +125,22 @@ export function createGame(seed: number, floor = 0, chanMood: ChanMood = "curiou
     lockers: [],
     cameras: [],
     vents: [],
+    cables: [],
+    fans: [],
+    terminals: [],
+    openTerminal: null,
+    deal: null,
+    phones: [],
+    nextCallAt: Infinity,
+    robotsKnownUntil: 0,
+    intern: null,
+    hasMetIntern: cameWithIntern(lastEnding),
+    internDiedAt: null,
+    internFetchesAt: 0,
+    props: [],
     events: [],
     heldButtons: { ...NO_BUTTONS },
+    entrance: { x: 0, y: 0 },
     exit: { x: 0, y: 0 },
     fusesFound: 0,
     fusesNeeded: 0,
@@ -99,12 +153,39 @@ export function createGame(seed: number, floor = 0, chanMood: ChanMood = "curiou
     nextAmbushAt: Infinity,
     nextPatrolAt: Infinity,
     nextSupplyAt: 0,
-    chanMood,
+    chanMood: isNewHere ? "curious" : chanMood,
     chanActsAt: 25,
+    chanMovesDoorAt: Infinity,
     torchDeadUntil: 0,
+    cablesOffUntil: 0,
+    fansOffUntil: 0,
+    lightsUntil: 0,
+    lightsAreOn: false,
+    lastSafePlace: { x: 0, y: 0, z: 0 },
+    isFalling: false,
+    style: createStyle(),
+    levelSeed: seed,
+    floorStartedAt: 0,
+    yesterday: isNewHere ? null : yesterday,
+    recording: null,
+    isRepeatedLevel: false,
+    hasMetYesterday: false,
+    special: null,
+    notes: createNotes(),
+    stuckLift: null,
+    shaft: null,
+    snow: null,
+    heap: null,
+    vault: null,
+    morning: null,
+    wayUp: null,
+    memories: [],
+    story: createStory([]),
     nextId: 1,
     score: 0,
     kills: 0,
+    broken: {},
+    killsBeforeFloor: 0,
     silentKills: 0,
     damageTaken: 0,
     shotsFired: 0,
@@ -113,16 +194,25 @@ export function createGame(seed: number, floor = 0, chanMood: ChanMood = "curiou
     hitStreak: 0,
     killer: null,
     sparedNexus: false,
+    ending: null,
+    knowsHerName: knowsHerName && !isNewHere,
+    isNewHere,
+    day: dayAfter(lastEnding),
+    hasCalledKitchen: false,
   };
   enterFloor(game, floor);
+  applyLastEnding(game, lastEnding);
   return game;
 }
 
-export function updateGame(game: Game, input: Input, seconds: number) {
+export function updateGame(game: Game, playerInput: Input, seconds: number) {
   if (game.status !== "playing") return;
+  const input = allowedInput(game, playerInput);
+  const eventsBefore = game.events.length;
   game.time += seconds;
 
   moveLifts(game, seconds);
+  updateMetalDoors(game, seconds);
   movePlayer(game, input, seconds);
   handleButtons(game, input, seconds);
   game.heldButtons = {
@@ -134,11 +224,27 @@ export function updateGame(game: Game, input: Input, seconds: number) {
     sudo: input.sudo,
     sit: input.sit,
     use: input.use,
+    hook: input.hook,
   };
+  if (!isStillPlaying(game)) return;
+  const newEvents = game.events.slice(eventsBefore);
+  recordPlayer(game, input, newEvents);
+  watchPlayer(game, newEvents, seconds);
+  applyLessons(game, newEvents);
+  updateNotes(game);
+  updateIntern(game, newEvents, seconds);
+  updateHazards(game, seconds);
   if (!isStillPlaying(game)) return;
 
   updateThrownBlade(game, seconds);
   updateRoutes(game);
+  updateYesterday(game);
+  updateStyle(game, seconds);
+  updateSpecialFloor(game, seconds);
+  updateWayUp(game);
+  updateDog(game, seconds);
+  if (game.special === "morning" && updateMorning(game)) finishGame(game);
+  if (!isStillPlaying(game)) return;
   if (game.time > game.nightShiftArrivesAt) spawnNightShift(game);
 
   for (const robot of [...game.robots]) {
@@ -149,6 +255,7 @@ export function updateGame(game: Game, input: Input, seconds: number) {
   updateCameras(game, seconds);
   updateVents(game, seconds);
   updatePatrols(game);
+  updatePhones(game, seconds);
   updateBattery(game, seconds);
   updateShots(game, seconds);
   if (!isStillPlaying(game)) return;
@@ -156,7 +263,26 @@ export function updateGame(game: Game, input: Input, seconds: number) {
   pickUpNearbyItems(game);
   if (isArena(game)) dropArenaSupplies(game);
   letChanInterfere(game);
+  if (!game.special) updateChanDoors(game);
   if (game.liftPowered && isAtLift(game)) takeLift(game);
+}
+
+/* What the player is able to do right now. */
+function allowedInput(game: Game, input: Input): Input {
+  if (game.openTerminal) return inputWhileTyping(game, input);
+  const isLeaving = game.morning !== null && game.morning.choice !== null;
+  if (isLeaving) return { ...NO_INPUT, turn: input.turn, look: input.look };
+  if (isPeaceful(game)) {
+    return { ...input, attack: false, throwBlade: false, sudo: false, hook: false, dash: false };
+  }
+  return input;
+}
+
+/* The keyboard is busy, but the mouse still works. */
+function inputWhileTyping(game: Game, { turn, look }: Input): Input {
+  const isPushedAway = distanceBetween(game.openTerminal!, game.player) > 2.2;
+  if (isPushedAway) closeTerminal(game);
+  return { ...NO_INPUT, turn, look };
 }
 
 /* A separate function, because the status can change halfway through updateGame(). */
@@ -182,8 +308,8 @@ function handleButtons(game: Game, input: Input, seconds: number) {
 
   const nexus = game.robots.find((robot) => robot.kind === "nexus");
   if (nexus && canDecideAboutNexus(game, nexus)) {
-    if (pressed("use")) winGame(game, true);
-    else if (pressed("attack")) winGame(game, false);
+    if (pressed("use")) decideAboutNexus(game, nexus, true);
+    else if (pressed("attack")) decideAboutNexus(game, nexus, false);
     return;
   }
 
@@ -193,7 +319,18 @@ function handleButtons(game: Game, input: Input, seconds: number) {
   if (pressed("sit") && nexus && canSit(game, nexus)) tellNexusToSit(game, nexus);
   if (pressed("use")) {
     const locker = lockerInReach(game);
-    if (locker) openLocker(game, locker);
+    const terminal = terminalInReach(game);
+    const phone = phoneInReach(game);
+    if (canPullSword(game)) pullSword(game);
+    else if (canGuessNumber(game)) guessNumber(game);
+    else if (canRing(game)) ringBell(game);
+    else if (canGoHome(game)) goHome(game);
+    else if (canGoBack(game)) goBack(game);
+    else if (canInterruptStory(game)) interruptStory(game);
+    else if (isAtGenerator(game)) pullCord(game);
+    else if (phone) answerPhone(game, phone);
+    else if (terminal) openTerminal(game, terminal);
+    else if (locker) openLocker(game, locker);
   }
 }
 
@@ -208,13 +345,22 @@ export function canDecideAboutNexus(game: Game, nexus: Robot): boolean {
   return nexus.action === "down" && isClose;
 }
 
-function winGame(game: Game, spared: boolean) {
-  game.status = "won";
+/* It isn't over yet: the player still has to get out. */
+function decideAboutNexus(game: Game, nexus: Robot, spared: boolean) {
   game.sparedNexus = spared;
   game.score += ROBOTS.nexus.score;
   if (spared) game.score += NEXUS.spareBonus;
   else game.kills++;
-  game.events.push({ type: "won", spared });
+  game.events.push({ type: "nexusDecided", spared });
+  startWayUp(game, nexus, spared);
+}
+
+function finishGame(game: Game) {
+  const ending = game.morning!.choice!;
+  game.status = "won";
+  game.ending = ending;
+  game.score += WAY_UP.scoreAtTheEnd;
+  game.events.push({ type: "won", ending });
 }
 
 /* ---------- the lift ---------- */
@@ -226,6 +372,15 @@ function isAtLift(game: Game): boolean {
 }
 
 function takeLift(game: Game) {
+  if (game.special === "morning") return;
+  if (game.wayUp) {
+    goUp(game);
+    return;
+  }
+  if (game.special) {
+    goDown(game);
+    return;
+  }
   game.score += FLOOR_SCORE;
   game.status = "choosingUpgrade";
   const available = (Object.keys(UPGRADES) as UpgradeId[]).filter(
@@ -249,7 +404,7 @@ export function chooseUpgrade(game: Game, upgrade: UpgradeId) {
     player.health += 40;
   }
   player.health = Math.min(player.maxHealth, player.health + LIFT_HEAL);
-  enterFloor(game, Math.min(game.floor + 1, FLOOR_COUNT));
+  goDown(game);
 }
 
 /* ---------- things that happen by themselves ---------- */
@@ -266,7 +421,10 @@ function moveLifts(game: Game, seconds: number) {
 
 function updateRoutes(game: Game) {
   if (game.time - game.stepsUpdatedAt < ROUTE_UPDATE_INTERVAL) return;
-  game.stepsToPlayer = countStepsTo(game.level, game.player);
+  /* There is no route to somebody who hangs over the edge, but there is one to where they stood. */
+  const { player, level, lastSafePlace } = game;
+  const isOverVoid = isVoid(level, player.x, player.y);
+  game.stepsToPlayer = countStepsTo(level, isOverVoid ? lastSafePlace : player);
   game.stepsUpdatedAt = game.time;
   rememberSeenTiles(game);
 }
@@ -290,8 +448,8 @@ function rememberSeenTiles(game: Game) {
 }
 
 function dropArenaSupplies(game: Game) {
-  const nexusIsDown = game.robots.some((robot) => robot.action === "down");
-  if (nexusIsDown || game.time < game.nextSupplyAt) return;
+  const isOver = game.wayUp !== null || game.robots.some((robot) => robot.action === "down");
+  if (isOver || game.time < game.nextSupplyAt) return;
   game.nextSupplyAt = game.time + SUPPLY_INTERVAL;
   if (game.items.length >= MAX_ARENA_SUPPLIES) return;
   const point = ARENA_SUPPLY_POINTS[Math.floor(game.random() * ARENA_SUPPLY_POINTS.length)];
@@ -323,7 +481,9 @@ function letChanInterfere(game: Game) {
   const robotIsClose = game.robots.some(
     (robot) => robot.awareness === "hunting" && distanceBetween(robot, player) < 8,
   );
-  if (game.chanMood === "cold" && player.torchOn && robotIsClose) {
+  /* In the lift there is enough going on already. */
+  const isBusy = game.special === "lift";
+  if (game.chanMood === "cold" && player.torchOn && robotIsClose && !isBusy) {
     game.torchDeadUntil = game.time + 7;
     game.chanActsAt = game.time + 60;
     game.events.push({ type: "torchDies" });

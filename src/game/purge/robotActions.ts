@@ -1,9 +1,11 @@
 /* Things that several kinds of robots can do: walk, chase and shoot. */
 
-import { damageMultiplier, ROBOTS } from "./config";
-import { followSteps, slopeTo } from "./geometry";
+import { damageMultiplier, ROBOTS, WAY_UP } from "./config";
+import { crossesVoid, followSteps, slopeTo } from "./geometry";
+import { leadAngle } from "./lessons";
 import { chestOf } from "./player";
-import { moveRobot, robotCentre } from "./robotBody";
+import { robotCentre, walkSafely } from "./robotBody";
+import { isFreeFalling } from "./shaft";
 import type { Game, Robot, Shot, ShotKind } from "./types";
 
 /* What a robot knows about the player in this step. */
@@ -17,20 +19,23 @@ const OVERCLOCKED_SPEED = 1.3;
 
 export function robotSpeed(robot: Robot): number {
   const { speed } = ROBOTS[robot.kind];
+  if (robot.isBroken) return speed * WAY_UP.brokenSpeed;
   return robot.isOverclocked ? speed * OVERCLOCKED_SPEED : speed;
 }
 
 /* Moves at the robot's own speed. Returns true if it hit a wall. */
 export function walk(game: Game, robot: Robot, angle: number | null, seconds: number): boolean {
   if (angle === null) return false;
-  return moveRobot(game, robot, angle, robotSpeed(robot) * seconds);
+  return walkSafely(game, robot, angle, robotSpeed(robot) * seconds);
 }
 
 /* Straight at the player when nothing is in between, otherwise along the shortest route. Robots
    that can't get there come as close as they can. */
 export function angleToChase(game: Game, robot: Robot, view: View): number | null {
+  if (isFreeFalling(game)) return view.angle;
   const isSameHeight = Math.abs(robot.z - game.player.z) < 0.4;
-  if (view.canSee && (isSameHeight || robot.kind === "drone")) return view.angle;
+  const canGoStraight = isSameHeight && !crossesVoid(game.level, robot, game.player);
+  if (view.canSee && (canGoStraight || robot.kind === "drone")) return view.angle;
   const route = followSteps(game.level, game.stepsToPlayer, robot, "closer");
   return route ?? (view.canSee && view.distance > 1.5 ? view.angle : null);
 }
@@ -49,10 +54,11 @@ export function shoot(
 ) {
   const centre = robotCentre(robot);
   const slope = slopeTo(centre, chestOf(game.player));
-  addRobotShot(game, robot, angle, {
+  const aim = angle + leadAngle(game, centre, speed);
+  addRobotShot(game, robot, aim, {
     kind,
-    speedX: Math.cos(angle) * speed,
-    speedY: Math.sin(angle) * speed,
+    speedX: Math.cos(aim) * speed,
+    speedY: Math.sin(aim) * speed,
     speedZ: slope * speed,
     damage: scaleDamage(game, damage),
     radius,

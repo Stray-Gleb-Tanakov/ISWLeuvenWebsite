@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { createInitialState, gameReducer } from "./engine";
+import { planPower } from "./power";
 import { wallFeatures, inspectWall, LIFT } from "./walls";
 import type { GameState } from "./types";
 
@@ -85,6 +86,20 @@ describe("rack LEDs", () => {
     // make the rack straight ahead, (2, 0), the lift: lots more amber in view
     const amberCount = (cs: string[]) => cs.filter((c) => c === "rc-led-amber").length;
     expect(amberCount(leds(0 * 1000 + 2))).toBeGreaterThan(amberCount(plain) + 4);
+  });
+});
+
+describe("every lift can be found", () => {
+  it("there is never a vent or the main switch on the same rack", () => {
+    for (let run = 0; run < 150; run++) {
+      const s = start();
+      for (let floor = 0; floor < s.maps.length - 1; floor++) {
+        const { lift } = wallFeatures(s, floor);
+        const arrived = planPower({ ...s, player: { ...s.player!, floor } }, floor);
+        const look = inspectWall(arrived, lift!.x, lift!.y);
+        expect(look.lift, `seed ${s.seed}, floor ${floor + 1}`).toBe(true);
+      }
+    }
   });
 });
 

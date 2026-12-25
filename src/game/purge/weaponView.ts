@@ -91,7 +91,9 @@ export function drawWeapon(screen: Screen, game: Game, effects: Effects) {
   if (weapon === "stapler") drawStapler(painter, recoil);
   if (weapon === "shredder") drawShredder(painter, game.player.ammo.toner > 0);
   if (weapon === "ping") drawPingCannon(painter, game.player.ammo.pings);
-  if (weapon === "cutter") {
+  if (weapon === "iswlibur") {
+    drawIswlibur(new ShapePainter(screen, originX, originY, light), game.time, effects);
+  } else if (weapon === "cutter") {
     drawCutter(new ShapePainter(screen, originX, originY, light), game, effects);
   } else if (effects.muzzleFlash > 0.35) {
     drawMuzzleFlash(screen, originX, originY, weapon, effects.muzzleFlash);
@@ -242,4 +244,46 @@ function drawBladeTrail(painter: ShapePainter, pose: BladePose, age: number) {
     pointOnBlade(pose, 24, 1),
   ];
   painter.shape(corners, STEEL, 0.7 / age, "/");
+}
+
+/* ---------- ISWlibur ---------- */
+
+const GOLD: Color = [246, 196, 84];
+const PINK_LAMP: Color = [255, 130, 210];
+const VIOLET: Color = [150, 70, 214];
+const HOLDING_POSE: BladePose = { x: 58, y: 2, angle: -1.86, length: 62 };
+/* Right after a beam it points at whatever was there. */
+const FIRING_POSE: BladePose = { x: 34, y: 0, angle: -2.1, length: 40 };
+
+function drawIswlibur(painter: ShapePainter, time: number, effects: Effects) {
+  const share = Math.min(1, effects.recoil);
+  const between = (from: number, to: number) => from + (to - from) * share;
+  const pose: BladePose = {
+    x: between(HOLDING_POSE.x, FIRING_POSE.x),
+    y: between(HOLDING_POSE.y, FIRING_POSE.y),
+    angle: between(HOLDING_POSE.angle, FIRING_POSE.angle),
+    length: between(HOLDING_POSE.length, FIRING_POSE.length),
+  };
+  const part = (...points: Corner[]) =>
+    points.map(([along, across]) => pointOnBlade(pose, along, across));
+  const { length } = pose;
+
+  painter.shape(part([10, -4.4], [length - 5, -3.2], [length + 3, 0], [10, 0]), STEEL_EDGE);
+  painter.shape(part([10, 0], [length + 3, 0], [length - 5, 3.2], [10, 4.4]), STEEL, 1.05);
+  /* Light runs through the middle, from the hilt to the tip. */
+  const steps = 7;
+  for (let step = 0; step < steps; step++) {
+    const from = 12 + ((length - 18) * step) / steps;
+    const to = from + (length - 18) / steps - 1.2;
+    const isBright = Math.sin(time * 3 - step * 0.8) > -0.2;
+    painter.lamp(part([from, -1], [to, -0.9], [to, 0.9], [from, 1]), isBright ? PINK_LAMP : VIOLET);
+  }
+  painter.shape(part([7, -11], [11, -11], [10, 0], [11, 11], [7, 11], [6, 0]), GOLD);
+  painter.lamp(part([8, -9.6], [10, -9.6], [10, -7.6], [8, -7.6]), GREEN_LAMP);
+  painter.lamp(part([8, 7.6], [10, 7.6], [10, 9.6], [8, 9.6]), GREEN_LAMP);
+  painter.shape(part([-7, -2], [7, -2.2], [7, 2.2], [-7, 2]), BLACK, 1.3);
+  painter.shape(part([-10, -2.8], [-7, -2.8], [-7, 2.8], [-10, 2.8]), GOLD, 0.9);
+  painter.shape(part([-5, -3.6], [4, -4], [4, 4], [-5, 3.6]), GLOVE, 1, "▓");
+  const wrist = part([-6, -3.6], [-4, 4]);
+  painter.shape([...wrist, [pose.x + 16, 6], [pose.x + 2, 6]], SLEEVE, 0.8, "▓");
 }

@@ -39,10 +39,31 @@ export function createCamera(game: Game, effects: Effects): Camera {
     directionY,
     sideX: -directionY * halfView,
     sideY: directionX * halfView,
-    horizon: ROWS / 2 + player.pitch * rowsPerTile + viewMovement(effects, shake),
+    horizon:
+      ROWS / 2 +
+      (player.pitch - leanForward(game, effects)) * rowsPerTile +
+      viewMovement(effects, shake),
     rowsPerTile,
     columnsPerTile: COLUMNS / (2 * halfView),
   };
+}
+
+/* The stuck lift leans over. With reduced motion only a little. */
+const CALM_LEAN = 0.2;
+
+function leanAlong({ stuckLift }: Game, effects: Effects, angle: number): number {
+  if (!stuckLift) return 0;
+  const share = effects.reducedMotion ? CALM_LEAN : 1;
+  return (stuckLift.leanX * Math.cos(angle) + stuckLift.leanY * Math.sin(angle)) * share;
+}
+
+/* How far the floor goes down in front of the player, and on their right side. As slopes. */
+export function leanForward(game: Game, effects: Effects): number {
+  return leanAlong(game, effects, game.player.angle);
+}
+
+export function leanSideways(game: Game, effects: Effects): number {
+  return leanAlong(game, effects, game.player.angle + Math.PI / 2);
 }
 
 /* The view bobs while running, dips on landing and kicks when shooting. */
@@ -102,8 +123,8 @@ function createTorchBeam(): Float32Array {
 
 const ROOM_LIGHT_RANGE = 30;
 /* Without any light the player still sees a little of what's right next to them. */
-const CLOSE_LIGHT = 0.16;
-const CLOSE_RANGE = 2.6;
+const CLOSE_LIGHT = 0.09;
+const CLOSE_RANGE = 2.2;
 const FLASH_RANGE = 12;
 
 export class Light {
@@ -112,7 +133,7 @@ export class Light {
   private readonly flash: number;
 
   constructor(effects: Effects) {
-    this.torch = effects.torch * 1.1;
+    this.torch = effects.torch * TORCH.strength;
     this.flash = effects.muzzleFlash * 0.45 + effects.sudoGlow * 0.6;
   }
 

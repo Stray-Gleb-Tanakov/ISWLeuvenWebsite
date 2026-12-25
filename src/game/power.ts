@@ -5,6 +5,7 @@ import { distanceToWall, occupiedTiles, tileKey, walkingDistances, type Tile } f
 import { GEN_H, GEN_W } from "@/game/mapgen";
 import { hasMainSwitch, startsLit } from "@/game/modifiers";
 import type { GameState, GroundItem } from "@/game/types";
+import { liftSpot } from "@/game/walls";
 
 const LOG_LIMIT = 60;
 const MIN_SWITCH_STEPS = 20;
@@ -67,9 +68,11 @@ function pickSwitchWall(
   random: Random,
 ): Tile | null {
   const walls: Tile[] = [];
+  const lift = liftSpot(state, floor);
   state.maps[floor].forEach((row, y) => {
     for (let x = 1; x < GEN_W - 1; x++) {
       if (row[x] !== "#" || y === 0 || y === GEN_H - 1) continue;
+      if (lift?.x === x && lift.y === y) continue;
       const distance = distanceToWall(distances, { x, y });
       if (distance !== null && distance >= MIN_SWITCH_STEPS) walls.push({ x, y });
     }

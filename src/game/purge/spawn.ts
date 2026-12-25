@@ -9,15 +9,25 @@ import {
   TURN,
   healthMultiplier,
 } from "./config";
-import { floorAt } from "./level";
+import { floorAt, isVoid } from "./level";
 import type { Awareness, Game, ItemKind, Point, Robot, RobotKind } from "./types";
 
 /* These don't get tougher on deeper floors. */
-const FIXED_HEALTH: RobotKind[] = ["night", "nexus"];
+const FIXED_HEALTH: RobotKind[] = ["night", "nexus", "off", "roof", "heap"];
 /* These always start switched off, looking like ordinary furniture. */
 const ALWAYS_ASLEEP: RobotKind[] = ["printer", "walker", "vending"];
 /* These never come in a tougher version. */
-const NEVER_OVERCLOCKED: RobotKind[] = ["night", "nexus", "mouse", "courier"];
+const NEVER_OVERCLOCKED: RobotKind[] = [
+  "night",
+  "nexus",
+  "mouse",
+  "courier",
+  "dialup",
+  "echo",
+  "off",
+  "roof",
+  "heap",
+];
 
 function startingAwareness(game: Game, kind: RobotKind): Awareness {
   if (ALWAYS_ASLEEP.includes(kind)) return "asleep";
@@ -60,6 +70,10 @@ export function createRobot(
     hurtTime: 0,
     strafeSide: game.random() < 0.5 ? 1 : -1,
     isOverclocked,
+    hookedAt: -Infinity,
+    dodgesAt: 0,
+    isBroken: false,
+    risesUntil: 0,
     aimSlope: 0,
     shield: kind === "firewall" ? FIREWALL_SHIELD : 0,
     stuckTime: 0,
@@ -72,7 +86,9 @@ export function createRobot(
   };
 }
 
+/* Things that are dropped over the void are gone. */
 export function dropItem(game: Game, kind: ItemKind, position: Point) {
+  if (isVoid(game.level, position.x, position.y)) return;
   game.items.push({ id: game.nextId++, kind, x: position.x, y: position.y });
 }
 
@@ -90,7 +106,14 @@ export function dropLoot(game: Game, robot: Robot) {
     dropItem(game, "plate", beside(-0.2, 0));
     return;
   }
-  if (robot.kind === "mouse") return;
+  if (["mouse", "roof", "heap"].includes(robot.kind)) return;
+  if (robot.kind === "dialup") {
+    dropItem(game, "heal", robot);
+    dropItem(game, "heal", beside(0.25, 0));
+    dropItem(game, "battery", beside(-0.25, 0));
+    dropItem(game, "pings", beside(0, 0.25));
+    return;
+  }
   if (robot.kind === "vending") {
     /* Some of its cans are still good. */
     dropItem(game, "heal", beside(0.3, 0.2));
@@ -105,7 +128,7 @@ export function dropLoot(game: Game, robot: Robot) {
   }
 
   const roll = game.random();
-  const healChance = game.player.health < 40 ? 0.18 : 0.06;
+  const healChance = game.player.health < 40 ? 0.28 : 0.1;
   if (roll < 0.3) dropItem(game, "staples", robot);
   else if (roll < 0.38 && game.player.weapons.includes("ping")) dropItem(game, "pings", robot);
   else if (roll < 0.46) dropItem(game, "battery", robot);

@@ -3,14 +3,15 @@
 import { stopHunting, updateUnawareRobot } from "./awareness";
 import { updateCrawler, updateMouse } from "./biters";
 import { AWARENESS, ROBOTS, delayMultiplier } from "./config";
+import { updateDialUp } from "./dialUp";
 import { damagePlayer, explode, pushPlayer } from "./damage";
 import {
   angleTo,
   distanceBetween,
   followSteps,
   hasLineOfSight,
-  moveWithCollision,
 } from "./geometry";
+import { updateHeapBody } from "./heap";
 import { updateNexus } from "./nexus";
 import { updateNightShift } from "./nightShift";
 import {
@@ -19,10 +20,12 @@ import {
   updateProjector,
   updateVending,
 } from "./officeRobots";
+import { updateOff } from "./off";
 import { chestOf } from "./player";
 import { angleToChase, scaleDamage, shoot, walk, type View } from "./robotActions";
-import { moveRobot, robotBody, robotCentre, updateRobotHeight } from "./robotBody";
+import { applyPush, moveRobot, robotCentre, updateRobotHeight } from "./robotBody";
 import { isArena } from "./spawn";
+import { huntAsYesterday, repeatYesterday } from "./yesterday";
 import type { Game, Robot, RobotKind } from "./types";
 
 const SIGHT_RANGE = 16;
@@ -32,6 +35,25 @@ export function updateRobot(game: Game, robot: Robot, seconds: number) {
   robot.hurtTime = Math.max(0, robot.hurtTime - seconds);
   if (robot.kind === "night") {
     updateNightShift(game, robot, seconds);
+    return;
+  }
+  if (robot.kind === "off") {
+    updateOff(game, robot, seconds);
+    return;
+  }
+  /* stuckLift.ts moves this one. */
+  if (robot.kind === "roof") return;
+  if (robot.kind === "heap") {
+    updateHeapBody(game, robot, seconds);
+    return;
+  }
+  if (robot.kind === "dialup") {
+    updateDialUp(game, robot, seconds);
+    return;
+  }
+  const isRepeating = robot.kind === "echo" && robot.awareness !== "hunting";
+  if (isRepeating) {
+    if (game.special !== "quiet") repeatYesterday(game, robot, seconds);
     return;
   }
 
@@ -78,6 +100,7 @@ const STEP_INTERVALS: Partial<Record<RobotKind, number>> = {
   crawler: 0.16,
   mouse: 0.6,
   firewall: 0.6,
+  echo: 0.34,
 };
 
 function makeStepSounds(game: Game, robot: Robot, distance: number, seconds: number) {
@@ -90,18 +113,8 @@ function makeStepSounds(game: Game, robot: Robot, distance: number, seconds: num
 }
 
 function hasLostPlayer(game: Game, robot: Robot, distance: number): boolean {
-  if (isArena(game)) return false;
+  if (isArena(game) || robot.kind === "echo") return false;
   return robot.lostFor > AWARENESS.givesUpAfter && distance > AWARENESS.givesUpBeyond;
-}
-
-function applyPush(game: Game, robot: Robot, seconds: number) {
-  const isMoving = Math.abs(robot.pushX) + Math.abs(robot.pushY) > 0.05;
-  if (!isMoving) return;
-  const body = robotBody(robot);
-  moveWithCollision(game.level, robot, robot.pushX * seconds, robot.pushY * seconds, body);
-  const slowdown = Math.exp(-7 * seconds);
-  robot.pushX *= slowdown;
-  robot.pushY *= slowdown;
 }
 
 function hunt(game: Game, robot: Robot, view: View, seconds: number) {
@@ -126,6 +139,8 @@ function hunt(game: Game, robot: Robot, view: View, seconds: number) {
       return updateFirewall(game, robot, view, seconds);
     case "projector":
       return updateProjector(game, robot, view, seconds);
+    case "echo":
+      return huntAsYesterday(game, robot, view, seconds);
   }
 }
 
@@ -266,5 +281,5 @@ function separatePair(game: Game, first: Robot, second: Robot) {
 function canBePushed(robot: Robot): boolean {
   if (robot.kind === "walker") return robot.awareness !== "asleep";
   const isFixed = ROBOTS[robot.kind].speed === 0;
-  return !isFixed && !["nexus", "night"].includes(robot.kind);
+  return !isFixed && !["nexus", "night", "off", "heap"].includes(robot.kind);
 }

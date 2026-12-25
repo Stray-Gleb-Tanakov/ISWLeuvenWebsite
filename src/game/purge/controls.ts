@@ -18,6 +18,7 @@ export const KEYS = {
   use: "KeyE",
   torch: "KeyF",
   throwBlade: "KeyR",
+  hook: "KeyG",
   sudo: "KeyQ",
   sit: "KeyX",
 } as const;
@@ -105,7 +106,8 @@ export class Controls {
       look: -this.mouseMovementY * MOUSE_RADIANS_PER_PIXEL * this.mouseSpeed,
       crouch: isDown(KEYS.crouch),
       attack: isDown(LEFT_BUTTON, "Enter"),
-      throwBlade: isDown(RIGHT_BUTTON, KEYS.throwBlade),
+      throwBlade: isDown(KEYS.throwBlade),
+      hook: isDown(RIGHT_BUTTON, KEYS.hook),
       dash: isDown("ShiftLeft", "ShiftRight"),
       jump: isDown("Space"),
       torch: isDown(KEYS.torch),

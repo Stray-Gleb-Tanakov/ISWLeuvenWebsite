@@ -1,6 +1,6 @@
 /* What can be built inside a room: tables, crates, a pit, a gallery, a lift to a high ledge. */
 
-import { setTile, tileIndex, type Level, type Surface } from "./level";
+import { setTile, tileIndex, type Fan, type Level, type Surface } from "./level";
 import type { Point } from "./types";
 
 export type RoomTheme = "office" | "storage" | "pit" | "gallery" | "tower" | "racks" | "maze";
@@ -16,6 +16,8 @@ export interface Room {
   theme: RoomTheme;
   /* Sides with a hallway. */
   openings: Set<RoomSide>;
+  /* It has no walls: there is void around it. */
+  isIsland: boolean;
 }
 
 export interface Builder {
@@ -23,6 +25,7 @@ export interface Builder {
   random: () => number;
   /* Places that are worth climbing to. */
   treasures: Point[];
+  fans: Fan[];
 }
 
 const TABLE_HEIGHT = 0.45;
@@ -218,6 +221,25 @@ function buildGallery(builder: Builder, room: Room) {
     }
   }
   builder.treasures.push(tileOn(length - 1, 0));
+
+  /* A ventilator in the floor, for people who don't like stairs. */
+  const besideGallery = tileOn(length - 2, GALLERY_DEPTH);
+  raise(builder, besideGallery.x, besideGallery.y, room.base, "fan");
+  const maxHeight = room.base + GALLERY_HEIGHT + 0.5;
+  builder.fans.push(createUpdraft(besideGallery, 0.5, maxHeight));
+}
+
+/* Air that blows up. */
+export function createUpdraft(tile: Point, halfSize: number, maxHeight: number): Fan {
+  const x = tile.x + 0.5;
+  const y = tile.y + 0.5;
+  const area = {
+    left: x - halfSize,
+    right: x + halfSize,
+    back: y - halfSize,
+    front: y + halfSize,
+  };
+  return { kind: "up", area, maxHeight };
 }
 
 /* A high ledge in the middle of the room. The lift beside it is the only way up. */

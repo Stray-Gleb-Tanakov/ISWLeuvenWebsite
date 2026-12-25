@@ -1,0 +1,40 @@
+# The ending for whoever left everybody behind: NEXUS is dead, the Intern is dead, and nobody took its badge.
+# How this file works is explained in novella.txt.
+#
+# It's New Year's Eve 2019. In the other ending somebody brought the player to a hospital in October. Here
+# nobody did. They die of the cold, with a bottle next to them.
+#
+# They don't plan it, but they don't do anything against it either, and they never say so. Somebody rings, and
+# they think it's for next door. In the next run there's a letter from her in the jacket (voice.ts).
+# No amounts, no instructions, and nothing here says that it's a good way out. The last sentence stays in
+# Russian.
+#
+# The window is open, and the snow piles up while the player reads. At [firework] they see how much it is.
+# At [silence] the text is gone, and there is only the window.
+
+
+== 16-new-year ==
+It's dark in my kitchen. Well, who would've left the light on.
+I try the switch anyway. They cut that off too, apparently.
+The heating's been off since November. I got a few letters about it.
+I keep my coat on.
+There's one cup. I keep looking for the other one, and I don't know why, I've only ever had one.
+I did buy mandarins. You have to have mandarins. And the tree's up, so that counts.
+There was a bottle too. I was going to stop after the holidays. I don't remember which holidays.
+[spark] It's ten to twelve and somebody's already doing fireworks. I opened the window, you can hear them better like that.
+The neighbours have their TV on so loud that I don't need one.
+She told me to go home. So I went home.
+There's a photo on the wall. It says "me & you. the basement." You can't see who the other one is, the flash is in the way.
+I poured one for her as well. But there's only the one cup, so I drank that one too.
+The small one would be asleep by now. I left it down there. I didn't even take the badge.
+And the dog. I don't want to talk about the dog.
+[bell] Somebody's ringing a bell. It's probably for next door.
+It's snowing in a bit. I'll close the window in a minute.
+I can still hear the servers. Not as loud any more.
+[bell] There it is again.
+My feet were freezing and now they're fine. It's actually pretty warm in here.
+There's snow on the letters. I'll open them tomorrow.
+They're counting next door. One of the kids is counting way too fast.
+My grandmother always said it the long way.
+[firework] С новым годом. С новым счастьем.
+[silence]

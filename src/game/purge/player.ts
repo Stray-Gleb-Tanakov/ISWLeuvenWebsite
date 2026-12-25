@@ -10,7 +10,12 @@ import {
   moveWithCollision,
   normalizeAngle,
 } from "./geometry";
+import { updateHook } from "./hook";
+import { meetIntern } from "./intern";
+import { isOnIce } from "./ice";
 import { ceilingAt, floorAt, isSolid } from "./level";
+import { floatInShaft, isFreeFalling } from "./shaft";
+import { isSliding, slideDownhill } from "./sliding";
 import { createRobot, dropItem } from "./spawn";
 import { sendWaveForFuse } from "./waves";
 import type {
@@ -24,6 +29,8 @@ import type {
   Point3,
   WeaponId,
 } from "./types";
+import { windPush } from "./weather";
+import { ICE, MORNING, SHAFT, SNOW_FLOOR } from "./specialConfig";
 
 const LIGHT_FINGERS_LOOT: ItemKind[] = ["heal", "staples", "toner", "plate"];
 
@@ -59,6 +66,8 @@ export function createPlayer(): Player {
     dashY: 0,
     lungeUntil: 0,
     strideLength: 0,
+    hook: null,
+    hookCooldown: 0,
     sudoReady: true,
     sitCooldown: 0,
     upgrades: [],
@@ -88,20 +97,27 @@ export function movePlayer(game: Game, input: Input, seconds: number) {
   player.angle = normalizeAngle(player.angle + input.turn);
   const pitch = player.pitch + input.look;
   player.pitch = Math.max(-PLAYER.maxPitch, Math.min(PLAYER.maxPitch, pitch));
-  updateCrouching(game, input);
+  if (!isFreeFalling(game)) updateCrouching(game, input);
+  const isBeingPulled = updateHook(game, input, seconds);
+  if (isBeingPulled) return;
 
-  const target = targetSpeed(player, input);
-  const acceleration = player.isOnGround ? PLAYER.acceleration : PLAYER.airAcceleration;
-  const change = Math.min(1, seconds * acceleration);
-  player.speedX += (target.x - player.speedX) * change;
-  player.speedY += (target.y - player.speedY) * change;
+  const target = targetSpeed(game, input);
+  const isFloating = isFreeFalling(game);
+  const change = Math.min(1, seconds * accelerationOf(game));
+  if (isSliding(game, input)) {
+    slideDownhill(game, input, seconds);
+  } else {
+    player.speedX += (target.x - player.speedX) * change;
+    player.speedY += (target.y - player.speedY) * change;
+  }
 
   updateDash(game, input, target, seconds);
   const isDashing = player.dashTime > 0;
   const speedX = isDashing ? player.dashX * PLAYER.dashSpeed : player.speedX;
   const speedY = isDashing ? player.dashY * PLAYER.dashSpeed : player.speedY;
   moveWithCollision(level, player, speedX * seconds, speedY * seconds, bodyOf(player));
-  updateHeight(game, input, seconds);
+  if (isFloating) floatInShaft(player, input, seconds);
+  else updateHeight(game, input, seconds);
 
   const isMoving = Math.hypot(input.forward, input.sideways) > 0.1;
   if (isMoving && player.isOnGround) takeFootsteps(game, seconds);
@@ -117,16 +133,33 @@ function updateCrouching({ player, level }: Game, input: Input) {
   if (room >= PLAYER.body.height) player.crouching = false;
 }
 
-function targetSpeed(player: Player, input: Input) {
-  const speed = player.crouching ? PLAYER.crouchSpeed : PLAYER.runSpeed;
+function accelerationOf(game: Game): number {
+  if (isOnIce(game)) return ICE.acceleration;
+  if (game.player.isOnGround) return PLAYER.acceleration;
+  return isFreeFalling(game) ? SHAFT.acceleration : PLAYER.airAcceleration;
+}
+
+/* Nobody runs on the quiet floor, or through deep snow. */
+function walkingSpeed({ player, special, snow }: Game): number {
+  if (player.crouching) return PLAYER.crouchSpeed;
+  if (special === "quiet") return PLAYER.quietSpeed;
+  if (special === "morning") return MORNING.walkingSpeed;
+  return snow ? PLAYER.runSpeed * SNOW_FLOOR.walkingSpeed : PLAYER.runSpeed;
+}
+
+function targetSpeed(game: Game, input: Input) {
+  const { player } = game;
+  const speed = walkingSpeed(game);
   const inputLength = Math.max(1, Math.hypot(input.forward, input.sideways));
+  const isStanding = input.forward === 0 && input.sideways === 0;
+  const wind = isStanding ? { x: 0, y: 0 } : windPush(game);
   const forward = (input.forward / inputLength) * speed;
   const sideways = (input.sideways / inputLength) * speed;
   const cos = Math.cos(player.angle);
   const sin = Math.sin(player.angle);
   return {
-    x: cos * forward - sin * sideways,
-    y: sin * forward + cos * sideways,
+    x: cos * forward - sin * sideways + wind.x,
+    y: sin * forward + cos * sideways + wind.y,
   };
 }
 
@@ -306,6 +339,12 @@ export function openLocker(game: Game, locker: Locker) {
     releaseSweeper(game, locker);
     return;
   }
+  if (locker.content === "intern") {
+    meetIntern(game, player);
+    return;
+  }
+  /* It stays there. */
+  if (locker.content === "jacket") return;
   if (locker.content !== "nothing") takeOrDrop(game, locker.content);
   if (player.upgrades.includes("lightFingers")) {
     const index = Math.floor(game.random() * LIGHT_FINGERS_LOOT.length);

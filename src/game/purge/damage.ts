@@ -13,18 +13,26 @@ import {
   TURN,
 } from "./config";
 import { angleTo, distanceBetween, hasLineOfSight, normalizeAngle } from "./geometry";
-import { isSolid, setTile, tileAt } from "./level";
+import { isSolid, isVoid, setTile, tileAt } from "./level";
+import { hurtInternNear } from "./intern";
+import { heapDamageMultiplier } from "./heap";
+import { hurtTorch } from "./lessons";
+import { noteKill } from "./notes";
+import { hurtOff } from "./off";
+import { isPeaceful } from "./peace";
 import { chestOf } from "./player";
 import { isBehindFirewall } from "./officeRobots";
 import { robotCentre } from "./robotBody";
 import { breakCamerasNear } from "./securityCameras";
 import { createRobot, dropLoot } from "./spawn";
+import { addKillStyle, loseStyle } from "./style";
+import { dropYesterdaysThings } from "./yesterday";
 import type { Game, HitMethod, Point, Point3, Robot } from "./types";
 
 const BLADE_SWINGS: HitMethod[] = ["blade", "lunge"];
 /* What a Firewall can stop. Explosions, sudo and a lunge out of a dash go through. */
 const BLOCKABLE: HitMethod[] = ["blade", "thrown", "staple", "shred", "ping", "reflect"];
-const NIGHT_SHIFT_STUNNERS: HitMethod[] = ["shred", "ping", "explosion"];
+const NIGHT_SHIFT_STUNNERS: HitMethod[] = ["shred", "ping", "explosion", "beam"];
 
 /* ---------- robots ---------- */
 
@@ -36,9 +44,14 @@ export function damageRobot(
   source: Point,
   push = 0,
 ) {
-  if (robot.health <= 0 || robot.action === "down") return;
+  if (robot.health <= 0 || robot.action === "down" || isPeaceful(game)) return;
   if (robot.kind === "night") {
     hitNightShift(game, robot, method);
+    return;
+  }
+
+  if (robot.kind === "off") {
+    hurtOff(game, robot, baseDamage);
     return;
   }
 
@@ -48,9 +61,12 @@ export function damageRobot(
     return;
   }
 
+  const heapMultiplier = robot.kind === "heap" ? heapDamageMultiplier(game) : 1;
+  if (heapMultiplier === 0) return;
+
   const caughtUnaware = robot.awareness !== "hunting";
   const isBackstab = caughtUnaware && BLADE_SWINGS.includes(method);
-  let damage = baseDamage;
+  let damage = baseDamage * heapMultiplier;
   if (isBackstab) damage *= BLADE.backstabMultiplier;
   if (robot.action === "sit" || robot.action === "dazed") damage *= NEXUS.helplessMultiplier;
 
@@ -92,7 +108,7 @@ function middleHeight(robot: Robot): number {
 }
 
 function pushRobot(robot: Robot, source: Point, push: number) {
-  if (ROBOTS[robot.kind].speed === 0) return;
+  if (ROBOTS[robot.kind].speed === 0 || robot.kind === "heap") return;
   const strength = robot.kind === "walker" ? push * 0.25 : push;
   const angle = angleTo(source, robot);
   robot.pushX += Math.cos(angle) * strength;
@@ -108,13 +124,19 @@ function staggerRobot(game: Game, robot: Robot, damage: number) {
   if (robot.kind !== "sweeper") robot.windup = 0;
 }
 
-function destroyRobot(game: Game, robot: Robot, method: HitMethod) {
+export function destroyRobot(game: Game, robot: Robot, method: HitMethod) {
+  robot.health = 0;
   const isSilent = method === "backstab";
   const score = ROBOTS[robot.kind].score * (robot.isOverclocked ? OVERCLOCKED.score : 1);
   game.kills++;
   if (isSilent) game.silentKills++;
   game.score += isSilent ? score * 1.5 : score;
-  game.wrecks.push({ x: robot.x, y: robot.y, kind: robot.kind });
+  addKillStyle(game, robot, method);
+  noteKill(game, method);
+  /* Nothing is thrown away here. See archive.ts. */
+  if (robot.kind !== "heap") game.broken[robot.kind] = (game.broken[robot.kind] ?? 0) + 1;
+  const isOverVoid = isVoid(game.level, robot.x, robot.y);
+  if (!isOverVoid) game.wrecks.push({ x: robot.x, y: robot.y, kind: robot.kind });
   game.events.push({
     type: "robotKilled",
     x: robot.x,
@@ -123,7 +145,8 @@ function destroyRobot(game: Game, robot: Robot, method: HitMethod) {
     kind: robot.kind,
     method,
   });
-  dropLoot(game, robot);
+  if (robot.kind === "echo") dropYesterdaysThings(game, robot);
+  else dropLoot(game, robot);
   if (robot.kind === "sweeper" && !isSilent) explode(game, robotCentre(robot), 1.5, 24);
 }
 
@@ -223,6 +246,7 @@ export function explode(
     const falloff = 1 - (distanceBetween(centre, game.player) / reach) * 0.5;
     damagePlayer(game, Math.round(damage * falloff), centre, killer);
   }
+  hurtInternNear(game, centre, reach);
   breakDoorsAround(game, centre, radius);
 }
 
@@ -259,6 +283,8 @@ export function damagePlayer(game: Game, baseDamage: number, source: Point, kill
   player.plate -= absorbed;
   player.health -= damage - absorbed;
   game.damageTaken += damage;
+  loseStyle(game);
+  hurtTorch(game);
   game.events.push({
     type: "playerHurt",
     damage,

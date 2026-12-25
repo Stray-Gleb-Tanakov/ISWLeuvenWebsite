@@ -55,6 +55,14 @@ export class Screen {
     this.paper[cell] = packColor(red * paper, green * paper, blue * paper);
   }
 
+  /* Fills a whole cell with one colour. */
+  fill(cell: number, red: number, green: number, blue: number) {
+    const color = packColor(red, green, blue);
+    this.glyphs[cell] = 0;
+    this.ink[cell] = color;
+    this.paper[cell] = color;
+  }
+
   /* Draws a character and leaves the paper behind it as it was. */
   drawOver(column: number, row: number, glyph: string, color: Color) {
     if (!isOnScreen(column, row)) return;

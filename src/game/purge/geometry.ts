@@ -1,6 +1,15 @@
 /* Distances, lines of sight and walking routes on a level. Knows nothing about the game's rules. */
 
-import { ceilingAt, floorAt, isSolid, type Level } from "./level";
+import {
+  ceilingAt,
+  floorAt,
+  isInside,
+  isSolid,
+  isVoid,
+  tileAt,
+  tileIndex,
+  type Level,
+} from "./level";
 import type { Point, Point3 } from "./types";
 
 /* The highest step that can be walked up without jumping. */
@@ -56,6 +65,7 @@ export function castRay(
   slope: number,
   maxDistance = 40,
 ): RayHit {
+  if (level.terrain) return castRayOverHills(level, from, angle, slope, maxDistance);
   const directionX = Math.cos(angle);
   const directionY = Math.sin(angle);
   const stepX = directionX < 0 ? -1 : 1;
@@ -102,12 +112,53 @@ export function castRay(
   return { distance: maxDistance, tileX, tileY, surface: "nothing" };
 }
 
+/* Hills can be anywhere on a tile, so here the ray takes small steps. */
+const HILL_STEP = 0.14;
+
+function castRayOverHills(
+  level: Level,
+  from: Point3,
+  angle: number,
+  slope: number,
+  maxDistance: number,
+): RayHit {
+  const stepX = Math.cos(angle);
+  const stepY = Math.sin(angle);
+  for (let distance = 0; distance < maxDistance; distance += HILL_STEP) {
+    const x = from.x + stepX * distance;
+    const y = from.y + stepY * distance;
+    const z = from.z + slope * distance;
+    const hit = { distance, tileX: Math.floor(x), tileY: Math.floor(y) };
+    if (!isInside(level, x, y)) return { ...hit, surface: "wall" };
+    if (isSolid(level, x, y)) {
+      /* The top of a rack that sticks out of the snow. */
+      if (z < level.floors[tileIndex(level, x, y)]) return { ...hit, surface: "wall" };
+    } else if (z < floorAt(level, x, y)) {
+      return { ...hit, surface: "floor" };
+    }
+  }
+  const tileX = Math.floor(from.x + stepX * maxDistance);
+  const tileY = Math.floor(from.y + stepY * maxDistance);
+  return { distance: maxDistance, tileX, tileY, surface: "nothing" };
+}
+
 export function hasLineOfSight(level: Level, from: Point3, to: Point3): boolean {
   const distance = distanceBetween(from, to);
   if (distance < 0.05) return true;
   const slope = (to.z - from.z) / distance;
   const hit = castRay(level, from, angleTo(from, to), slope, distance);
   return hit.distance >= distance - 0.05;
+}
+
+/* True if somebody who walks straight from one point to the other falls into the void. */
+export function crossesVoid(level: Level, from: Point, to: Point): boolean {
+  const steps = Math.ceil(distanceBetween(from, to) / 0.4);
+  for (let step = 1; step < steps; step++) {
+    const x = from.x + ((to.x - from.x) * step) / steps;
+    const y = from.y + ((to.y - from.y) * step) / steps;
+    if (isVoid(level, x, y)) return true;
+  }
+  return false;
 }
 
 /* ---------- moving ---------- */
@@ -123,21 +174,34 @@ export interface BodySize {
 }
 
 function cornersOf(x: number, y: number, radius: number): Point[] {
-  return [
+  const corners = [
     { x: x - radius, y: y - radius },
     { x: x + radius, y: y - radius },
     { x: x - radius, y: y + radius },
     { x: x + radius, y: y + radius },
   ];
+  const isWiderThanTile = radius > 0.5;
+  if (!isWiderThanTile) return corners;
+  /* A single tile fits between the corners of something this big, so the middle counts too. */
+  return [
+    ...corners,
+    { x, y },
+    { x: x - radius, y },
+    { x: x + radius, y },
+    { x, y: y - radius },
+    { x, y: y + radius },
+  ];
 }
 
+/* The body stands on the highest floor it touches, so that has to fit under every ceiling. */
 function bodyFits(level: Level, x: number, y: number, z: number, body: BodySize): boolean {
-  return cornersOf(x, y, body.radius).every((corner) => {
-    if (isSolid(level, corner.x, corner.y)) return false;
-    const floor = floorAt(level, corner.x, corner.y);
-    if (floor > z + STEP_HEIGHT) return false;
-    return ceilingAt(level, corner.x, corner.y) >= Math.max(z, floor) + body.height;
-  });
+  const corners = cornersOf(x, y, body.radius);
+  if (corners.some((corner) => isSolid(level, corner.x, corner.y))) return false;
+
+  const highestFloor = Math.max(...corners.map((corner) => floorAt(level, corner.x, corner.y)));
+  if (highestFloor > z + STEP_HEIGHT) return false;
+  const top = Math.max(z, highestFloor) + body.height;
+  return corners.every((corner) => ceilingAt(level, corner.x, corner.y) >= top);
 }
 
 /* Moves a body, sliding along whatever is in the way. Returns true if something was. */
@@ -193,6 +257,9 @@ export interface FallResult {
   impact: number;
 }
 
+/* Walking downhill the feet stay on the ground. */
+const DOWNHILL_REACH = 0.22;
+
 export function applyGravity(
   level: Level,
   mover: Mover,
@@ -201,7 +268,8 @@ export function applyGravity(
   seconds: number,
 ): FallResult {
   const ground = groundBelow(level, mover, body.radius);
-  const isStanding = mover.speedZ <= 0 && mover.z <= ground + 0.02;
+  const reach = level.terrain ? DOWNHILL_REACH : 0.02;
+  const isStanding = mover.speedZ <= 0 && mover.z <= ground + reach;
   if (isStanding) {
     mover.z = ground;
     mover.speedZ = 0;
@@ -225,10 +293,15 @@ export function applyGravity(
 
 /* ---------- routes ---------- */
 
+/* Between the middles of two tiles. */
+const STEEPEST_HILL = 0.7;
+const highestClimb = (level: Level) => (level.terrain ? STEEPEST_HILL : STEP_HEIGHT);
+
 function canWalkBetween(level: Level, from: number, to: number): boolean {
-  const { floors, ceilings } = level;
+  const { floors, ceilings, surfaces } = level;
+  if (surfaces[from] === "void" || surfaces[to] === "void") return false;
   const headroom = Math.min(ceilings[from], ceilings[to]) - Math.max(floors[from], floors[to]);
-  return floors[to] - floors[from] <= STEP_HEIGHT && headroom > 0.9;
+  return floors[to] - floors[from] <= highestClimb(level) && headroom > 0.9;
 }
 
 /* Counts how many steps every tile is away from a point, for somebody walking towards it. Steps that
@@ -308,9 +381,11 @@ export function followSteps(
 
 /* A diagonal step passes two other tiles. Neither may be a wall or a ledge. */
 function isDiagonalFree(level: Level, fromX: number, fromY: number, x: number, y: number) {
-  const highest = floorAt(level, fromX, fromY) + STEP_HEIGHT;
+  const highest = floorAt(level, fromX, fromY) + highestClimb(level);
   const isFree = (sideX: number, sideY: number) =>
-    !isSolid(level, sideX, sideY) && floorAt(level, sideX, sideY) <= highest;
+    !isSolid(level, sideX, sideY) &&
+    !isVoid(level, sideX, sideY) &&
+    floorAt(level, sideX, sideY) <= highest;
   return isFree(x, fromY) && isFree(fromX, y);
 }
 
@@ -319,7 +394,7 @@ export function wallBeside(level: Level, tile: Point): Point | null {
   for (const [offsetX, offsetY] of NEIGHBOURS) {
     const x = Math.floor(tile.x) + offsetX;
     const y = Math.floor(tile.y) + offsetY;
-    if (isSolid(level, x, y)) return { x: offsetX, y: offsetY };
+    if (tileAt(level, x, y) === "#") return { x: offsetX, y: offsetY };
   }
   return null;
 }
@@ -334,4 +409,15 @@ export function createRandom(seed: number): () => number {
     mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
     return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+/* Changes the order of the list itself. */
+export function shuffle<Item>(items: Item[], random: () => number): Item[] {
+  for (let index = items.length - 1; index > 0; index--) {
+    const other = Math.floor(random() * (index + 1));
+    const item = items[index];
+    items[index] = items[other];
+    items[other] = item;
+  }
+  return items;
 }

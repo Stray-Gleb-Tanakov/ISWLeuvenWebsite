@@ -78,6 +78,23 @@ function faces(map: string[]): { x: number; y: number }[] {
   return out;
 }
 
+/* All racks in this run's order. Racks with a vent are left out: whoever looks there only sees the vent. */
+function shuffledRacks(state: GameState, floor: number, random: () => number): { x: number; y: number }[] {
+  return faces(state.maps[floor])
+    .map((rack) => ({ rack, order: random() }))
+    .sort((a, b) => a.order - b.order)
+    .map(({ rack }) => rack)
+    .filter(({ x, y }) => !isVent(state, floor, x, y));
+}
+
+const wallRandom = (state: GameState, floor: number) => floorRng(state.seed ^ 0x5eed, floor);
+
+/* Only where the lift is. The main switch must not end up on the same rack. */
+export function liftSpot(state: GameState, floor: number): { x: number; y: number } | null {
+  const isLastFloor = floor >= state.maps.length - 1;
+  return isLastFloor ? null : shuffledRacks(state, floor, wallRandom(state, floor))[0] ?? null;
+}
+
 export function wallFeatures(state: GameState, floor: number): WallFeatures {
   const map = state.maps[floor];
   const id = `${state.seed}|${floor}`;
@@ -86,8 +103,8 @@ export function wallFeatures(state: GameState, floor: number): WallFeatures {
   const hit = perMap.get(id);
   if (hit) return hit;
 
-  const rng = floorRng(state.seed ^ 0x5eed, floor);
-  const pool = faces(map).map((p) => ({ p, r: rng() })).sort((a, b) => a.r - b.r).map((o) => o.p);
+  const rng = wallRandom(state, floor);
+  const pool = shuffledRacks(state, floor, rng);
   const lastFloor = floor >= state.maps.length - 1;
   const lift = lastFloor ? null : pool.shift() ?? null;
   const scribbles = new Map<number, string>();

@@ -2,10 +2,11 @@
 
      #  body         %  light side of the body    @  dark side of the body
      k  black        w  steel                     space  see-through
-     r a g c p  lamps: red, amber, green, cyan, pink */
+     r a g c p e  lamps: red, amber, green, cyan, pink, white */
 
+import * as drawings from "./propDrawings";
 import type { Color } from "./screen";
-import type { ItemKind, RobotKind } from "./types";
+import type { ItemKind, Prop, RobotKind } from "./types";
 
 export interface Sprite {
   frames: string[][];
@@ -342,6 +343,406 @@ const PROJECTOR = [
   "    kk        kk    ",
 ];
 
+/* An old modem on a body that is much too long. No eyes, only a loudspeaker. */
+const DIAL_UP_HEAD = [
+  "   %%%%%%%%%%%%%%%%%%   ",
+  "  %##################@  ",
+  "  %#gg#gg#aa#rr#gg#aa@  ",
+  "  %##################@  ",
+  "  %##kkkkkkkkkkkkkk##@  ",
+  "  %##kwkwkwkwkwkwkk##@  ",
+  "  %##kkkkkkkkkkkkkk##@  ",
+  "  %##kwkwkwkwkwkwkk##@  ",
+  "  %##kkkkkkkkkkkkkk##@  ",
+  "  @@@@@@@@@@@@@@@@@@@@  ",
+];
+const DIAL_UP_HEAD_SCREAMING = [
+  "   %%%%%%%%%%%%%%%%%%   ",
+  "  %#rr#rr#rr#rr#rr#rr@  ",
+  "  %##################@  ",
+  "  %##kkkkkkkkkkkkkk##@  ",
+  "  %##kkkkkkkkkkkkkk##@  ",
+  "  %##kkkkkrrrrkkkkk##@  ",
+  "  %##kkkkrrrrrrkkkk##@  ",
+  "  %##kkkkkrrrrkkkkk##@  ",
+  "  %##kkkkkkkkkkkkkk##@  ",
+  "  @@@@@@@@@@@@@@@@@@@@  ",
+];
+const DIAL_UP_BODY = [
+  "          %##@          ",
+  "          %##@          ",
+  "    %%%%%%%##%%%%%%%    ",
+  "   %#@   %####@   %#@   ",
+  "  %#@    %####@    %#@  ",
+  "  %#@    @####@    %#@  ",
+  " %#@      %##@      %#@ ",
+  " %#@      %##@      %#@ ",
+  " %#@      %##@      %#@ ",
+  " %#@     %####@     %#@ ",
+  " %#@     %#@%#@     %#@ ",
+  " %#@     %#@%#@     %#@ ",
+  " %#@     %#@%#@     %#@ ",
+  " %#@    %#@  %#@    %#@ ",
+  " www    %#@  %#@    www ",
+  "w w w   %#@  %#@   w w w",
+  "w w w   %#@  %#@   w w w",
+  "        %#@  %#@        ",
+  "       %##@  %##@       ",
+];
+const DIAL_UP_BODY_STEPPING = [
+  "          %##@          ",
+  "          %##@          ",
+  "    %%%%%%%##%%%%%%%    ",
+  "   %#@   %####@   %#@   ",
+  "   %#@   %####@    %#@  ",
+  "   %#@   @####@     %#@ ",
+  "   %#@    %##@      %#@ ",
+  "  %#@     %##@      %#@ ",
+  "  %#@     %##@     %#@  ",
+  "  %#@    %####@    %#@  ",
+  "  %#@   %#@ %#@    %#@  ",
+  "  www   %#@  %#@   www  ",
+  " w w w %#@   %#@  w w w ",
+  " w w w %#@    %#@ w w w ",
+  "      %#@     %#@       ",
+  "      %#@     %#@       ",
+  "      %#@      %#@      ",
+  "     %#@       %#@      ",
+  "    %##@       %##@     ",
+];
+
+/* The player, as robots see them: a hood, a flashlight and the arm of a paper cutter. */
+const YESTERDAY_TOP = [
+  "       %%%%%%         ",
+  "      %######@        ",
+  "     %###kkkk#@       ",
+  "     %##kkkkkk@     w ",
+  "     %##krkkrk@    ww ",
+  "     %##kkkkkk@    ww ",
+  "     %###kkkk#@   ww  ",
+  "    %%########@@  ww  ",
+  "   %###########@@ww   ",
+  "   %##%######@##@ww   ",
+  "   %##%######@##@w    ",
+  "   %##%######@###r    ",
+  "   %##%######@ %#rr   ",
+  "   %##%######@   r    ",
+  "    %#%######@        ",
+  "    ww%######@        ",
+];
+const YESTERDAY_LEGS = [
+  "      %##@%##@        ",
+  "      %##@%##@        ",
+  "      %##@%##@        ",
+  "      %##@%##@        ",
+  "      %##@%##@        ",
+  "      kkkkkkkk        ",
+];
+const YESTERDAY_LEGS_RUNNING = [
+  "      %##@%##@        ",
+  "     %##@  %##@       ",
+  "     %##@   %##@      ",
+  "    %##@     %##@     ",
+  "    %##@      kkk     ",
+  "    kkk               ",
+];
+
+const TERMINAL = [
+  "  %%%%%%%%%%%%%%  ",
+  "  %kkkkkkkkkkkk@  ",
+  "  %kggkgggkkkkk@  ",
+  "  %kkkkkkkkkkkk@  ",
+  "  %kgkggggkggkk@  ",
+  "  %kkkkkkkkkkkk@  ",
+  "  %kggkgkkkkkkk@  ",
+  "  %kkkkkkkkkkkk@  ",
+  "  @@@@@@@@@@@@@@  ",
+  "      %##@        ",
+  " %%%%%%%%%%%%%%%% ",
+  "%#w#w#w#w#w#w#w##@",
+  "%##w#w#w#w#w#w#w#@",
+  "@@@@@@@@@@@@@@@@@@",
+  "      %####@      ",
+  "      %####@      ",
+  "      %####@      ",
+  "      %####@      ",
+  "      %####@      ",
+  "    %%%%%%%%%%    ",
+  "    @@@@@@@@@@    ",
+];
+const DEAD_TERMINAL = TERMINAL.map((row) => row.replace(/g/g, "k"));
+
+/* Off the hook, and on it. */
+const PHONE_TOP = [
+  "  %%%%%%%%%%  ",
+  " %####@@####@ ",
+  " %##@    @##@ ",
+  "   %%%%%%%%   ",
+];
+const PHONE_BODY = [
+  "  %##w##w##@  ",
+  "  %#wwkkww#@  ",
+  "  %##w##w##@  ",
+  "  %####a###@  ",
+  "  @@@@@@@@@@  ",
+  "     %#@      ",
+  "     %#@      ",
+  "     %#@      ",
+  "   %%%%%%%    ",
+];
+const PHONE = [...PHONE_TOP, ...PHONE_BODY];
+const PHONE_OFF_HOOK = [
+  "              ",
+  "              ",
+  "              ",
+  "   %%%%%%%%   ",
+  ...PHONE_BODY.slice(0, 4).map((row) => row.replace("a", "k")),
+  "  @@@@@@@@@@@ ",
+  "     %#@    @ ",
+  "     %#@   %#@",
+  "     %#@   %#@",
+  "   %%%%%%% @@@",
+];
+
+/* One big eye, a lanyard, and a lamp that is too big for it. */
+const INTERN_HEAD = [
+  "      cc      ",
+  "      %@      ",
+  "   %%%%%%%%   ",
+  "  %########@  ",
+  "  %#wwwwww#@  ",
+  "  %#wwkkww#@  ",
+  "  %#wwkkww#@  ",
+  "  %#wwwwww#@  ",
+  "  %########@  ",
+  "   @@@@@@@@   ",
+];
+const INTERN_STANDING = [
+  "    %r##r@    ",
+  "   %##rr##@   ",
+  "   %##ww##@   ",
+  "    @####@    ",
+  "     %  @     ",
+  "    kk  kk    ",
+];
+const INTERN_WALKING = [
+  "    %r##r@    ",
+  "   %##rr##@   ",
+  "   %##ww##@   ",
+  "    @####@    ",
+  "    %    @    ",
+  "   kk     kk  ",
+];
+const INTERN_SWINGING = [
+  "    %r##r@  a ",
+  "   %##rr##@a  ",
+  "   %##ww##a   ",
+  "    @####@    ",
+  "     %  @     ",
+  "    kk  kk    ",
+];
+
+/* An electric heater. Nobody knows where the cable goes. */
+const HEATER = [
+  "  %%%%%%%%%%  ",
+  " %##########@ ",
+  " %#aaaaaaaa#@ ",
+  " %#kkkkkkkk#@ ",
+  " %#aaaaaaaa#@ ",
+  " %#kkkkkkkk#@ ",
+  " %#aaaaaaaa#@ ",
+  " %##########@ ",
+  " @@@@@@@@@@@@ ",
+  "  kk      kk  ",
+];
+/* A radio mast with a red lamp on top. */
+const MAST_PART = [
+  "    %@          %@    ",
+  "    %@@       %%%@    ",
+  "    %@ @@   %%  %@    ",
+  "    %@   @%%    %@    ",
+  "    %@  %% @@   %@    ",
+  "    %@%%     @@ %@    ",
+  "    %%%%%%%%%%%%%@    ",
+];
+const MAST = [
+  "          rr          ",
+  "          rr          ",
+  "    %%%%%%%%%%%%%@    ",
+  ...MAST_PART,
+  ...MAST_PART,
+  ...MAST_PART,
+  ...MAST_PART,
+  ...MAST_PART,
+  "  %%##@@      %%##@@  ",
+];
+const SNOW_HEAP = [
+  "      %%%%      ",
+  "   %%%####@@    ",
+  "  %#########@@  ",
+  " %############@ ",
+  "%##############@",
+];
+
+const LAPTOP = [
+  "   %%%%%%%%%%%%   ",
+  "   %pppppppppp@   ",
+  "   %pwwppppwwp@   ",
+  "   %pwwppppwwp@   ",
+  "   %pppppppppp@   ",
+  "   %pppwwwwppp@   ",
+  "   %pppppppppp@   ",
+  "   @@@@@@@@@@@@   ",
+  " %%%%%%%%%%%%%%%% ",
+  "%#k#k#k#k#k#k#k##@",
+  "@@@@@@@@@@@@@@@@@@",
+];
+/* Plastic. They still look the same as in 2019. */
+const FLOWERS = [
+  "   pp   aa  ",
+  "  pawp aawa ",
+  " p pp  aaa  ",
+  "pwp g  g  pp",
+  " p  g g  pwp",
+  "  g g g g p ",
+  "   gg gg g  ",
+  "    gggg    ",
+  "   %%%%%%   ",
+  "   %####@   ",
+  "   %####@   ",
+  "    %##@    ",
+  "    @@@@    ",
+];
+/* One candle. */
+const CAKE = [
+  "       a        ",
+  "       a        ",
+  "       w        ",
+  "    pppwpppp    ",
+  "  ppwwppwwpppp  ",
+  "  %%%%%%%%%%%%  ",
+  "  %##########@  ",
+  "  pppppppppppp  ",
+  "  %##########@  ",
+  "  @@@@@@@@@@@@  ",
+  " wwwwwwwwwwwwww ",
+];
+const MUG = [
+  " wwwwwww   ",
+  " waaaaawww ",
+  " %aaaaa@ w ",
+  " %aaaaa@ w ",
+  " %aaaaa@ww ",
+  " %aaaaa@   ",
+  " @@@@@@@   ",
+];
+/* With a vote halfway in. */
+const BALLOT_BOX = [
+  "      ww      ",
+  "      ww      ",
+  " %%%%%kk%%%%% ",
+  " %##########@ ",
+  " %##wwwwww##@ ",
+  " %##wkkkkw##@ ",
+  " %##wwwwww##@ ",
+  " %##########@ ",
+  " @@@@@@@@@@@@ ",
+];
+const PLUG = [
+  "                %%%%%    ",
+  "%%%%          %%####@www ",
+  "%###%%%    %%%%#####@    ",
+  "   @##%%%%%%###@####@www ",
+  "      @@####@@  @@@@@    ",
+];
+const CHAIR = [
+  "  %%%%%%%%  ",
+  "  %######@  ",
+  "  %######@  ",
+  "  %######@  ",
+  "  @@@@@@@@  ",
+  "   k    k   ",
+  "  %%%%%%%%  ",
+  " %########@ ",
+  " @@@@@@@@@@ ",
+  "  k      k  ",
+  "  k      k  ",
+  "  k      k  ",
+  "  k      k  ",
+];
+
+/* A round housing with five blades, a bit further around in every frame. */
+const VENTILATOR_SIZE = 30;
+const VENTILATOR_BLADES = 5;
+
+function createVentilatorFrame(turn: number): string[] {
+  return Array.from({ length: VENTILATOR_SIZE }, (_, row) => {
+    const pixels = Array.from({ length: VENTILATOR_SIZE }, (__, column) => {
+      const x = ((column + 0.5) / VENTILATOR_SIZE) * 2 - 1;
+      const y = ((row + 0.5) / VENTILATOR_SIZE) * 2 - 1;
+      const fromCentre = Math.hypot(x, y);
+      if (fromCentre > 1) return " ";
+      if (fromCentre > 0.88) return "%";
+      if (fromCentre < 0.16) return "r";
+      const angle = Math.atan2(y, x) / (Math.PI * 2) + 1 + fromCentre * 0.12;
+      const bladePosition = (angle * VENTILATOR_BLADES + turn) % 1;
+      if (bladePosition < 0.42) return "#";
+      return bladePosition < 0.5 ? "@" : "k";
+    });
+    return pixels.join("");
+  });
+}
+
+/* A person-shaped hole. All that can be seen of it is the eyes. */
+const OFF_HEADS = {
+  calm: [
+    "         ######         ",
+    "        ########        ",
+    "        #e####e#        ",
+    "        #e####e#        ",
+    "        ########        ",
+    "         ######         ",
+  ],
+  stunned: [
+    "         ######         ",
+    "        #ee##ee#        ",
+    "        #ee##ee#        ",
+    "        #ee##ee#        ",
+    "        ########        ",
+    "         ######         ",
+  ],
+  striking: [
+    "         ######         ",
+    "        #e####e#        ",
+    "        ##e##e##        ",
+    "        ########        ",
+    "        #eeeeee#        ",
+    "         #e##e#         ",
+  ],
+};
+const OFF_BODY = [
+  "          ####          ",
+  "      ############      ",
+  "     ##############     ",
+  "    ################    ",
+  "   ###  ########  ###   ",
+  "   ##   ########   ##   ",
+  "  ###   ########   ###  ",
+  "  ##    ########    ##  ",
+  "  ##     ######     ##  ",
+  " ###     ######     ### ",
+  " ##      ######      ## ",
+  " ##      ######      ## ",
+  " ##      ######      ## ",
+  "####     ######     ####",
+  "# ##     ##  ##     ## #",
+  "# #      ##  ##      # #",
+  "         ##  ##         ",
+  "         ##  ##         ",
+  "         ##  ##         ",
+  "        ###  ###        ",
+];
+
 const WALKER_WIDTH = 0.72;
 const NEXUS_COLOR: Color = [122, 116, 128];
 
@@ -394,6 +795,30 @@ export const ROBOT_SPRITES: Record<RobotKind, Sprite> = {
     [...FIREWALL_BACK, ...FIREWALL_LEGS],
   ),
   projector: createSprite([206, 206, 198], 0.56, 0.36, PROJECTOR),
+  /* The last picture is for when it screams. */
+  dialup: createSprite(
+    [184, 172, 138],
+    0.95,
+    1.35,
+    [...DIAL_UP_HEAD, ...DIAL_UP_BODY],
+    [...DIAL_UP_HEAD, ...DIAL_UP_BODY_STEPPING],
+    [...DIAL_UP_HEAD_SCREAMING, ...DIAL_UP_BODY],
+  ),
+  echo: createSprite(
+    [64, 74, 84],
+    0.8,
+    0.86,
+    [...YESTERDAY_TOP, ...YESTERDAY_LEGS],
+    [...YESTERDAY_TOP, ...YESTERDAY_LEGS_RUNNING],
+  ),
+  off: createSprite(
+    [9, 10, 15],
+    0.9,
+    1.3,
+    [...OFF_HEADS.calm, ...OFF_BODY],
+    [...OFF_HEADS.stunned, ...OFF_BODY],
+    [...OFF_HEADS.striking, ...OFF_BODY],
+  ),
   night: createSprite(
     [104, 112, 116],
     0.62,
@@ -401,6 +826,10 @@ export const ROBOT_SPRITES: Record<RobotKind, Sprite> = {
     [...NIGHT_HEAD, ...NIGHT_ARMS_DOWN, ...NIGHT_LEGS],
     [...NIGHT_HEAD, ...NIGHT_ARM_OUT, ...NIGHT_LEGS],
   ),
+  /* The real picture is glued together in heapSprite.ts. */
+  heap: createSprite([128, 116, 104], 3.2, 2.2, drawings.SOME_PARTS),
+  /* His leg, and what looks in through the hole. */
+  roof: createSprite([112, 108, 100], 0.5, 2.1, drawings.ROOF_LEG),
   nexus: createSprite(
     NEXUS_COLOR,
     1.35,
@@ -538,6 +967,69 @@ export const LOCKER_OPEN_SPRITE = createSprite(LOCKER_COLOR, 0.62, 0.86, [
   "%kkkkkkkkkk@%@@@",
   "@@@@@@@@@@@@    ",
 ]);
+
+/* The second picture is for when it's used up. */
+export const TERMINAL_SPRITE = createSprite([112, 122, 112], 0.62, 0.92, TERMINAL, DEAD_TERMINAL);
+export const PROP_SPRITES: Record<Prop["kind"], Sprite> = {
+  laptop: createSprite([120, 124, 132], 0.62, 0.42, LAPTOP),
+  chair: createSprite([110, 74, 52], 0.5, 0.72, CHAIR),
+  flowers: createSprite([150, 156, 164], 0.36, 0.4, FLOWERS),
+  cake: createSprite([236, 214, 178], 0.5, 0.36, CAKE),
+  mug: createSprite([170, 176, 184], 0.22, 0.18, MUG),
+  ballotBox: createSprite([150, 112, 74], 0.5, 0.4, BALLOT_BOX),
+  plug: createSprite([196, 196, 204], 0.9, 0.16, PLUG),
+  heater: createSprite([150, 142, 132], 0.6, 0.5, HEATER),
+  /* The second picture is for when the power is off. */
+  pole: createSprite([96, 104, 114], 0.9, 2.3, drawings.LAMP_POLE, drawings.LAMP_POLE_OFF),
+  mast: createSprite([116, 126, 138], 1.5, 5.2, MAST),
+  generator: createSprite(
+    [140, 92, 44],
+    1.25,
+    0.95,
+    drawings.GENERATOR,
+    drawings.GENERATOR_RUNNING,
+  ),
+  busStop: createSprite([112, 126, 140], 3.1, 1.75, drawings.BUS_STOP),
+  whiteboard: createSprite([132, 138, 146], 1.7, 1.25, drawings.WHITEBOARD),
+  badge: createSprite([92, 186, 196], 0.36, 0.2, drawings.BADGE),
+  can: createSprite([150, 150, 156], 0.16, 0.08, drawings.CAN),
+  /* Only in the morning, after its shift. */
+  nightShift: ROBOT_SPRITES.night,
+  homeDoor: createSprite([112, 88, 70], 1.35, 1.4, drawings.HOME_DOOR),
+  doorbell: createSprite([128, 134, 142], 0.52, 1.02, drawings.DOORBELL, drawings.DARK_DOORBELL),
+  keypad: createSprite([104, 112, 122], 0.34, 0.5, drawings.KEYPAD, drawings.KEYPAD_OPEN),
+  swordStone: createSprite(
+    [92, 98, 110],
+    1.1,
+    1.5,
+    drawings.SWORD_IN_STONE,
+    drawings.EMPTY_STONE,
+  ),
+};
+export const STAIRS_SPRITE = createSprite([120, 128, 138], 1.05, 1.36, drawings.STAIRS);
+/* NEXUS is smaller when he isn't angry. */
+export const DOG_SPRITE: Sprite = { ...ROBOT_SPRITES.nexus, width: 0.95, height: 0.86 };
+export const DOG_LYING_SPRITE: Sprite = { ...NEXUS_LYING_SPRITE, width: 1.3, height: 0.44 };
+export const ROOF_FACE_SPRITE = createSprite([86, 84, 80], 1.1, 0.62, drawings.ROOF_FACE);
+export const SNOWMAN_SPRITE = createSprite([206, 218, 234], 1.15, 1.35, drawings.SNOWMAN);
+export const SNOW_HEAP_SPRITE = createSprite([196, 212, 234], 0.95, 0.34, SNOW_HEAP);
+/* The second picture is for after a call. */
+export const PHONE_SPRITE = createSprite([148, 74, 66], 0.42, 0.8, PHONE, PHONE_OFF_HOOK);
+/* Standing, walking and swinging its ruler. */
+export const INTERN_SPRITE = createSprite(
+  [92, 186, 196],
+  0.4,
+  0.46,
+  [...INTERN_HEAD, ...INTERN_STANDING],
+  [...INTERN_HEAD, ...INTERN_WALKING],
+  [...INTERN_HEAD, ...INTERN_SWINGING],
+);
+export const VENTILATOR_SPRITE = createSprite(
+  [118, 128, 136],
+  1.9,
+  1.9,
+  ...[0, 0.25, 0.5, 0.75].map(createVentilatorFrame),
+);
 
 /* Security cameras: seen from the front, from the side, and shot to pieces. */
 const CAMERA_COLOR: Color = [150, 158, 168];

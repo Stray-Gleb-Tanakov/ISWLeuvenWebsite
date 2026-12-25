@@ -1,8 +1,10 @@
-/* LEGALLY DISTINCT.exe (called "purge" in the code) on the screen: starts and ends runs, and connects the game (src/game/purge) to the
-   canvas, the menus and the user's hands. */
+/* LEGALLY DISTINCT.exe (called "purge" in the code) on the screen: starts and ends runs, and
+   connects the game (src/game/purge) to the canvas, the menus and the user's hands. */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Novella from "@/components/purge/Novella";
 import PurgeHud, { type Announcement } from "@/components/purge/PurgeHud";
+import PurgeIntro from "@/components/purge/PurgeIntro";
 import {
   GameOverMenu,
   PauseMenu,
@@ -10,7 +12,20 @@ import {
   TitleMenu,
   UpgradeMenu,
 } from "@/components/purge/PurgeMenus";
-import { loadBestRun, loadMouseSpeed, saveIfBest, saveMouseSpeed } from "@/components/purge/storage";
+import {
+  hasSeenIntro,
+  loadBestRun,
+  loadFoundEndings,
+  loadLastEnding,
+  loadMouseSpeed,
+  loadYesterday,
+  rememberFound,
+  rememberIntro,
+  saveIfBest,
+  saveLastEnding,
+  saveMouseSpeed,
+  saveYesterday,
+} from "@/components/purge/storage";
 import { useKeyLabels } from "@/components/purge/useKeyLabels";
 import { FLOOR_NAMES } from "@/game/data";
 import { moodOf } from "@/game/iswchan";
@@ -18,8 +33,12 @@ import { loadMemory } from "@/game/memory";
 import { NEXUS_FLOOR, WEAPONS } from "@/game/purge/config";
 import { Controls } from "@/game/purge/controls";
 import { chooseUpgrade } from "@/game/purge/game";
+import { INTRO_SPEED, introInput, setUpIntroScene } from "@/game/purge/introScene";
 import { drawMap } from "@/game/purge/mapView";
 import { Music } from "@/game/purge/music";
+import { novellaFacts, storyOf, type NovellaFacts, type Story } from "@/game/purge/novella";
+import { isPeaceful } from "@/game/purge/peace";
+import { secondsToRead } from "@/game/purge/quietFloor";
 import { drawScene } from "@/game/purge/scene";
 import {
   CELL_HEIGHT,
@@ -31,7 +50,8 @@ import {
   Screen,
 } from "@/game/purge/screen";
 import { Session } from "@/game/purge/session";
-import type { GameEvent, UpgradeId } from "@/game/purge/types";
+import type { Game, GameEvent, UpgradeId } from "@/game/purge/types";
+import { WindSound } from "@/game/purge/windSound";
 import { prefersCalm } from "@/lib/calm";
 import { isMuted, setMuted, typing } from "@/lib/sfx";
 
@@ -44,29 +64,48 @@ const MAX_FRAME_SECONDS = 0.1;
 const ENDING_DELAY = 1500;
 const ANNOUNCEMENT_DURATION = 3000;
 
-type Phase = "title" | "playing" | "paused" | "upgrade" | "over";
+/* novella is the slideshow at the end. */
+type Phase = "intro" | "title" | "playing" | "paused" | "upgrade" | "novella" | "over";
 
 interface PurgeProps {
   onExit: () => void;
 }
 
 function createSession(): Session {
-  const seed = Math.floor(Math.random() * 2 ** 31);
+  const lastEnding = loadLastEnding();
+  /* Whoever stayed gets the same day again. */
+  const seed = lastEnding?.seed ?? Math.floor(Math.random() * 2 ** 31);
   const mood = moodOf(loadMemory().affection);
-  return new Session(seed, mood, prefersCalm());
+  const knowsHerName = loadFoundEndings().includes("glass");
+  return new Session(seed, mood, prefersCalm(), loadYesterday(), lastEnding, knowsHerName);
+}
+
+/* The room behind the text of the intro. */
+function createIntroSession(): Session {
+  const session = new Session(1, "curious", prefersCalm());
+  setUpIntroScene(session.game);
+  return session;
 }
 
 const Purge = ({ onExit }: PurgeProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const controlsRef = useRef<Controls | null>(null);
-  const [session, setSession] = useState(createSession);
-  const [phase, setPhase] = useState<Phase>("title");
+  const [firstPhase] = useState<Phase>(() => (hasSeenIntro() ? "title" : "intro"));
+  const [session, setSession] = useState(() => {
+    return firstPhase === "intro" ? createIntroSession() : createSession();
+  });
+  const [phase, setPhase] = useState<Phase>(firstPhase);
   /* The same as phase, for the listeners that are only added once. */
-  const phaseRef = useRef<Phase>("title");
+  const phaseRef = useRef<Phase>(firstPhase);
+  /* Whether the text of the intro has been cut, so the room behind it can move. */
+  const isCutRef = useRef(false);
   const [, refreshHud] = useState(0);
   const [line, setLine] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState<Announcement | null>(null);
   const [isNewBest, setIsNewBest] = useState(false);
+  /* The slideshow, and which one the player has just seen all of. */
+  const [novella, setNovella] = useState<{ story: Story; facts: NovellaFacts } | null>(null);
+  const [seenStory, setSeenStory] = useState<Story | null>(null);
   const [mouseSpeed, setMouseSpeed] = useState(loadMouseSpeed);
   const [muted, setMutedState] = useState(isMuted);
   const keyLabel = useKeyLabels();
@@ -82,14 +121,17 @@ const Purge = ({ onExit }: PurgeProps) => {
     setLine(text);
   }, []);
 
-  const showAnnouncements = useCallback((events: GameEvent[]) => {
+  const showAnnouncements = useCallback((events: GameEvent[], day: number) => {
     for (const event of events) {
-      const text = announcementFor(event);
+      const text = announcementFor(event, day);
       if (text) setAnnouncement({ id: Date.now(), ...text });
     }
   }, []);
 
-  useKeyboardAndMouse(canvasRef, controlsRef, phaseRef, goTo);
+  /* The current game, for the same listeners. */
+  const gameRef = useRef(game);
+  gameRef.current = game;
+  useKeyboardAndMouse(gameRef, canvasRef, controlsRef, phaseRef, goTo);
 
   useEffect(() => {
     if (controlsRef.current) controlsRef.current.mouseSpeed = mouseSpeed;
@@ -116,12 +158,15 @@ const Purge = ({ onExit }: PurgeProps) => {
       previousTime = time;
       const controls = controlsRef.current!;
 
+      if (phaseRef.current === "intro" && isCutRef.current) {
+        session.update(seconds * INTRO_SPEED, () => introInput(session.game));
+      }
       if (phaseRef.current === "playing") {
         const update = session.update(seconds, (stepSeconds) =>
           controls.readInput(session.game.player, stepSeconds),
         );
         if (update.line) say(update.line);
-        showAnnouncements(update.events);
+        showAnnouncements(update.events, session.game.day);
         if (time - hudUpdatedAt > HUD_INTERVAL) {
           hudUpdatedAt = time;
           refreshHud((count) => count + 1);
@@ -135,7 +180,12 @@ const Purge = ({ onExit }: PurgeProps) => {
         if (isOver) endedAt ??= time;
         if (endedAt !== null && time - endedAt > ENDING_DELAY) {
           setIsNewBest(saveIfBest(session.game));
-          goTo("over");
+          saveYesterday(session.game);
+          saveLastEnding(session.game);
+          setSeenStory(null);
+          const story = storyOf(session.game, loadFoundEndings());
+          if (story) setNovella({ story, facts: novellaFacts(session.game) });
+          goTo(story ? "novella" : "over");
           controls.releaseMouse();
         }
       }
@@ -156,16 +206,22 @@ const Purge = ({ onExit }: PurgeProps) => {
   useEffect(() => {
     if (phase !== "playing" || muted) return;
     const music = new Music();
+    const wind = new WindSound();
     music.start(session.game);
-    return () => music.stop();
+    wind.start(session.game);
+    return () => {
+      music.stop();
+      wind.stop();
+    };
   }, [phase, muted, session]);
 
   useEffect(() => {
     if (!line) return;
-    const readingTime = 2600 + line.length * 45;
+    const isStory = isPeaceful(session.game);
+    const readingTime = isStory ? secondsToRead(line) * 1000 : 2600 + line.length * 45;
     const timer = window.setTimeout(() => setLine(null), readingTime);
     return () => window.clearTimeout(timer);
-  }, [line]);
+  }, [line, session]);
 
   useEffect(() => {
     if (!announcement) return;
@@ -193,9 +249,33 @@ const Purge = ({ onExit }: PurgeProps) => {
     const next = isFirstRun ? session : createSession();
     next.effects.reducedMotion = prefersCalm(); /* the title screen has the switch */
     setSession(next);
-    say(next.voice.greet());
+    say(next.voice.greet(next.lastEnding));
     play();
   };
+
+  const watchIntro = () => {
+    isCutRef.current = false;
+    setSession(createIntroSession());
+    goTo("intro");
+  };
+
+  const endIntro = () => {
+    if (phaseRef.current !== "intro") return;
+    rememberIntro();
+    setSession(createSession());
+    goTo("title");
+  };
+
+  const endNovella = useCallback(
+    (hasFinished: boolean) => {
+      if (novella && hasFinished) {
+        rememberFound(novella.story);
+        setSeenStory(novella.story);
+      }
+      goTo("over");
+    },
+    [goTo, novella],
+  );
 
   const pickUpgrade = (upgrade: UpgradeId) => {
     chooseUpgrade(game, upgrade);
@@ -251,11 +331,25 @@ const Purge = ({ onExit }: PurgeProps) => {
         {phase === "title" && (
           <TitleMenu
             best={loadBestRun()}
+            found={loadFoundEndings()}
             keyLabel={keyLabel}
             settings={settings}
             onStart={start}
+            onIntro={watchIntro}
             onExit={onExit}
           />
+        )}
+        {phase === "intro" && (
+          <PurgeIntro
+            isCalm={prefersCalm()}
+            onCut={() => {
+              isCutRef.current = true;
+            }}
+            onDone={endIntro}
+          />
+        )}
+        {phase === "novella" && novella && (
+          <Novella {...novella} isCalm={prefersCalm()} onDone={endNovella} />
         )}
         {phase === "paused" && <PauseMenu settings={settings} onResume={play} onExit={onExit} />}
         {phase === "upgrade" && (
@@ -266,6 +360,7 @@ const Purge = ({ onExit }: PurgeProps) => {
             game={game}
             line={line}
             isNewBest={isNewBest}
+            seenStory={seenStory}
             onRestart={start}
             onExit={onExit}
           />
@@ -277,6 +372,7 @@ const Purge = ({ onExit }: PurgeProps) => {
 
 /* Listens to the keyboard and mouse, and pauses when the user presses Escape or leaves the page. */
 function useKeyboardAndMouse(
+  gameRef: React.MutableRefObject<Game>,
   canvasRef: React.RefObject<HTMLCanvasElement>,
   controlsRef: React.MutableRefObject<Controls | null>,
   phaseRef: React.MutableRefObject<Phase>,
@@ -284,7 +380,9 @@ function useKeyboardAndMouse(
 ) {
   useEffect(() => {
     const isPlaying = () => phaseRef.current === "playing";
-    const controls = new Controls(canvasRef.current!, isPlaying);
+    /* While the player types on a terminal, the keys belong to the terminal. */
+    const isInControl = () => isPlaying() && !gameRef.current.openTerminal;
+    const controls = new Controls(canvasRef.current!, isInControl);
     controls.mouseSpeed = loadMouseSpeed();
     controls.attach();
     controlsRef.current = controls;
@@ -311,16 +409,48 @@ function useKeyboardAndMouse(
       removal.abort();
       controls.detach();
     };
-  }, [canvasRef, controlsRef, phaseRef, goTo]);
+  }, [gameRef, canvasRef, controlsRef, phaseRef, goTo]);
 }
 
-function announcementFor(event: GameEvent): Omit<Announcement, "id"> | null {
+function announcementFor(event: GameEvent, day: number): Omit<Announcement, "id"> | null {
   if (event.type === "floorEntered") {
     const isLastFloor = event.floor === NEXUS_FLOOR;
-    const subtitle = isLastFloor ? "one dog" : "find the fuses, then the lift";
+    const isKnown = day > 1;
+    const task = isKnown ? "you know where the fuses are" : "find the fuses, then the lift";
+    const subtitle = isLastFloor ? "one dog" : task;
     return { title: FLOOR_NAMES[event.floor], subtitle };
   }
-  if (event.type === "waveComes" && event.size > 3) {
+  if (event.type === "specialFloorEntered" && event.special === "snow") {
+    return { title: "OUTSIDE", subtitle: "find a way back in. keep warm" };
+  }
+  if (event.type === "specialFloorEntered" && event.special === "duel") {
+    return { title: "OFF", subtitle: "it's only there when the light isn't" };
+  }
+  if (event.type === "specialFloorEntered" && event.special === "archive") {
+    return { title: "THE ARCHIVE", subtitle: "nothing is ever thrown away" };
+  }
+  if (event.type === "lockerOpened" && event.content === "jacket") {
+    return { title: "A WINTER JACKET", subtitle: "the pockets are full of letters. one of them isn't a bill" };
+  }
+  if (event.type === "swordPulled") {
+    return { title: "ISWLIBUR", subtitle: "whoever pulls it out of the server is the administrator" };
+  }
+  if (event.type === "specialFloorEntered" && event.special === "meeting") {
+    return { title: "MEETING ROOM", subtitle: "somebody fixed the light" };
+  }
+  if (event.type === "stairsOpen") {
+    return { title: "THE LIFT ONLY GOES DOWN", subtitle: "take the stairs. all of them" };
+  }
+  if (event.type === "climbs") {
+    return { title: FLOOR_NAMES[event.floor], subtitle: "up. the stairs are where you came in" };
+  }
+  if (event.type === "fallStarts") {
+    return { title: "YOU ARE FALLING", subtitle: "space is up, C is down. shoot" };
+  }
+  if (event.type === "yesterdayAppears") {
+    return { title: "YOU'VE BEEN HERE BEFORE", subtitle: "something remembers how you walk" };
+  }
+  if (event.type === "waveComes" && event.size > 5) {
     return { title: "THEY HEARD THAT", subtitle: `${event.size} of them are on their way` };
   }
   if (event.type === "pickup" && event.newWeapon) {
