@@ -193,6 +193,10 @@ describe("NEXUS on the player's side", () => {
   });
 });
 
+const isHomeLit = (game: Game) => {
+  return game.morning!.estate.flats.some((flat) => flat?.kind === "home" && flat.isLit);
+};
+
 describe("the morning", () => {
   function enterMorning(spare = true): Game {
     const game = beatNexus(spare);
@@ -215,8 +219,8 @@ describe("the morning", () => {
     expect(stepsAt(game.level, steps, game.player)).toBeGreaterThan(50);
     const kinds = game.props.map((prop) => prop.kind);
     expect(kinds).toContain("nightShift");
-    expect(kinds).toContain("homeDoor");
-    expect(game.level.surfaces).toContain("flats");
+    expect(kinds).toContain("doorbell");
+    expect(game.level.surfaces).toContain("house");
     expect(game.robots).toHaveLength(0);
   });
 
@@ -285,7 +289,7 @@ describe("the morning", () => {
     game.intern = null;
     game.knowsHerName = true;
     enterSpecialFloor(game, "morning");
-    expect(game.level.surfaces).toContain("darkFlats");
+    expect(isHomeLit(game)).toBe(false);
     expect(game.morning!.lines.at(-1)).toContain("it's dark");
     walkHome(game);
     /* Nobody answers the bell, whatever the player knows. */
@@ -306,7 +310,7 @@ describe("the morning", () => {
       Object.assign(game, { hasMetIntern: true, intern: null }, rest);
       game.wayUp!.hasBadge = hasBadge;
       enterSpecialFloor(game, "morning");
-      expect(game.level.surfaces).not.toContain("darkFlats");
+      expect(isHomeLit(game)).toBe(true);
       expect(game.morning!.lines.at(-1)).toContain("you left the light on");
     }
   });

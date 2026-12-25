@@ -15,7 +15,7 @@ import type { Awareness, Game, ItemKind, Point, Robot, RobotKind } from "./types
 /* These don't get tougher on deeper floors. */
 const FIXED_HEALTH: RobotKind[] = ["night", "nexus", "off", "roof", "heap"];
 /* These always start switched off, looking like ordinary furniture. */
-const ALWAYS_ASLEEP: RobotKind[] = ["printer", "walker", "vending"];
+const ALWAYS_ASLEEP: RobotKind[] = ["printer", "walker", "vending", "radiator"];
 /* These never come in a tougher version. */
 const NEVER_OVERCLOCKED: RobotKind[] = [
   "night",
@@ -27,6 +27,8 @@ const NEVER_OVERCLOCKED: RobotKind[] = [
   "off",
   "roof",
   "heap",
+  "plow",
+  "radiator",
 ];
 
 function startingAwareness(game: Game, kind: RobotKind): Awareness {
@@ -121,7 +123,13 @@ export function dropLoot(game: Game, robot: Robot) {
     return;
   }
   if (robot.isOverclocked) dropItem(game, "battery", beside(0.15, -0.15));
-  if (robot.kind === "walker" || robot.kind === "firewall") {
+  if (robot.kind === "plow") {
+    dropItem(game, "plate", robot);
+    dropItem(game, "heal", beside(0.3, 0));
+    dropItem(game, "toner", beside(0, 0.3));
+    return;
+  }
+  if (["walker", "firewall", "radiator"].includes(robot.kind)) {
     dropItem(game, "toner", robot);
     if (game.random() < 0.5) dropItem(game, "heal", beside(0.2, 0));
     return;

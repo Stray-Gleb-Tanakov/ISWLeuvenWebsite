@@ -500,7 +500,8 @@ describe("upgrades", () => {
 });
 
 describe("a whole run, played by the test player", () => {
-  const LONGEST_FLOOR = 500;
+  /* In one place. Between two floors there can be a few of them. */
+  const LONGEST_STAY = 500;
   /* Survives falling into the void: it's put back on the edge. */
   const IMMORTAL = 1_000_000;
 
@@ -514,6 +515,8 @@ describe("a whole run, played by the test player", () => {
     const floorTimes: number[] = [];
     let { floor } = game;
     let floorStart = 0;
+    let special = game.special;
+    let placeStart = 0;
     let steps = 0;
     if (!canDie) game.player.health = IMMORTAL;
 
@@ -525,10 +528,14 @@ describe("a whole run, played by the test player", () => {
       if (game.floor !== floor) {
         floorTimes.push(Math.round(game.time - floorStart));
         floorStart = game.time;
+        placeStart = game.time;
         floor = game.floor;
       }
-      if (game.time - floorStart > LONGEST_FLOOR) {
-        throw new Error(`stuck on floor ${floor + 1}, going to ${testPlayer.goalId}`);
+      if (game.special !== special) placeStart = game.time;
+      special = game.special;
+      if (game.time - placeStart > LONGEST_STAY) {
+        const place = special ?? `floor ${floor + 1}`;
+        throw new Error(`stuck in ${place}, going to ${testPlayer.goalId}`);
       }
     }
     return { game, floorTimes };

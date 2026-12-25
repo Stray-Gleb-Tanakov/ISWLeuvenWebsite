@@ -1,8 +1,8 @@
 import PageLayout from "@/components/PageLayout";
 import BackButton from "@/components/BackButton";
-import catgirl1 from "@/assets/catgirl-1.png";
-import catgirl2 from "@/assets/catgirl-2.png";
-import catgirl3 from "@/assets/catgirl-3.png";
+import catgirl1 from "@/assets/catgirl-1.webp";
+import catgirl2 from "@/assets/catgirl-2.webp";
+import catgirl3 from "@/assets/catgirl-3.webp";
 import { xorReveal } from "@/game/flags";
 
 /* Mini CTF: "Director's Cut". Only screen readers (and inspect element) get ISW-Chan's caption */
@@ -16,8 +16,8 @@ const Catgirls = () => (
         <span className="text-muted-foreground">$</span> cat ~/catgirls/*
       </h1>
       <img src={catgirl1} alt={`A-10 catgirl goes brrrt. ISW-Chan's caption, for screen readers only: ${xorReveal(CAPTION, "brrrt")}`} className="max-w-lg w-full rounded border border-border" />
-      <img src={catgirl2} alt="Genetically engineered catgirls" className="max-w-lg w-full rounded border border-border" />
-      <img src={catgirl3} alt="A catgirl in a maid outfit" className="max-w-lg w-full rounded border border-border" />
+      <img src={catgirl2} alt="Genetically engineered catgirls" className="max-w-lg w-full rounded border border-border" loading="lazy" />
+      <img src={catgirl3} alt="A catgirl in a maid outfit" className="max-w-lg w-full rounded border border-border" loading="lazy" />
       {/* Mini CTF: "Voicemail". The audio hides its flag in the spectrogram */}
       <div className="max-w-lg w-full border border-border bg-card p-4 font-mono text-xs space-y-2">
         <p className="text-primary">📼 1 new voicemail from ISW-Chan</p>

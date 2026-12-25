@@ -9,6 +9,7 @@ import { updateIce } from "./ice";
 import { setUpMeeting } from "./meetingRoom";
 import { setUpMorning } from "./morning";
 import { dropDuelSupplies, setUpDuel } from "./off";
+import { setUpPanelki, updatePanelki } from "./panelki";
 import { setUpQuietFloor, updateQuietFloor } from "./quietFloor";
 import { setUpShaft, updateShaft } from "./shaft";
 import { setUpSnow } from "./snowLevel";
@@ -22,6 +23,7 @@ const SET_UP: Record<SpecialFloor, (game: Game) => void> = {
   lift: setUpStuckLift,
   shaft: setUpShaft,
   snow: setUpSnow,
+  panelki: setUpPanelki,
   quiet: setUpQuietFloor,
   duel: setUpDuel,
   archive: setUpArchive,
@@ -55,6 +57,7 @@ export function updateSpecialFloor(game: Game, seconds: number) {
   if (game.special === "duel") dropDuelSupplies(game);
   if (game.special === "archive") updateArchive(game, seconds);
   if (game.special === "snow") updateSnow(game, seconds);
+  if (game.special === "panelki") updatePanelki(game, seconds);
   if (game.special === "shaft") {
     const hasLanded = updateShaft(game, seconds);
     if (hasLanded) goDown(game);

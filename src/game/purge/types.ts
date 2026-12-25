@@ -35,7 +35,13 @@ export type RobotKind =
   | "off"
   | "roof"
   | "heap"
-  | "nexus";
+  | "nexus"
+  /* Only where it's cold. */
+  | "auger"
+  | "plow"
+  | "caller"
+  | "kettle"
+  | "radiator";
 export type ShotKind = "bolt" | "paper" | "slab" | "can" | "staple" | "ping" | "bark";
 /* jacket: it belonged to the last player, who died at home. */
 export type LockerContent = ItemKind | "sweeper" | "intern" | "jacket" | "nothing";
@@ -70,7 +76,8 @@ export type HitMethod =
   | "door"
   | "intern"
   | "dog"
-  | "beam";
+  | "beam"
+  | "car";
 
 export type NexusAction =
   | "stalk"
@@ -278,7 +285,18 @@ export interface Shaft {
 
 /* Something to find in the snow. The player says a line when they get there. */
 export interface SnowPlace extends Point {
-  id: "crash" | "busStop" | "lake" | "racks" | "door" | "generator";
+  id:
+    | "crash"
+    | "busStop"
+    | "lake"
+    | "racks"
+    | "door"
+    | "generator"
+    | "courtyard"
+    | "swing"
+    | "street"
+    | "kiosk"
+    | "basement";
   radius: number;
   isFound: boolean;
 }
@@ -337,6 +355,104 @@ export interface Snow {
   shore: Point;
   snowman: Snowman;
   bus: Bus;
+}
+
+/* Who is behind a door. caretaker: has the key to the basement. home: the player's own flat. kitchen:
+   lets the player in. talks: only says something. robots: it isn't a person. */
+export type FlatKind = "caretaker" | "home" | "kitchen" | "talks" | "robots" | "nobody";
+
+/* Houses, entrances, storeys and doors are counted from 0. */
+export interface Flat {
+  house: number;
+  /* Every house has a few front doors next to each other, each with its own stairs. */
+  entrance: number;
+  storey: number;
+  /* 0 is the left door, 1 the middle one and 2 the right one. The windows outside are in the same order. */
+  side: number;
+  kind: FlatKind;
+  /* Null if there is nothing special about them. */
+  neighbour: string | null;
+  /* The light is on: in the window, in the peephole and under the door. */
+  isLit: boolean;
+  /* What happens when somebody knocks. The commands in it are explained in neighbours.ts. */
+  script: string[];
+  nextStep: number;
+  door: "shut" | "opening" | "open";
+  openedAt: number;
+}
+
+/* An apartment block, as it stands in the courtyard. In tiles. */
+export interface House {
+  /* Counted from 0. */
+  number: number;
+  left: number;
+  top: number;
+  /* The side with the front doors. */
+  front: "north" | "south" | "east" | "west";
+  /* Where somebody stands who wants to go in, from left to right. */
+  entrances: Point[];
+}
+
+/* Apartment blocks and everybody who lives in them. */
+export interface Estate {
+  houses: House[];
+  /* One for every door, or null where there is no door. See flatAt(). */
+  flats: (Flat | null)[];
+}
+
+/* Nobody drives it. */
+export interface Car extends Point {
+  /* Which of the STREETS, and which side of it. */
+  street: number;
+  lane: number;
+  /* 1 is east or south. */
+  direction: 1 | -1;
+  color: number;
+  hasPassed: boolean;
+  hasHonked: boolean;
+}
+
+/* How the player's body falls when they die. */
+export interface BodyFall {
+  /* Seconds since then. */
+  time: number;
+  /* 1 is over to the right. */
+  side: 1 | -1;
+  /* By a car. */
+  isThrown: boolean;
+  hasLanded: boolean;
+}
+
+/* What stays behind when the player goes in or out. */
+export interface PlaceMemory {
+  level: Level;
+  exit: Point;
+  robots: Robot[];
+  items: Item[];
+  wrecks: Wreck[];
+  props: Prop[];
+  seenTiles: Set<number>;
+}
+
+/* The courtyard with the apartment blocks. */
+export interface Panelki extends Estate {
+  cars: Car[];
+  /* For every street. */
+  nextCarAt: number[];
+  /* The stairwell the player is in, counted through all the houses: see stairwellOf(). Null outside. */
+  stairwell: number | null;
+  /* The door that is being answered, and when the next thing happens there. */
+  talk: { flat: Flat; nextAt: number } | null;
+  /* How much of the caretaker's address the player knows: the house, then the entrance, then the floor. */
+  clues: number;
+  hasKey: boolean;
+  /* How often the player has knocked in every stairwell. Robots hear that. */
+  knocks: number[];
+  visitorsAt: number;
+  hasSeenOwnDoor: boolean;
+  courtyard: PlaceMemory | null;
+  /* Null as long as the player hasn't been in there. */
+  stairwells: (PlaceMemory | null)[];
 }
 
 export type HeapAttack =
@@ -437,6 +553,8 @@ export interface LastEnding {
 
 /* The last scene. */
 export interface Morning {
+  /* The player's own house, and two others. */
+  estate: Estate;
   lines: string[];
   told: number;
   nextLineAt: number;
@@ -511,7 +629,16 @@ export interface Prop extends Point {
     | "keypad"
     | "swordStone"
     | "homeDoor"
-    | "doorbell";
+    | "doorbell"
+    /* The front door of an apartment block, from the inside. */
+    | "hallDoor"
+    | "radiator"
+    | "stove"
+    | "kitchenTable"
+    | "key"
+    | "swing"
+    | "birch"
+    | "sled";
 }
 
 /* The end of the ethernet cable, while it is stuck in something. */
@@ -692,6 +819,31 @@ export type GameEvent =
   | { type: "brakesOff" }
   | { type: "liftArrives" }
   | { type: "moonOpens" }
+  /* isNewHere: the last player died at home, and this one has never lived there. */
+  | { type: "houseEntered"; isHome: boolean; isNewHere: boolean }
+  | { type: "houseLeft" }
+  | ({ type: "knocks" } & Point)
+  | ({ type: "doorAnswers"; line: string } & Point)
+  | ({ type: "nobodyAnswers" } & Point)
+  | ({ type: "flatOpens"; isDark: boolean } & Point)
+  | ({ type: "flatLightGoesOff" } & Point)
+  | ({ type: "cupsPutDown" } & Point)
+  | { type: "ownDoorSeen"; isNewHere: boolean }
+  | ({ type: "visitorsCome" } & Point)
+  | ({ type: "televisionTalks" } & Point)
+  | { type: "keyFound" }
+  | { type: "blockLiftRefused" }
+  | ({ type: "callerSpeaks"; line: string } & Point)
+  | ({ type: "callerRings"; isHeard: boolean } & Point3)
+  | ({ type: "kettleWhistles" } & Point3)
+  | ({ type: "augerDigs" } & Point)
+  | ({ type: "augerComesUp" } & Point3)
+  | ({ type: "plowRevs" } & Point)
+  | ({ type: "plowCrashes" } & Point)
+  | ({ type: "carHonks" } & Point)
+  | ({ type: "carPasses" } & Point)
+  | ({ type: "carHits" } & Point)
+  | ({ type: "bodyFalls" } & Point)
   | { type: "memory"; line: string }
   | { type: "figureLeaves" }
   | { type: "yesterdayAppears"; line: string }
@@ -736,13 +888,14 @@ export type GameEvent =
   | { type: "endingStarts"; ending: Ending }
   | { type: "won"; ending: Ending };
 
-/* lift: stuck between two floors. shaft: a bridge that collapses. snow: outside. quiet: no robots,
-   only a story. duel: OFF. archive: everything the player broke. meeting and morning are on the way
+/* lift: stuck between two floors. shaft: a bridge that collapses. snow: outside. panelki: a courtyard
+   with apartment blocks. quiet: no robots, only a story. duel: OFF. archive: everything the player broke. meeting and morning are on the way
    back up. */
 export type SpecialFloor =
   | "lift"
   | "shaft"
   | "snow"
+  | "panelki"
   | "quiet"
   | "duel"
   | "archive"
@@ -844,7 +997,9 @@ export interface Game {
   story: Story;
   stuckLift: StuckLift | null;
   shaft: Shaft | null;
+  /* The weather. Also in the courtyard. */
   snow: Snow | null;
+  panelki: Panelki | null;
   heap: Heap | null;
   vault: Vault | null;
   morning: Morning | null;
@@ -867,6 +1022,8 @@ export interface Game {
   missStreak: number;
   hitStreak: number;
   killer: string | null;
+  /* Null as long as the player is alive. */
+  bodyFall: BodyFall | null;
   sparedNexus: boolean;
   ending: Ending | null;
   /* From an earlier run: the player has seen what ISW means. */

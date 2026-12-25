@@ -64,7 +64,7 @@ function playTick(game: Game, tick: number, delay: number) {
     return;
   }
   /* Outside there is the wind, and now and then a note. */
-  if (game.special === "snow") {
+  if (game.special === "snow" || game.special === "panelki") {
     if (tickInBar % 8 === 0 && isInDanger(game)) playHeartbeat(delay);
     if (tick % LONELY_PAUSE === 0) playLonelyNotes(tick / LONELY_PAUSE, delay);
     return;

@@ -6,8 +6,9 @@ import GameTerminal from "@/components/GameTerminal";
 import Leaderboard from "@/components/Leaderboard";
 import { useFoundFlags } from "@/hooks/UseFoundFlags";
 
-/* Only downloaded by people who play it. */
-const Purge = lazy(() => import("@/components/Purge"));
+/* Only downloaded by people who play it, from the moment their mouse is on the button. */
+const loadPurge = () => import("@/components/Purge");
+const Purge = lazy(loadPurge);
 
 const Game = () => {
   /* /mainframe_breach?distinct opens LEGALLY DISTINCT.exe directly. ?purge is its old name. */
@@ -41,7 +42,7 @@ const Game = () => {
         )}
         <div className="w-full max-w-5xl">
           {purging ? <Suspense fallback={<p className="font-mono text-primary">loading LEGALLY DISTINCT.exe...</p>}><Purge onExit={() => setPurging(false)} /></Suspense>
-          : <GameTerminal onPurge={() => setPurging(true)} found={found} onSubmitFlag={submit} onScoreSubmitted={() => setLeaderboardKey((k) => k + 1)} />}
+          : <GameTerminal onPurge={() => setPurging(true)} onPurgeSoon={loadPurge} found={found} onSubmitFlag={submit} onScoreSubmitted={() => setLeaderboardKey((k) => k + 1)} />}
         </div>
         <div className="w-full max-w-5xl mt-6 mb-8">
           <Leaderboard refreshKey={leaderboardKey} />

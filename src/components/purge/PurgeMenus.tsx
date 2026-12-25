@@ -2,8 +2,10 @@ import { useEffect, type ReactNode } from "react";
 import PhotosensitivityWarning from "@/components/PhotosensitivityWarning";
 import { UPGRADES } from "@/game/purge/config";
 import { KEYS } from "@/game/purge/controls";
+import { houseOf } from "@/game/purge/flats";
+import { visitedFlat } from "@/game/purge/indoors";
 import { HELPLINES, STORIES, STORY_TITLES, type Story } from "@/game/purge/novella";
-import type { Game, UpgradeId } from "@/game/purge/types";
+import type { Game, SpecialFloor, UpgradeId } from "@/game/purge/types";
 import { formatTime } from "./PurgeHud";
 import { MOUSE_SPEED, type BestRun } from "./storage";
 
@@ -276,10 +278,28 @@ interface EndingText {
   description?: string;
 }
 
+/* The floors between the numbered ones have names. */
+const PLACES: Partial<Record<SpecialFloor, string>> = {
+  lift: "between two floors",
+  shaft: "on the way down",
+  snow: "in the snow",
+  panelki: "in the courtyard",
+  archive: "in the archive",
+};
+
+function placeOfDeath(game: Game): string {
+  const { special, floor, panelki } = game;
+  if (game.bodyFall?.isThrown) return "on the street";
+  if (visitedFlat(game)) return "in somebody else's kitchen";
+  if (panelki && panelki.stairwell !== null) return `on the stairs of house ${houseOf(panelki.stairwell) + 1}`;
+  const name = special ? PLACES[special] : undefined;
+  return name ?? `on floor ${floor + 1}`;
+}
+
 function describeEnding(game: Game): EndingText {
   /* The slideshow was skipped. */
   if (game.status === "won") return { title: game.ending === "stayed" ? STORY_TITLES.stayed : "home" };
-  const place = `on floor ${game.floor + 1}`;
+  const place = placeOfDeath(game);
   if (game.wayUp) {
     const description = `${game.killer} got you ${place}, on the way out. You were going home.`;
     return { title: "almost", description };

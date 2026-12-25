@@ -3,6 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Novella from "@/components/purge/Novella";
+import { preloadPictures } from "@/components/purge/novellaPictures";
 import PurgeHud, { type Announcement } from "@/components/purge/PurgeHud";
 import PurgeIntro from "@/components/purge/PurgeIntro";
 import {
@@ -32,11 +33,18 @@ import { moodOf } from "@/game/iswchan";
 import { loadMemory } from "@/game/memory";
 import { NEXUS_FLOOR, WEAPONS } from "@/game/purge/config";
 import { Controls } from "@/game/purge/controls";
+import { DYING_TIME } from "@/game/purge/dying";
 import { chooseUpgrade } from "@/game/purge/game";
 import { INTRO_SPEED, introInput, setUpIntroScene } from "@/game/purge/introScene";
 import { drawMap } from "@/game/purge/mapView";
 import { Music } from "@/game/purge/music";
-import { novellaFacts, storyOf, type NovellaFacts, type Story } from "@/game/purge/novella";
+import {
+  novellaFacts,
+  storiesAhead,
+  storyOf,
+  type NovellaFacts,
+  type Story,
+} from "@/game/purge/novella";
 import { isPeaceful } from "@/game/purge/peace";
 import { secondsToRead } from "@/game/purge/quietFloor";
 import { drawScene } from "@/game/purge/scene";
@@ -50,6 +58,7 @@ import {
   Screen,
 } from "@/game/purge/screen";
 import { Session } from "@/game/purge/session";
+import { findShortcut, takeShortcut } from "@/game/purge/shortcut";
 import type { Game, GameEvent, UpgradeId } from "@/game/purge/types";
 import { WindSound } from "@/game/purge/windSound";
 import { prefersCalm } from "@/lib/calm";
@@ -77,7 +86,10 @@ function createSession(): Session {
   const seed = lastEnding?.seed ?? Math.floor(Math.random() * 2 ** 31);
   const mood = moodOf(loadMemory().affection);
   const knowsHerName = loadFoundEndings().includes("glass");
-  return new Session(seed, mood, prefersCalm(), loadYesterday(), lastEnding, knowsHerName);
+  const session = new Session(seed, mood, prefersCalm(), loadYesterday(), lastEnding, knowsHerName);
+  const shortcut = findShortcut(window.location);
+  if (shortcut) takeShortcut(session.game, shortcut);
+  return session;
 }
 
 /* The room behind the text of the intro. */
@@ -167,6 +179,14 @@ const Purge = ({ onExit }: PurgeProps) => {
         );
         if (update.line) say(update.line);
         showAnnouncements(update.events, session.game.day);
+        /* The walk home is long enough to load the pictures of the endings. */
+        const isMorning = (event: GameEvent) => {
+          return event.type === "specialFloorEntered" && event.special === "morning";
+        };
+        if (update.events.some(isMorning)) {
+          const stories = storiesAhead(session.game, loadFoundEndings());
+          preloadPictures(stories, novellaFacts(session.game));
+        }
         if (time - hudUpdatedAt > HUD_INTERVAL) {
           hudUpdatedAt = time;
           refreshHud((count) => count + 1);
@@ -176,9 +196,12 @@ const Purge = ({ onExit }: PurgeProps) => {
           goTo("upgrade");
           controls.releaseMouse();
         }
-        const isOver = session.game.status === "dead" || session.game.status === "won";
-        if (isOver) endedAt ??= time;
-        if (endedAt !== null && time - endedAt > ENDING_DELAY) {
+        if (session.game.status === "won") endedAt ??= time;
+        const hasWon = endedAt !== null && time - endedAt > ENDING_DELAY;
+        /* Whoever dies falls over first, however slow the computer is. */
+        const fall = session.game.bodyFall;
+        const hasFallen = fall !== null && fall.time >= DYING_TIME;
+        if (hasWon || hasFallen) {
           setIsNewBest(saveIfBest(session.game));
           saveYesterday(session.game);
           saveLastEnding(session.game);
@@ -422,6 +445,12 @@ function announcementFor(event: GameEvent, day: number): Omit<Announcement, "id"
   }
   if (event.type === "specialFloorEntered" && event.special === "snow") {
     return { title: "OUTSIDE", subtitle: "find a way back in. keep warm" };
+  }
+  if (event.type === "specialFloorEntered" && event.special === "panelki") {
+    return { title: "THE COURTYARD", subtitle: "somebody here has the key to the basement. knock" };
+  }
+  if (event.type === "keyFound") {
+    return { title: "THE KEY", subtitle: "the basement is on the other side of the yard" };
   }
   if (event.type === "specialFloorEntered" && event.special === "duel") {
     return { title: "OFF", subtitle: "it's only there when the light isn't" };

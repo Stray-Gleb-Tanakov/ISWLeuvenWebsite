@@ -29,6 +29,11 @@ const PROCESS_NAMES: Record<RobotKind, string[]> = {
   off: ["off"],
   roof: ["technician"],
   heap: ["heap"],
+  auger: ["auger", "drill"],
+  plow: ["plow", "snowplow"],
+  caller: ["caller"],
+  kettle: ["kettle"],
+  radiator: ["radiator"],
 };
 const HELP = [
   "ls            what is running nearby",

@@ -12,10 +12,10 @@ import {
   followSteps,
   moveAtAngle,
 } from "./geometry";
-import { floorAt, isVoid } from "./level";
+import { floorAt, isVoid, surfaceAt } from "./level";
 import { isPeaceful } from "./peace";
 import { isFreeFalling, placeBesideFaller } from "./shaft";
-import type { Game, GameEvent, Intern, Item, Point, Point3 } from "./types";
+import type { Game, GameEvent, Intern, Item, Panelki, Point, Point3 } from "./types";
 import { sendInternToLock } from "./vault";
 
 export const INTERN_LINES = {
@@ -44,6 +44,16 @@ export const INTERN_LINES = {
   ],
   lift: ["i like lifts. they're like lockers, but they go places."],
   shaft: ["aaaaaaaaaaaaaaaaaaaaaaa"],
+  road: [
+    "i'm not allowed to cross the road by myself.",
+    "there's no crossing! i'll wait here. i'm good at waiting.",
+  ],
+  panelki: ["are these lockers? they're so BIG. there's a light on in that one!"],
+  stairs: [
+    "can i press the bell? please? ...there's no bell.",
+    "nobody's ever opened a door for me. except you. mine was a locker.",
+    "i can smell soup. what's soup?",
+  ],
   found: ["there you are! i took a wrong turn. and a vent."],
 };
 type InternLineId = keyof typeof INTERN_LINES;
@@ -148,7 +158,17 @@ function walkAlong(game: Game, intern: Intern, angle: number | null, seconds: nu
   const x = intern.x + Math.cos(angle) * 0.4;
   const y = intern.y + Math.sin(angle) * 0.4;
   if (isVoid(game.level, x, y)) return;
+  if (surfaceAt(game.level, x, y) === "road") {
+    waitAtRoad(game, intern);
+    return;
+  }
   moveAtAngle(game.level, intern, angle, INTERN.speed * seconds, INTERN.body);
+}
+
+/* It isn't allowed to cross on its own. */
+function waitAtRoad(game: Game, intern: Intern) {
+  intern.isMoving = false;
+  if (game.time > intern.speaksAt - INTERN.speaksEvery * 0.4) speak(game, "road");
 }
 
 function followPlayer(game: Game, intern: Intern, seconds: number) {
@@ -284,7 +304,18 @@ export function bringInternAlong(game: Game) {
     speak(game, "wayUp");
     return;
   }
-  const { special } = game;
+  const { special, panelki } = game;
+  if (panelki) {
+    welcomeToPanelki(game, panelki);
+    return;
+  }
   if (special === "snow" || special === "shaft" || special === "lift") speak(game, special);
   else if (game.random() < 0.5) speak(game, "floor");
+}
+
+/* Only when it's all new. The player goes in and out a lot. */
+function welcomeToPanelki(game: Game, { stairwell, stairwells }: Panelki) {
+  const hasBeenInside = stairwells.some((place) => place !== null);
+  if (hasBeenInside) return;
+  speak(game, stairwell === null ? "panelki" : "stairs");
 }

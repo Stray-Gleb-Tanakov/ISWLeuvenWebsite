@@ -1,9 +1,12 @@
 /* The map that covers the screen while Tab is held. It only shows what the player has seen. */
 
 import { COLUMNS, ROWS, type Color, type Screen } from "./screen";
-import { floorAt, isVoid } from "./level";
+import { sizeOfHouse } from "./blocks";
+import { drawHouseMap } from "./houseMap";
+import { isInHouse } from "./indoors";
+import { floorAt, isVoid, surfaceAt } from "./level";
 import { isDoorShut } from "./metalDoors";
-import type { Game } from "./types";
+import type { Game, House } from "./types";
 import { floorColor } from "./walls";
 
 const BACKGROUND: Color = [8, 12, 10];
@@ -25,6 +28,10 @@ function floorBrightness(height: number): number {
 }
 
 export function drawMap(screen: Screen, game: Game) {
+  if (isInHouse(game)) {
+    drawHouseMap(screen, game);
+    return;
+  }
   const { level } = game;
   const { width, height } = level;
   const cellsPerTile = Math.max(1, Math.floor(COLUMNS / (width * 1.25)));
@@ -51,8 +58,9 @@ export function drawMap(screen: Screen, game: Game) {
     for (let x = 0; x < width; x++) {
       const tile = level.tiles[y][x];
       if (!isSeen(x, y) || isVoid(level, x, y)) drawTile(x, y, "█", BACKGROUND);
+      else if (surfaceAt(level, x, y) === "road") drawTile(x, y, "█", OPEN_DOOR);
       else if (tile === ".") drawTile(x, y, "█", color, floorBrightness(floorAt(level, x, y)));
-      else if (tile === "D") drawTile(x, y, "▓", DOOR);
+      else if (tile === "D" || tile === "A") drawTile(x, y, "▓", DOOR);
       else drawTile(x, y, "█", color, 0.8);
     }
   }
@@ -89,9 +97,27 @@ export function drawMap(screen: Screen, game: Game) {
     for (const { x, y } of door.tiles) drawTile(x, y, "█", isShut ? SHUT_DOOR : OPEN_DOOR);
     drawMarker(tile.x, tile.y, String(door.number % 10), PLAYER);
   }
+  const houses = game.panelki?.stairwell === null ? game.panelki.houses : [];
+  for (const house of houses) {
+    if (!isSeenAnywhere(game, house)) continue;
+    const { width: houseWidth, depth } = sizeOfHouse(house);
+    drawMarker(house.left + houseWidth / 2, house.top + depth / 2, String(house.number + 1), PLAYER);
+  }
   const { exit, player } = game;
   if (isSeen(exit.x, exit.y)) drawMarker(exit.x, exit.y, "▪", game.liftPowered ? FUSE : DOOR);
 
   const quarterTurns = Math.round(player.angle / (Math.PI / 2)) & 3;
   drawMarker(player.x, player.y, PLAYER_ARROWS[quarterTurns], PLAYER);
+}
+
+/* The player has seen one of the walls of this house. */
+function isSeenAnywhere({ seenTiles }: Game, house: House): boolean {
+  const { left, top } = house;
+  const { width, depth } = sizeOfHouse(house);
+  for (let y = top; y < top + depth; y++) {
+    for (let x = left; x < left + width; x++) {
+      if (seenTiles.has(y * 1000 + x)) return true;
+    }
+  }
+  return false;
 }

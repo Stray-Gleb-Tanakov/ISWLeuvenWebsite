@@ -5,6 +5,7 @@
 
 import { project, rowAtHeight, type Camera } from "./camera";
 import { normalizeAngle } from "./geometry";
+import { estateOf, faceOf, paintHouseFront } from "./houseFront";
 import { iceColor } from "./iceView";
 import { isInside, isSolid, tileIndex } from "./level";
 import { COLUMNS, ROWS, type Color } from "./screen";
@@ -13,9 +14,10 @@ import { hazeOf, moonOpening, paletteOf, type SnowPalette } from "./snowPalette"
 import { sightDistance } from "./snowSight";
 import { hasFallingFold, triangleAt, type Triangle } from "./terrain";
 import { lightOfTile } from "./torch";
-import { hashTile, paintConcrete, paintFlats, SNOW } from "./walls";
+import { paintFarHouse, paintKiosk, roadColor } from "./streetView";
+import { hashTile, paintConcrete, SNOW } from "./walls";
 import { acrossTile, paintWallAt, type Ray, type WorldView } from "./world";
-import { SNOW_FLOOR } from "./specialConfig";
+import { PANELKI, SNOW_FLOOR } from "./specialConfig";
 
 const MAX_TILES = 80;
 const SKY_DEPTH = 1e6;
@@ -118,6 +120,7 @@ function distanceToFold(camera: Camera, { directionX, directionY, tileX, tileY }
 }
 
 /* How much of the light comes from the side, and how much from above. */
+const HOUSE_LIGHT = 1.45;
 const LIGHT_SIDE = 0.72;
 const LIGHT_UP = 0.62;
 
@@ -161,7 +164,12 @@ function drawTriangle(
   /* Only heaters are bright enough to colour the snow. */
   const warmth = Math.max(0, ray.roomLight - SNOW_FLOOR.moonlight);
   const snowColor = mixColor(SNOW, HEATER_LIGHT, Math.min(0.45, warmth * 1.4));
-  const isIce = game.level.surfaces[tileIndex(game.level, ray.tileX, ray.tileY)] === "ice";
+  const surface = game.level.surfaces[tileIndex(game.level, ray.tileX, ray.tileY)];
+  const isSnow = surface !== "ice" && surface !== "road";
+  const groundColor = (x: number, y: number) => {
+    if (surface === "ice") return iceColor(x, y, game.snow?.iceCrack ?? 0, game.time);
+    return surface === "road" ? roadColor(x, y) : snowColor;
+  };
   for (let row = top; row < bottom; row++) {
     const below = row + 0.5 - camera.horizon + rise * camera.rowsPerTile;
     const exact = ((camera.z - base) * camera.rowsPerTile) / below;
@@ -169,8 +177,8 @@ function drawTriangle(
     const cell = row * COLUMNS + column;
     const x = camera.x + ray.directionX * distance;
     const y = camera.y + ray.directionY * distance;
-    const texture = distance < 9 && !isIce ? snowTexture(view, x, y, distance) : 1;
-    const color = isIce ? iceColor(x, y, game.snow?.iceCrack ?? 0, game.time) : snowColor;
+    const texture = distance < 9 && isSnow ? snowTexture(view, x, y, distance) : 1;
+    const color = groundColor(x, y);
     /* Never brighter than white, or the shapes disappear. */
     const shine = Math.min(MAX_SHINE, light.at(cell, distance, ray.roomLight) * brightness);
     const lit = shine * texture;
@@ -228,11 +236,19 @@ function drawBlock(
   const air = paletteOf(game).fog;
   const { tileX, tileY } = ray;
   const surface = game.level.surfaces[tileIndex(game.level, tileX, tileY)];
+  const direction = { x: ray.directionX, y: ray.directionY };
+  const face =
+    surface === "house"
+      ? faceOf(estateOf(game), { x: tileX, y: tileY }, direction, ray.isVerticalSide)
+      : null;
+  const isLitHouse = face !== null || surface === "kiosk";
+  const isKioskWindow = ray.isVerticalSide && ray.directionY > 0;
   const paintAt = (rowHeight: number) => {
     const belowTop = height - rowHeight;
+    if (face) return paintHouseFront(estateOf(game), face, across, belowTop, game.time);
+    if (surface === "farHouse") return paintFarHouse(across, belowTop);
+    if (surface === "kiosk") return paintKiosk(tileX, isKioskWindow, across, belowTop);
     if (surface === "concrete") return paintConcrete(across, belowTop, game.liftPowered);
-    if (surface === "flats") return paintFlats({ tileX, tileY, across, belowTop }, true);
-    if (surface === "darkFlats") return paintFlats({ tileX, tileY, across, belowTop }, false);
     return paintWallAt(view, ray, side, across, rowHeight);
   };
   for (let row = top; row < bottom; row++) {
@@ -248,10 +264,13 @@ function drawBlock(
       screen.draw(column, row, "█", mixWithFog(SNOW, 0.9 * lit, fog, air));
       continue;
     }
-    const brightness = paint.brightness * lit * (ray.isVerticalSide ? 0.72 : 1);
+    const sideLight = ray.isVerticalSide ? 0.72 : 1;
+    const brightness = paint.brightness * lit * (isLitHouse ? HOUSE_LIGHT : sideLight);
     /* Behind a full block there is no darker paper, or it would show around every snowflake. */
     const paper = paint.glyph === "█" ? 1 : 0.5;
-    const color = mixWithFog(paint.color, brightness, fog, air);
+    /* A light in a window can be seen from far away. */
+    const fogInFront = isLitHouse && paint.glows ? fog * PANELKI.windowFog : fog;
+    const color = mixWithFog(paint.color, brightness, fogInFront, air);
     screen.draw(column, row, paint.glyph, color, 1, paper);
   }
   return Math.min(bottom, top);
@@ -354,7 +373,7 @@ function drawFallingSnow(view: SnowView) {
   if (!game.snow) return;
   const { time } = game;
   const { wind, shelter } = game.snow;
-  const isStorm = game.special === "snow";
+  const isStorm = game.special === "snow" || game.special === "panelki";
   const share = isCalm || !isStorm ? CALM_FLAKES / FLAKES : 0.08 + wind.strength * 0.92;
   const count = Math.floor(FLAKES * share);
   /* How fast the snow crosses the screen from left to right. */

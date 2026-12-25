@@ -3,6 +3,7 @@
 import { stopHunting, updateUnawareRobot } from "./awareness";
 import { updateCrawler, updateMouse } from "./biters";
 import { AWARENESS, ROBOTS, delayMultiplier } from "./config";
+import { updateCaller, updateKettle, updateRadiator } from "./coldRobots";
 import { updateDialUp } from "./dialUp";
 import { damagePlayer, explode, pushPlayer } from "./damage";
 import {
@@ -24,6 +25,7 @@ import { updateOff } from "./off";
 import { chestOf } from "./player";
 import { angleToChase, scaleDamage, shoot, walk, type View } from "./robotActions";
 import { applyPush, moveRobot, robotCentre, updateRobotHeight } from "./robotBody";
+import { updateAuger, updatePlow } from "./snowRobots";
 import { isArena } from "./spawn";
 import { huntAsYesterday, repeatYesterday } from "./yesterday";
 import type { Game, Robot, RobotKind } from "./types";
@@ -67,7 +69,8 @@ export function updateRobot(game: Game, robot: Robot, seconds: number) {
   const distance = distanceBetween(robot, game.player);
   const angle = angleTo(robot, game.player);
   if (robot.kind === "firewall") turnFirewall(robot, angle, seconds);
-  else robot.facing = angle;
+  /* A snowplow turns by itself, and slowly. */
+  else if (robot.kind !== "plow") robot.facing = angle;
   if (robot.kind === "nexus") {
     updateNexus(game, robot, seconds);
     return;
@@ -94,6 +97,7 @@ export function updateRobot(game: Game, robot: Robot, seconds: number) {
 
 /* Robots that can't be seen in the dark can at least be heard. */
 const STEP_SOUND_RANGE = 9;
+const ENGINE_SOUND_RANGE = 15;
 const STEP_INTERVALS: Partial<Record<RobotKind, number>> = {
   sweeper: 0.5,
   walker: 0.55,
@@ -101,11 +105,16 @@ const STEP_INTERVALS: Partial<Record<RobotKind, number>> = {
   mouse: 0.6,
   firewall: 0.6,
   echo: 0.34,
+  auger: 0.22,
+  plow: 0.3,
+  kettle: 0.24,
+  radiator: 0.5,
 };
 
 function makeStepSounds(game: Game, robot: Robot, distance: number, seconds: number) {
   const interval = STEP_INTERVALS[robot.kind];
-  if (!interval || distance > STEP_SOUND_RANGE) return;
+  const range = robot.kind === "plow" ? ENGINE_SOUND_RANGE : STEP_SOUND_RANGE;
+  if (!interval || distance > range) return;
   const steps = Math.floor(robot.age / interval);
   const stepsBefore = Math.floor((robot.age - seconds) / interval);
   if (steps === stepsBefore) return;
@@ -141,6 +150,16 @@ function hunt(game: Game, robot: Robot, view: View, seconds: number) {
       return updateProjector(game, robot, view, seconds);
     case "echo":
       return huntAsYesterday(game, robot, view, seconds);
+    case "auger":
+      return updateAuger(game, robot, view, seconds);
+    case "plow":
+      return updatePlow(game, robot, view, seconds);
+    case "caller":
+      return updateCaller(game, robot, view, seconds);
+    case "kettle":
+      return updateKettle(game, robot, view, seconds);
+    case "radiator":
+      return updateRadiator(game, robot, view, seconds);
   }
 }
 
@@ -279,7 +298,8 @@ function separatePair(game: Game, first: Robot, second: Robot) {
 }
 
 function canBePushed(robot: Robot): boolean {
-  if (robot.kind === "walker") return robot.awareness !== "asleep";
+  const isFurniture = robot.kind === "walker" || robot.kind === "radiator";
+  if (isFurniture) return robot.awareness !== "asleep";
   const isFixed = ROBOTS[robot.kind].speed === 0;
   return !isFixed && !["nexus", "night", "off", "heap"].includes(robot.kind);
 }

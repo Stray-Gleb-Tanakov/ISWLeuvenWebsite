@@ -7,7 +7,9 @@ import { ceilingAt, floorAt, isVoid } from "./level";
 import { isFreeFalling, matchHeight } from "./shaft";
 import type { Game, Point3, Robot } from "./types";
 
-/* How fast a drone goes up and down, in tiles per second. */
+export const isFlying = ({ kind }: Robot) => kind === "drone" || kind === "caller";
+
+/* How fast a flying robot goes up and down, in tiles per second. */
 const DRONE_CLIMB_SPEED = 2.4;
 
 export function robotBody(robot: Robot): BodySize {
@@ -32,7 +34,7 @@ const LOOK_AHEAD = 0.5;
 export function walkSafely(game: Game, robot: Robot, angle: number, distance: number): boolean {
   const aheadX = robot.x + Math.cos(angle) * LOOK_AHEAD;
   const aheadY = robot.y + Math.sin(angle) * LOOK_AHEAD;
-  const canFly = robot.kind === "drone" || isFreeFalling(game);
+  const canFly = isFlying(robot) || isFreeFalling(game);
   const wouldFall = !canFly && isVoid(game.level, aheadX, aheadY);
   if (wouldFall || waitsForDoor(game, aheadX, aheadY)) return true;
   return moveRobot(game, robot, angle, distance);
@@ -53,16 +55,17 @@ export function updateRobotHeight(game: Game, robot: Robot, seconds: number) {
     matchHeight(game, robot, seconds);
     return;
   }
-  if (robot.kind !== "drone") {
+  if (!isFlying(robot)) {
     applyGravity(game.level, robot, robotBody(robot), PLAYER.gravity, seconds);
     return;
   }
   const isOverVoid = isVoid(game.level, robot.x, robot.y);
   const floor = isOverVoid ? robot.z : floorAt(game.level, robot.x, robot.y);
-  const hover = isOverVoid ? floor : floor + ROBOTS.drone.floats;
+  const { floats, height } = ROBOTS[robot.kind];
+  const hover = isOverVoid ? floor : floor + floats;
   const isHunting = robot.awareness === "hunting";
-  const wanted = isHunting ? Math.max(hover, game.player.z + ROBOTS.drone.floats) : hover;
-  const highest = ceilingAt(game.level, robot.x, robot.y) - ROBOTS.drone.height;
+  const wanted = isHunting ? Math.max(hover, game.player.z + floats) : hover;
+  const highest = ceilingAt(game.level, robot.x, robot.y) - height;
   const maxChange = DRONE_CLIMB_SPEED * seconds;
   const change = Math.min(wanted, highest) - robot.z;
   robot.z += Math.max(-maxChange, Math.min(maxChange, change));

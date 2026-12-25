@@ -4,7 +4,9 @@
      k  black        w  steel                     space  see-through
      r a g c p e  lamps: red, amber, green, cyan, pink, white */
 
+import * as houseDrawings from "./houseDrawings";
 import * as drawings from "./propDrawings";
+import * as winter from "./winterDrawings";
 import type { Color } from "./screen";
 import type { ItemKind, Prop, RobotKind } from "./types";
 
@@ -785,6 +787,20 @@ export const ROBOT_SPRITES: Record<RobotKind, Sprite> = {
     [...VENDING_TOP, ...VENDING_FLAP_SHUT, ...VENDING_BOTTOM],
     [...VENDING_TOP, ...VENDING_FLAP_OPEN, ...VENDING_BOTTOM],
   ),
+  auger: createSprite([92, 118, 140], 0.62, 1.1, winter.AUGER, winter.AUGER_TURNED),
+  /* The second picture is its back. */
+  plow: createSprite([222, 122, 38], 1.75, 1.1, winter.PLOW, winter.PLOW_BACK),
+  caller: createSprite([92, 100, 116], 0.52, 0.56, winter.CALLER, winter.CALLER_TURNED),
+  kettle: createSprite([188, 50, 46], 0.58, 0.5, winter.KETTLE, winter.KETTLE_STEPPING),
+  /* Asleep, standing and walking. */
+  radiator: createSprite(
+    [176, 172, 160],
+    0.6,
+    0.7,
+    winter.RADIATOR_ASLEEP,
+    winter.RADIATOR_STANDING,
+    winter.RADIATOR_WALKING,
+  ),
   /* The third picture is its back. */
   firewall: createSprite(
     [186, 86, 58],
@@ -972,7 +988,8 @@ export const LOCKER_OPEN_SPRITE = createSprite(LOCKER_COLOR, 0.62, 0.86, [
 export const TERMINAL_SPRITE = createSprite([112, 122, 112], 0.62, 0.92, TERMINAL, DEAD_TERMINAL);
 export const PROP_SPRITES: Record<Prop["kind"], Sprite> = {
   laptop: createSprite([120, 124, 132], 0.62, 0.42, LAPTOP),
-  chair: createSprite([110, 74, 52], 0.5, 0.72, CHAIR),
+  /* Half as high as the player, or a bit less. */
+  chair: createSprite([110, 74, 52], 0.32, 0.42, CHAIR),
   flowers: createSprite([150, 156, 164], 0.36, 0.4, FLOWERS),
   cake: createSprite([236, 214, 178], 0.5, 0.36, CAKE),
   mug: createSprite([170, 176, 184], 0.22, 0.18, MUG),
@@ -1005,6 +1022,14 @@ export const PROP_SPRITES: Record<Prop["kind"], Sprite> = {
     drawings.SWORD_IN_STONE,
     drawings.EMPTY_STONE,
   ),
+  hallDoor: createSprite([112, 88, 70], 0.95, 1, drawings.HOME_DOOR),
+  radiator: createSprite([176, 172, 160], 0.6, 0.3, houseDrawings.RADIATOR),
+  stove: createSprite([150, 152, 152], 0.44, 0.5, houseDrawings.STOVE, houseDrawings.COLD_STOVE),
+  kitchenTable: createSprite([176, 74, 62], 0.68, 0.36, houseDrawings.KITCHEN_TABLE),
+  key: createSprite([255, 186, 66], 0.2, 0.4, houseDrawings.KEY),
+  swing: createSprite([86, 128, 150], 1.4, 0.95, houseDrawings.SWING, houseDrawings.SWING_BACK),
+  birch: createSprite([206, 214, 222], 1.7, 3.7, houseDrawings.BIRCH),
+  sled: createSprite([150, 112, 74], 0.42, 0.14, houseDrawings.SLED),
 };
 export const STAIRS_SPRITE = createSprite([120, 128, 138], 1.05, 1.36, drawings.STAIRS);
 /* NEXUS is smaller when he isn't angry. */

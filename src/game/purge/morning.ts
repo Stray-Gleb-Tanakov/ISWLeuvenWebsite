@@ -3,13 +3,14 @@
    end it: their own front door, the door they came out of, and the doorbell. But nobody answers that,
    until the player knows whose name is on it. */
 
+import { buildHouse, createHouse, SECTION_WIDTH, type HousePlan } from "./blocks";
+import { createSleepingFlats, HOME as HOME_ADDRESS, NEXT_HOME } from "./flats";
 import { createRandom, distanceBetween } from "./geometry";
-import { setTile, tileIndex, type Level } from "./level";
 import { secondsToRead } from "./quietFloor";
 import { buildBunker, createSnow, createSnowTiles, flatten } from "./snowLevel";
 import { createTerrain, type Terrain } from "./terrain";
-import type { Ending, Game, Morning, Point, Prop } from "./types";
-import { FLATS, MORNING } from "./specialConfig";
+import type { Ending, Estate, Game, Morning, Point, Prop } from "./types";
+import { MORNING, PANELKI } from "./specialConfig";
 
 const WIDTH = 112;
 const HEIGHT = 44;
@@ -18,13 +19,6 @@ const BUS_STOP: Point = { x: 54.5, y: 22.5 };
 export const HOME: Point = { x: 91.5, y: 22.5 };
 export const DOORBELL: Point = { x: 91.9, y: 25.4 };
 
-/* Apartment blocks, in tiles. The first one is home. */
-const BLOCKS = [
-  { left: 93, top: 9, width: 3, height: 28 },
-  { left: 66, top: 5, width: 16, height: 3 },
-  { left: 70, top: 37, width: 16, height: 3 },
-];
-
 export function setUpMorning(game: Game) {
   const terrain = createSoftHills(game.levelSeed);
   for (const place of [DOOR, BUS_STOP, HOME]) flatten(terrain, place, 4);
@@ -32,7 +26,8 @@ export function setUpMorning(game: Game) {
   level.light.fill(MORNING.light);
   /* The same door as in the storm, seen from the other side of the night. */
   buildBunker(level, DOOR, "east");
-  buildFlats(level, hasNobodyLeft(game));
+  const estate = createEstate(game);
+  for (const house of estate.houses) buildHouse(level, house);
   game.level = level;
   game.exit = { x: Math.floor(DOOR.x), y: Math.floor(DOOR.y) };
   Object.assign(game.player, { x: DOOR.x + 1.6, y: DOOR.y, angle: 0, torchOn: false });
@@ -40,6 +35,7 @@ export function setUpMorning(game: Game) {
   game.snow = createSnow(game, [], []);
   Object.assign(game.snow.bus, { comesAt: Infinity });
   game.morning = {
+    estate,
     lines: writeStory(game),
     told: 0,
     rings: 0,
@@ -49,20 +45,18 @@ export function setUpMorning(game: Game) {
   };
 }
 
-/* The roof is straight, also where the ground isn't. */
-function buildFlats(level: Level, isDark: boolean) {
-  for (const { left, top, width, height } of BLOCKS) {
-    const middle = tileIndex(level, left + width / 2, top + height / 2);
-    const roof = level.floors[middle] + FLATS.floors * FLATS.floorHeight;
-    for (let y = top; y < top + height; y++) {
-      for (let x = left; x < left + width; x++) {
-        const index = tileIndex(level, x, y);
-        setTile(level, x, y, "#");
-        level.floors[index] = roof;
-        level.surfaces[index] = isDark ? "darkFlats" : "flats";
-      }
-    }
-  }
+/* The same house as in the storm, with the front door at the end of the road. The other two are only on
+   the way. */
+function createEstate(game: Game): Estate {
+  const home = game.isNewHere ? NEXT_HOME : HOME_ADDRESS;
+  const { house, entrance } = home;
+  const doorOffset = (entrance + 0.5) * SECTION_WIDTH;
+  const plans: HousePlan[] = [
+    { number: house, left: 93, top: HOME.y - doorOffset, front: "west" },
+    { number: (house + 1) % PANELKI.houses, left: 62, top: 4, front: "south" },
+    { number: (house + 2) % PANELKI.houses, left: 66, top: 37, front: "north" },
+  ];
+  return { houses: plans.map(createHouse), flats: createSleepingFlats(home, !hasNobodyLeft(game)) };
 }
 
 /* Low and round, higher at the edges. Walking home shouldn't be hard. */
@@ -91,7 +85,6 @@ function placeProps(): Prop[] {
     /* Its shift is over. */
     { kind: "nightShift", x: BUS_STOP.x - 2.6, y: BUS_STOP.y + 0.9 },
     { kind: "mug", x: BUS_STOP.x - 2.1, y: BUS_STOP.y + 1.2 },
-    { kind: "homeDoor", x: HOME.x + 1.2, y: HOME.y },
     { kind: "doorbell", x: DOORBELL.x + 0.8, y: DOORBELL.y },
   ];
   for (let x = 20; x < 86; x += 13) props.push({ kind: "pole", x: x + 0.5, y: DOOR.y - 3 });

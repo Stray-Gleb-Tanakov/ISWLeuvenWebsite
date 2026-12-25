@@ -3,7 +3,9 @@
 import { playArchiveSound } from "./archiveSounds";
 import { CENTRED, playNoise, playTone, softer, type SoundPosition } from "./audio";
 import { angleTo, distanceBetween } from "./geometry";
+import { playHouseSound } from "./houseSounds";
 import { isOnIce } from "./ice";
+import { surfaceAt } from "./level";
 import { playLiftSound } from "./liftSounds";
 import {
   playBusStep,
@@ -12,10 +14,13 @@ import {
   playIceStep,
   playSnowStep,
 } from "./snowSounds";
+import { playStreetSound } from "./streetSounds";
 import type { Ending, Game, GameEvent, Point, RobotKind, WeaponId } from "./types";
 import { BUS } from "./specialConfig";
+import { playWinterSound } from "./winterSounds";
 
 const HEARING_RANGE = 16;
+const CAR_HEARING_RANGE = 45;
 
 export function playEventSounds(game: Game) {
   for (const event of game.events) {
@@ -23,6 +28,9 @@ export function playEventSounds(game: Game) {
     const place = (source: Point) => positionOf(game, source);
     if (game.stuckLift) playLiftSound(event, place);
     playArchiveSound(event, place);
+    if (game.panelki) playHouseSound(event, place);
+    if (game.snow) playWinterSound(event, place);
+    playStreetSound(event, place, (source) => farPositionOf(game, source, CAR_HEARING_RANGE));
   }
 }
 
@@ -446,6 +454,12 @@ function playVentRattle(position: SoundPosition) {
 /* What the player hears of robots they can't see. */
 function playRobotSteps(kind: RobotKind, position: SoundPosition) {
   switch (kind) {
+    /* These are in winterSounds.ts. */
+    case "auger":
+    case "plow":
+    case "kettle":
+    case "radiator":
+      return;
     case "crawler":
       return playNoise({
         from: 3400,
@@ -485,9 +499,10 @@ function playAlarm() {
 }
 
 function playStep(game: Game, loudness: number) {
-  if (!game.snow) playFootstep(loudness);
-  else if (isOnIce(game)) playIceStep(loudness);
-  else playSnowStep(loudness);
+  const { level, player } = game;
+  if (isOnIce(game)) playIceStep(loudness);
+  else if (surfaceAt(level, player.x, player.y) === "snow") playSnowStep(loudness);
+  else playFootstep(loudness);
 }
 
 /* Up a flight of stairs, a bit further away with every step. */

@@ -14,18 +14,28 @@ import {
 import { terminalInReach } from "@/game/purge/commands";
 import { KEYS } from "@/game/purge/controls";
 import { canDecideAboutNexus } from "@/game/purge/game";
+import { entranceOf, houseOf } from "@/game/purge/flats";
 import { angleTo, distanceBetween, normalizeAngle } from "@/game/purge/geometry";
 import { heapName } from "@/game/purge/heap";
+import { isWarmHere } from "@/game/purge/indoors";
+import { flatInReach } from "@/game/purge/knocking";
 import { isDecoy } from "@/game/purge/off";
 import { lockerInReach, maxDashes } from "@/game/purge/player";
 import { phoneInReach } from "@/game/purge/phones";
 import { canGoBack, canGoHome, canRing } from "@/game/purge/morning";
+import {
+  canGoOutside,
+  canTakeKey,
+  currentStorey,
+  isAtBlockLift,
+  panelkiObjective,
+  stairwellInReach,
+} from "@/game/purge/panelki";
 import { isPeaceful } from "@/game/purge/peace";
 import { canInterruptStory } from "@/game/purge/quietFloor";
 import { isAtGenerator, isOutOfReach, snowObjective } from "@/game/purge/snowPlaces";
 import type { Game, Player, Robot } from "@/game/purge/types";
 import { canGuessNumber, canPullSword } from "@/game/purge/vault";
-import { isNearHeater } from "@/game/purge/weather";
 
 const LOW_HEALTH = 30;
 /* Clockwise, starting straight ahead. */
@@ -67,6 +77,13 @@ const PurgeHud = ({ game, line, announcement, keyLabel }: PurgeHudProps) => (
         {line.startsWith("[") ? line : `[ISW-Chan] ${line}`}
       </p>
     )}
+    {game.status !== "dead" && <LivingHud {...{ game, announcement, keyLabel }} />}
+  </div>
+);
+
+/* Everything that nobody needs any more once they're lying on the floor. */
+const LivingHud = ({ game, announcement, keyLabel }: Omit<PurgeHudProps, "line">) => (
+  <>
     <Objective game={game} />
     <BossHealth game={game} keyLabel={keyLabel} />
     {announcement && (
@@ -87,7 +104,7 @@ const PurgeHud = ({ game, line, announcement, keyLabel }: PurgeHudProps) => (
         <TerminalConsole game={game} />
       </div>
     )}
-  </div>
+  </>
 );
 
 /* Her face, for as long as she can see the player. */
@@ -97,9 +114,18 @@ const ChanBox = ({ game }: { game: Game }) => {
   return game.story.isDark ? null : <ChanReaction game={game} />;
 };
 
+function addressOf(stairwell: number): string {
+  return `house ${houseOf(stairwell) + 1}, entrance ${entranceOf(stairwell) + 1}`;
+}
+
 /* Where the player is. An arrow means that they are on their way out. */
-function placeName({ special, floor, wayUp }: Game): string {
+function placeName(game: Game): string {
+  const { special, floor, wayUp, panelki } = game;
   if (special === "lift") return "between floors";
+  if (panelki) {
+    if (panelki.stairwell === null) return "courtyard";
+    return `${addressOf(panelki.stairwell)}, floor ${currentStorey(game) + 1}`;
+  }
   return `floor ${floor + 1}/${NEXUS_FLOOR + 1}${wayUp ? " ↑" : ""}`;
 }
 
@@ -107,7 +133,8 @@ const Objective = ({ game }: { game: Game }) => {
   if (isPeaceful(game)) return null;
   const isSearching = game.fusesNeeded > 0 && !game.liftPowered;
   /* In the snow the player has to find the way by themselves. */
-  const hasArrow = game.liftPowered && game.special !== "snow" && game.special !== "lift";
+  const isWithoutArrow = ["snow", "panelki", "lift"].includes(game.special ?? "");
+  const hasArrow = game.liftPowered && !isWithoutArrow;
   return (
     <div className="absolute top-[3%] right-[2%] text-right bg-black/50 px-2 py-0.5">
       <p className="text-[0.75em] text-muted-foreground">
@@ -119,6 +146,7 @@ const Objective = ({ game }: { game: Game }) => {
         </p>
       )}
       {game.special === "snow" && <p className="text-sky-200">{snowObjective(game)}</p>}
+      {game.panelki && <p className="text-sky-200">{panelkiObjective(game)}</p>}
       {hasArrow && (
         <p className="text-amber-300">
           {game.wayUp ? "stairs" : "lift"} {directionToExit(game)}
@@ -194,9 +222,23 @@ function actionHint(game: Game, useKey: string): string | null {
   if (canGoBack(game)) return `[${useKey}] go back in`;
   if (canInterruptStory(game)) return `[${useKey}] interrupt her`;
   if (isAtGenerator(game)) return `[${useKey}] pull the cord`;
+  if (game.panelki) return panelkiHint(game, useKey);
   if (phoneInReach(game)) return `[${useKey}] pick up`;
   if (terminalInReach(game)) return `[${useKey}] type something`;
   return lockerInReach(game) ? `[${useKey}] open` : null;
+}
+
+function panelkiHint(game: Game, useKey: string): string | null {
+  const stairwell = stairwellInReach(game);
+  if (stairwell !== null) return `[${useKey}] go in: ${addressOf(stairwell)}`;
+  if (canGoOutside(game)) return `[${useKey}] go outside`;
+  if (canTakeKey(game)) return `[${useKey}] take the key`;
+  const flat = flatInReach(game);
+  if (flat && !game.panelki!.talk) {
+    const isOwn = flat.kind === "home" && !game.isNewHere;
+    return `[${useKey}] knock${isOwn ? " on your own door" : ""}`;
+  }
+  return isAtBlockLift(game) ? `[${useKey}] take the lift` : null;
 }
 
 const Condition = ({ game, keyLabel }: GameAndKeys) => {
@@ -215,7 +257,7 @@ const Condition = ({ game, keyLabel }: GameAndKeys) => {
     <div className="absolute bottom-[3%] left-[2%]">
       <Stealth game={game} />
       <Battery player={player} torchKey={keyLabel(KEYS.torch)} />
-      {game.snow && <Cold cold={game.snow.cold} isWarm={isNearHeater(game)} />}
+      {game.snow && <Cold cold={game.snow.cold} isWarm={isWarmHere(game)} />}
       <p className={isLow ? "text-red-400" : "text-green-300"}>
         <span className="text-[2em] font-bold">{Math.ceil(player.health)}</span> health
       </p>

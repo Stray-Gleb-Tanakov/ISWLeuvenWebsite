@@ -12,7 +12,7 @@ import {
 import { dialUpHears } from "./dialUp";
 import { floorAt } from "./level";
 import { chestOf } from "./player";
-import { robotCentre, walkSafely } from "./robotBody";
+import { isFlying, robotCentre, walkSafely } from "./robotBody";
 import { isRoomLit, isTorchWorking } from "./torch";
 import type { Game, Point, Robot } from "./types";
 
@@ -157,7 +157,7 @@ function pickPatrolGoal(game: Game, robot: Robot): Point | null {
   };
   /* Robots on patrol stay on their own floor, so they don't walk off balconies. */
   const isSameHeight = Math.abs(floorAt(game.level, goal.x, goal.y) - robot.z) < 0.7;
-  return isSameHeight || robot.kind === "drone" ? goal : null;
+  return isSameHeight || isFlying(robot) ? goal : null;
 }
 
 /* The sound of a footstep, 0 when crouching. */

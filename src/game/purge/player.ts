@@ -13,7 +13,8 @@ import {
 import { updateHook } from "./hook";
 import { meetIntern } from "./intern";
 import { isOnIce } from "./ice";
-import { ceilingAt, floorAt, isSolid } from "./level";
+import { isInHouse } from "./indoors";
+import { ceilingAt, floorAt, isSolid, surfaceAt } from "./level";
 import { floatInShaft, isFreeFalling } from "./shaft";
 import { isSliding, slideDownhill } from "./sliding";
 import { createRobot, dropItem } from "./spawn";
@@ -140,11 +141,14 @@ function accelerationOf(game: Game): number {
 }
 
 /* Nobody runs on the quiet floor, or through deep snow. */
-function walkingSpeed({ player, special, snow }: Game): number {
+function walkingSpeed(game: Game): number {
+  const { player, special, snow } = game;
   if (player.crouching) return PLAYER.crouchSpeed;
   if (special === "quiet") return PLAYER.quietSpeed;
   if (special === "morning") return MORNING.walkingSpeed;
-  return snow ? PLAYER.runSpeed * SNOW_FLOOR.walkingSpeed : PLAYER.runSpeed;
+  const isOnRoad = surfaceAt(game.level, player.x, player.y) === "road";
+  const isInSnow = snow !== null && !isInHouse(game) && !isOnRoad;
+  return isInSnow ? PLAYER.runSpeed * SNOW_FLOOR.walkingSpeed : PLAYER.runSpeed;
 }
 
 function targetSpeed(game: Game, input: Input) {

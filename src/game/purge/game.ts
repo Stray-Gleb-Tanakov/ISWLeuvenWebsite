@@ -23,10 +23,12 @@ import {
   distanceBetween,
 } from "./geometry";
 import { updateDog } from "./dog";
+import { updateDying } from "./dying";
 import { updateHazards } from "./hazards";
 import { updateIntern } from "./intern";
 import { floorAt, isSolid, isVoid, updateLifts } from "./level";
 import { createArena } from "./levelGenerator";
+import { canKnock, knock } from "./knocking";
 import { updateMetalDoors } from "./metalDoors";
 import { applyLastEnding, cameWithIntern, dayAfter, isSomebodyElse } from "./lastEnding";
 import { applyLessons } from "./lessons";
@@ -34,6 +36,15 @@ import { tellNexusToSit } from "./nexus";
 import { spawnNightShift } from "./nightShift";
 import { createNotes, updateNotes, watchPlayer } from "./notes";
 import { canGoBack, canGoHome, canRing, goBack, goHome, ringBell, updateMorning } from "./morning";
+import {
+  canGoOutside,
+  canTakeKey,
+  goInside,
+  goOutside,
+  isAtBlockLift,
+  stairwellInReach,
+  takeKey,
+} from "./panelki";
 import { isPeaceful } from "./peace";
 import { answerPhone, phoneInReach, updatePhones } from "./phones";
 import {
@@ -175,6 +186,7 @@ export function createGame(
     stuckLift: null,
     shaft: null,
     snow: null,
+    panelki: null,
     heap: null,
     vault: null,
     morning: null,
@@ -193,6 +205,7 @@ export function createGame(
     missStreak: 0,
     hitStreak: 0,
     killer: null,
+    bodyFall: null,
     sparedNexus: false,
     ending: null,
     knowsHerName: knowsHerName && !isNewHere,
@@ -206,6 +219,7 @@ export function createGame(
 }
 
 export function updateGame(game: Game, playerInput: Input, seconds: number) {
+  if (game.status === "dead") updateDying(game, seconds);
   if (game.status !== "playing") return;
   const input = allowedInput(game, playerInput);
   const eventsBefore = game.events.length;
@@ -317,7 +331,7 @@ function handleButtons(game: Game, input: Input, seconds: number) {
   if (pressed("throwBlade")) throwBlade(game);
   if (pressed("sudo") && player.sudoReady) useSudo(game);
   if (pressed("sit") && nexus && canSit(game, nexus)) tellNexusToSit(game, nexus);
-  if (pressed("use")) {
+  if (pressed("use") && !useInPanelki(game)) {
     const locker = lockerInReach(game);
     const terminal = terminalInReach(game);
     const phone = phoneInReach(game);
@@ -332,6 +346,18 @@ function handleButtons(game: Game, input: Input, seconds: number) {
     else if (terminal) openTerminal(game, terminal);
     else if (locker) openLocker(game, locker);
   }
+}
+
+/* Returns false if there is nothing to use there. */
+function useInPanelki(game: Game): boolean {
+  const stairwell = stairwellInReach(game);
+  if (stairwell !== null) goInside(game, stairwell);
+  else if (canGoOutside(game)) goOutside(game);
+  else if (canTakeKey(game)) takeKey(game);
+  else if (canKnock(game)) knock(game);
+  else if (isAtBlockLift(game)) game.events.push({ type: "blockLiftRefused" });
+  else return false;
+  return true;
 }
 
 function canSit(game: Game, nexus: Robot): boolean {

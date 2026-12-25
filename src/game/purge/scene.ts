@@ -8,6 +8,8 @@ import { PHONE } from "./config";
 import type { Effects, Particle } from "./effects";
 import { castRay } from "./geometry";
 import { canHook } from "./hook";
+import { dyingView } from "./dying";
+import { isOutside } from "./indoors";
 import { floorAt } from "./level";
 import { isPeaceful } from "./peace";
 import { robotCentre } from "./robotBody";
@@ -23,12 +25,14 @@ import {
   type SpriteOptions,
 } from "./sceneSprites";
 import { CELL_HEIGHT, CELL_WIDTH, COLUMNS, ROWS, type Color, type Screen } from "./screen";
+import { closeEyes, rollScreen } from "./screenRoll";
 import { tiltScreen } from "./screenTilt";
 import { drawScreenTint } from "./screenTint";
 import { isPointingRight } from "./snowman";
 import { paletteOf } from "./snowPalette";
 import { fogAt, mixWithFog, drawSnowfield } from "./snowView";
 import { isArena } from "./spawn";
+import { carSprite } from "./streetView";
 import {
   BLADE_SPRITE,
   ITEM_SPRITES,
@@ -95,10 +99,13 @@ export function drawScene(screen: Screen, game: Game, effects: Effects) {
     drawHyperBeam(screen, camera, end, timeLeft, effects.reducedMotion);
   }
   tiltScreen(screen, (leanSideways(game, effects) * CELL_WIDTH) / CELL_HEIGHT);
-  const hasPutWeaponAway = isPeaceful(game) && effects.weaponRaised === 0;
+  const dying = dyingView(game, effects.reducedMotion);
+  const hasPutWeaponAway = (isPeaceful(game) || dying !== null) && effects.weaponRaised === 0;
   if (!hasPutWeaponAway) drawWeapon(screen, game, effects);
-  drawCrosshair(view);
+  if (dying) rollScreen(screen, dying.roll);
+  else drawCrosshair(view);
   drawScreenTint(screen, game, effects);
+  if (dying) closeEyes(screen, dying.eyelids);
 }
 
 /* True if nothing of the level is in front of something this far away. */
@@ -186,6 +193,9 @@ function drawObjects(view: View) {
     addSprite(snowman, { ...SNOWMAN_SPRITE, rows: shownRows, bottom: onFloor(snowman) });
   }
   if (game.snow?.bus.isHere) addSprite(game.snow.bus, busSprite(game, game.snow));
+  if (game.panelki && isOutside(game)) {
+    for (const car of game.panelki.cars) addSprite(car, carSprite(game, car));
+  }
   for (const fan of game.fans) {
     if (fan.kind === "side") addSprite(fan.machine, ventilatorSprite(game, fan));
   }

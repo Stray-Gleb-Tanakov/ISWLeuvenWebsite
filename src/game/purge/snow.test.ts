@@ -123,8 +123,7 @@ describe("finding the way in", () => {
     expect(game.liftPowered).toBe(true);
     placePlayer(game, { x: game.exit.x + 0.5, y: game.exit.y + 0.5 });
     press(game, {});
-    expect(game.special).toBeNull();
-    expect(game.floor).toBe(2);
+    expect(game.special).toBe("panelki");
   });
 
   it("tells the player what they found, once", () => {
@@ -191,8 +190,7 @@ describe("finding the way in", () => {
       updateGame(game, testPlayer.play(game, FRAME), FRAME);
       game.events = [];
     }
-    expect(game.special).toBeNull();
-    expect(game.floor).toBe(2);
+    expect(game.special).toBe("panelki");
   });
 });
 

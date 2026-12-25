@@ -22,7 +22,7 @@ import {
   playSpark,
   playWind,
 } from "./novellaMusic";
-import { liftOf, pictureOf, preloadPictures } from "./novellaPictures";
+import { liftOf, pictureOf } from "./novellaPictures";
 import SnowedIn from "./SnowedIn";
 import VisitorAtTheDoor from "./VisitorAtTheDoor";
 import WallWriting from "./WallWriting";
@@ -74,7 +74,6 @@ const Novella = ({ story, facts, isCalm, onDone }: NovellaProps) => {
   const wasWhite = scenes[position.scene - 1]?.lines.some((seen) => seen.effect === "fade");
   const readShare = position.line / scene.lines.length;
   useMusic(scene.id, hasSeen("firework"));
-  useEffect(preloadPictures, []);
   useEffect(() => {
     if (line.effect) EFFECT_SOUNDS[line.effect]?.();
   }, [line]);

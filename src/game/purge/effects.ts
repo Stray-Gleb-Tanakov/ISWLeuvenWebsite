@@ -4,6 +4,8 @@ import { BEAM_TIME } from "./beamView";
 import { PLAYER, TURN } from "./config";
 import { distanceBetween } from "./geometry";
 import { isBlowing } from "./hazards";
+import { isOutside } from "./indoors";
+import { dyingView } from "./dying";
 import { isFreeFalling } from "./shaft";
 import { breathInTheCold, driftingSnow } from "./snowParticles";
 import { footprintKey } from "./snowView";
@@ -43,6 +45,7 @@ const AMBIENT_SPARKS_PER_SECOND = 0.7;
 const SPARK: Color = [255, 196, 90];
 const FIRE: Color = [255, 150, 60];
 const SMOKE: Color = [110, 100, 96];
+const STEAM: Color = [176, 184, 192];
 const STEEL_SPARK: Color = [220, 236, 255];
 const LIGHTNING: Color = [150, 225, 255];
 const DUST: Color = [220, 200, 150];
@@ -332,6 +335,40 @@ export class Effects {
         this.addShake(0.6);
         break;
       }
+      case "augerComesUp": {
+        const snow = { glyphs: "█▓■·", glows: true, duration: 1.1 };
+        this.addBurst(event, event.z + 0.2, { count: 60, speed: 4.6, color: SNOW, ...snow });
+        this.addShake(0.8);
+        break;
+      }
+      case "bodyFalls":
+        this.addShake(0.7);
+        break;
+      case "carHits":
+        this.addShake(2);
+        this.hurt = 1;
+        break;
+      case "plowCrashes":
+        this.addBurst(event, this.eyeHeight, {
+          count: 45,
+          speed: 4,
+          color: SNOW,
+          glyphs: "█▓■·",
+          glows: true,
+          duration: 1.2,
+        });
+        this.addShake(1.1);
+        break;
+      case "kettleWhistles": {
+        const steam = { glyphs: "░▒", glows: true, duration: 0.9 };
+        this.addBurst(event, event.z + 0.25, { count: 26, speed: 1.3, color: STEAM, ...steam });
+        break;
+      }
+      case "callerRings": {
+        const waves = { glyphs: "·*+", glows: true, duration: 0.5 };
+        this.addBurst(event, event.z, { count: 16, speed: 3.2, color: LIGHTNING, ...waves });
+        break;
+      }
       case "beamFires":
         this.muzzleFlash = Math.max(this.muzzleFlash, 0.5);
         break;
@@ -429,7 +466,7 @@ export class Effects {
     if (this.hookTime <= 0) this.hookEnd = null;
 
     const { player } = game;
-    if (game.snow && player.isOnGround) this.trackPlayer(player);
+    if (isOutside(game) && player.isOnGround) this.trackPlayer(player);
     if (game.snow) this.addWeather(game, game.snow, seconds);
     const speed = player.isOnGround ? Math.hypot(player.speedX, player.speedY) : 0;
     this.walkCycle += speed * seconds * 1.5;
@@ -446,7 +483,7 @@ export class Effects {
 
   private addWeather(game: Game, { wind }: Snow, seconds: number) {
     const share = this.reducedMotion ? 0.3 : 1;
-    this.particles.push(...driftingSnow(game, wind, seconds * share));
+    if (isOutside(game)) this.particles.push(...driftingSnow(game, wind, seconds * share));
     this.particles.push(...breathInTheCold(game, wind, this.eyeHeight, seconds));
     if (wind.strength > 0.6) this.wipeFootprints(WIPED_FOOTPRINTS * seconds);
   }
@@ -490,6 +527,10 @@ export class Effects {
   /* On the quiet floor the player puts everything away. */
   private updateShownWeapon(game: Game, seconds: number) {
     const { weapon } = game.player;
+    if (game.bodyFall) {
+      this.weaponRaised = Math.max(0, this.weaponRaised - seconds * 5);
+      return;
+    }
     if (isPeaceful(game)) {
       this.weaponRaised = Math.max(0, this.weaponRaised - seconds * 0.8);
       return;
@@ -511,6 +552,11 @@ export class Effects {
   }
 
   private updateEyeHeight(game: Game, seconds: number) {
+    const dying = dyingView(game, this.reducedMotion);
+    if (dying) {
+      this.eyeHeight = game.player.z + dying.eyeHeight;
+      return;
+    }
     const target = eyesOf(game.player).z;
     const isFarOff = Math.abs(target - this.eyeHeight) > 1.5;
     const share = isFarOff ? 1 : Math.min(1, seconds * 20);

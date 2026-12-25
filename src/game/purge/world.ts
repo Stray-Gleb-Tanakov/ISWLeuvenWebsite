@@ -7,6 +7,8 @@
 import { heightAtRow, rowAtHeight, type Camera, type Light } from "./camera";
 import { CAMERA } from "./config";
 import { angleDifference, hasLineOfSight } from "./geometry";
+import { paintFlatDoor, paintHouseCeiling, paintHouseFloor, paintHouseStep, paintHouseWall } from "./houseView";
+import { isInHouse } from "./indoors";
 import {
   floorAt,
   isInside,
@@ -160,6 +162,7 @@ function drawFloor(
   const index = tileIndex(game.level, ray.tileX, ray.tileY);
   const surface = game.level.surfaces[index];
   const watchers = view.watchedTiles.get(index);
+  const isIndoors = isInHouse(game);
   const edges = surface === "void" ? [] : findVoidEdges(game.level, ray.tileX, ray.tileY);
   for (let row = start; row < rows.bottom; row++) {
     const distance = ((camera.z - floor) * camera.rowsPerTile) / (row + 0.5 - camera.horizon);
@@ -168,6 +171,7 @@ function drawFloor(
     const isEdge = edges.some((edge) => isAtEdge(edge, x, y));
     const normalPaint = () => {
       if (game.stuckLift) return paintLiftFloor(x, y, game.stuckLift);
+      if (isIndoors) return paintHouseFloor(game.level, x, y);
       return paintGround({ x, y, distance, surface }, game.floor, game.time);
     };
     const paint = isEdge ? paintVoidEdge(x, y) : normalPaint();
@@ -212,15 +216,19 @@ function drawCeiling(
   const { camera, game } = view;
   const farEdge = firstRowBelow(rowAtHeight(camera, ceiling, leaving));
   const end = Math.min(rows.bottom, farEdge);
+  const isIndoors = isInHouse(game);
   for (let row = rows.top; row < end; row++) {
     const distance = ((ceiling - camera.z) * camera.rowsPerTile) / (camera.horizon - row - 0.5);
     const x = camera.x + ray.directionX * distance;
     const y = camera.y + ray.directionY * distance;
     const isLit = ray.roomLight > 0.1;
-    const paint = game.stuckLift
-      ? paintLiftCeiling(x, y, game.stuckLift)
-      : paintCeiling(x, y, game.floor, isLit ? game.time : null);
-    drawPaint(view, column, row, distance, paint, 0.14, ray.roomLight);
+    const normalPaint = () => {
+      if (game.stuckLift) return paintLiftCeiling(x, y, game.stuckLift);
+      if (isIndoors) return paintHouseCeiling(game.level, x, y);
+      return paintCeiling(x, y, game.floor, isLit ? game.time : null);
+    };
+    const paperStrength = isIndoors ? 0.5 : 0.14;
+    drawPaint(view, column, row, distance, normalPaint(), paperStrength, ray.roomLight);
   }
   rows.top = Math.max(rows.top, end);
 }
@@ -245,10 +253,12 @@ function drawStepUp(
     const belowTop = floor - heightAtRow(camera, row, ray.distance);
     const height = floor - currentFloor;
     const heightInLevel = heightAtRow(camera, row, ray.distance);
-    const paint =
-      height > CLIFF_HEIGHT
-        ? paintWallAt(view, ray, ray.isVerticalSide ? 1 : 0, across, heightInLevel)
-        : paintRiser({ surface, across, belowTop, height }, game.floor);
+    const frontPaint = () => {
+      if (isInHouse(game)) return paintHouseStep(across, belowTop);
+      if (height <= CLIFF_HEIGHT) return paintRiser({ surface, across, belowTop, height }, game.floor);
+      return paintWallAt(view, ray, ray.isVerticalSide ? 1 : 0, across, heightInLevel);
+    };
+    const paint = frontPaint();
     if (ray.isVerticalSide) paint.brightness *= 0.75;
     drawPaint(view, column, row, ray.distance, paint, 0.5, ray.roomLight);
   }
@@ -307,7 +317,10 @@ function drawWall(
   const { camera, game } = view;
   const { level } = game;
   const across = acrossTile(camera, ray);
-  const isDoor = tileAt(level, ray.tileX, ray.tileY) === "D";
+  const tile = tileAt(level, ray.tileX, ray.tileY);
+  const isDoor = tile === "D";
+  /* From the side there is only the wall it hangs in. */
+  const isFlatDoor = tile === "A" && !ray.isVerticalSide;
   const side = ray.isVerticalSide ? 1 : 0;
   const wallTile = tileIndex(level, ray.tileX, ray.tileY);
   const vent = view.vents.get(ventKey(wallTile, ray.lastTile));
@@ -321,6 +334,7 @@ function drawWall(
         const aboveEdge = height - level.floors[wallTile] - metalDoor.gap;
         return paintMetalDoor(metalDoor, acrossDoor(camera, ray, metalDoor), aboveEdge);
       }
+      if (isFlatDoor) return paintFlatDoor(game, ray.tileY, across, height);
       if (isDoor) return paintDoor(across, doorPosition(level, ray, height));
       return paintWallAt(view, ray, side, across, height);
     };
@@ -343,6 +357,11 @@ export function paintWallAt(
   height: number,
 ) {
   const { game } = view;
+  if (isInHouse(game)) {
+    const { tileX, tileY, lastTile, isVerticalSide } = ray;
+    const spot = { tileX, tileY, openTile: lastTile, across, height, isNorthOrSouth: isVerticalSide };
+    return paintHouseWall(game, spot);
+  }
   if (game.stuckLift) {
     return paintLiftWall({ tileX: ray.tileX, tileY: ray.tileY, across, height }, game.stuckLift);
   }

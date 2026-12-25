@@ -12,8 +12,10 @@ import {
   ROBOTS,
   TURN,
 } from "./config";
+import { boilOver } from "./coldRobots";
 import { angleTo, distanceBetween, hasLineOfSight, normalizeAngle } from "./geometry";
 import { isSolid, isVoid, setTile, tileAt } from "./level";
+import { startDying } from "./dying";
 import { hurtInternNear } from "./intern";
 import { heapDamageMultiplier } from "./heap";
 import { hurtTorch } from "./lessons";
@@ -24,14 +26,17 @@ import { chestOf } from "./player";
 import { isBehindFirewall } from "./officeRobots";
 import { robotCentre } from "./robotBody";
 import { breakCamerasNear } from "./securityCameras";
+import { isBehindBlade, isUnderSnow } from "./snowRobots";
 import { createRobot, dropLoot } from "./spawn";
 import { addKillStyle, loseStyle } from "./style";
 import { dropYesterdaysThings } from "./yesterday";
-import type { Game, HitMethod, Point, Point3, Robot } from "./types";
+import type { Game, HitMethod, Point, Point3, Robot, RobotKind } from "./types";
 
 const BLADE_SWINGS: HitMethod[] = ["blade", "lunge"];
 /* What a Firewall can stop. Explosions, sudo and a lunge out of a dash go through. */
 const BLOCKABLE: HitMethod[] = ["blade", "thrown", "staple", "shred", "ping", "reflect"];
+/* Hits hardly move these. */
+const HEAVY: RobotKind[] = ["walker", "radiator", "plow"];
 const NIGHT_SHIFT_STUNNERS: HitMethod[] = ["shred", "ping", "explosion", "beam"];
 
 /* ---------- robots ---------- */
@@ -52,6 +57,13 @@ export function damageRobot(
 
   if (robot.kind === "off") {
     hurtOff(game, robot, baseDamage);
+    return;
+  }
+
+  const isCovered = isBehindBlade(robot, source) || isUnderSnow(robot);
+  if (isCovered && BLOCKABLE.concat("backstab", "lunge").includes(method)) {
+    game.events.push({ type: "clang", ...robotCentre(robot) });
+    if (robot.awareness !== "hunting") startHunting(game, robot);
     return;
   }
 
@@ -109,19 +121,21 @@ function middleHeight(robot: Robot): number {
 
 function pushRobot(robot: Robot, source: Point, push: number) {
   if (ROBOTS[robot.kind].speed === 0 || robot.kind === "heap") return;
-  const strength = robot.kind === "walker" ? push * 0.25 : push;
+  const strength = HEAVY.includes(robot.kind) ? push * 0.25 : push;
   const angle = angleTo(source, robot);
   robot.pushX += Math.cos(angle) * strength;
   robot.pushY += Math.sin(angle) * strength;
 }
 
-/* Hard hits always interrupt a robot, light ones sometimes. A beeping sweeper can't be stopped. */
+/* Hard hits always interrupt a robot, light ones sometimes. A beeping sweeper can't be stopped, and
+   neither can a whistling kettle. */
 function staggerRobot(game: Game, robot: Robot, damage: number) {
   const isStaggered = damage >= 20 || game.random() < 0.25;
-  if (!isStaggered) return;
-  const stunTime = robot.kind === "walker" ? 0.12 : 0.3;
+  if (!isStaggered || robot.kind === "plow") return;
+  const stunTime = HEAVY.includes(robot.kind) ? 0.12 : 0.3;
   robot.stunTime = Math.max(robot.stunTime, stunTime);
-  if (robot.kind !== "sweeper") robot.windup = 0;
+  const willExplode = robot.kind === "sweeper" || robot.kind === "kettle";
+  if (!willExplode) robot.windup = 0;
 }
 
 export function destroyRobot(game: Game, robot: Robot, method: HitMethod) {
@@ -148,6 +162,7 @@ export function destroyRobot(game: Game, robot: Robot, method: HitMethod) {
   if (robot.kind === "echo") dropYesterdaysThings(game, robot);
   else dropLoot(game, robot);
   if (robot.kind === "sweeper" && !isSilent) explode(game, robotCentre(robot), 1.5, 24);
+  if (robot.kind === "kettle" && !isSilent) boilOver(game, robot, false);
 }
 
 /* ---------- the Night Shift ---------- */
@@ -291,12 +306,16 @@ export function damagePlayer(game: Game, baseDamage: number, source: Point, kill
     fromAngle: normalizeAngle(angleTo(player, source) - player.angle),
   });
 
-  if (player.health <= 0) {
-    player.health = 0;
-    game.status = "dead";
-    game.killer = killer;
-    game.events.push({ type: "playerDied", killer });
-  }
+  if (player.health <= 0) killPlayer(game, source, killer);
+}
+
+/* Whatever the player's health was. */
+export function killPlayer(game: Game, source: Point, killer: string) {
+  game.player.health = 0;
+  game.status = "dead";
+  game.killer = killer;
+  startDying(game, source);
+  game.events.push({ type: "playerDied", killer });
 }
 
 export function pushPlayer(game: Game, angle: number, strength: number) {

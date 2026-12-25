@@ -68,6 +68,7 @@ describe("the picture", () => {
       "lift",
       "shaft",
       "snow",
+      "panelki",
       "quiet",
       "duel",
       "archive",

@@ -116,7 +116,7 @@ export const SNOW_FLOOR = {
   warmthPerKill: 7,
   warnsAt: 72,
   biteDamage: 6,
-  robots: { crawler: 7, drone: 3 },
+  robots: { auger: 6, caller: 3, plow: 1 },
 };
 
 export const WIND = {
@@ -145,8 +145,8 @@ export const GENERATOR = {
   explainsAfter: 6.5,
   /* Seconds before the player starts to look around. */
   firstPlaceAfter: 7,
-  crawlers: 6,
-  drones: 2,
+  /* Who hears it start. */
+  robots: { auger: 4, caller: 2, kettle: 3, plow: 1 },
 };
 
 export const ICE = {
@@ -237,12 +237,56 @@ export const VAULT = {
   chanWaits: 7,
 };
 
-/* Apartment blocks. ownWindow is the kitchen of the player: which tile, and how many floors under the
-   roof. */
+export const PANELKI = {
+  houses: 6,
+  /* Per house. */
+  entrances: 3,
+  storeys: 9,
+  /* How far the player can see in the courtyard, normally and in the middle of a gust. */
+  clearSight: 64,
+  blizzardSight: 15,
+  /* How much of the fog a lit window lets through. */
+  windowFog: 0.35,
+
+  /* Seconds before the player starts to look around. */
+  firstPlaceAfter: 6,
+
+  entranceReach: 1.7,
+  doorReach: 1.25,
+  /* Seconds from knocking until somebody says something. */
+  answersAfter: 1.4,
+  /* When nobody lives there, or something else does. */
+  silence: 2.4,
+  doorOpensIn: 0.7,
+  /* Whoever walks further away than this has stopped listening. */
+  listeningRange: 4.5,
+  /* Every so many knocks in one stairwell, somebody comes to see what the noise is about. */
+  knocksPerVisit: 4,
+  visitorsAfter: 3.5,
+  visitors: 3,
+  mostHunters: 5,
+
+  /* Cold per second on the stairs, as a share of the cold outside. */
+  coldOnStairs: 0.36,
+  radiatorEvery: 3,
+  brokenWindows: 0.35,
+  lampsThatWork: 0.45,
+  stairLight: 0.4,
+  darkStairs: 0.06,
+  kitchenLight: 0.95,
+
+  /* On the stairs: at least, and at most. */
+  stairRobots: [2, 3],
+  robotFlatsPerHouse: 2,
+  yardRobots: { auger: 3, caller: 2, plow: 1 },
+  /* What is waiting outside, once the player has the key. */
+  keyRobots: { auger: 4, caller: 2, kettle: 4, plow: 2 },
+};
+
+/* Apartment blocks from the outside. In tiles. */
 export const FLATS = {
   floors: 9,
   floorHeight: 1.6,
-  ownWindow: { tileX: 93, tileY: 22, floor: 6 },
 };
 
 export const MORNING = {

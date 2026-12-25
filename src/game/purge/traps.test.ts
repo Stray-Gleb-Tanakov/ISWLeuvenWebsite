@@ -6,7 +6,15 @@ import { CABLE, FAN, STYLE, TERMINAL, VOID } from "./config";
 import { createGame } from "./game";
 import { bodyOf } from "./player";
 import { moveWithCollision } from "./geometry";
-import { setTile, surfaceAt, tileAt, tileIndex, type Level, type SideFan } from "./level";
+import {
+  isWalkingSurface,
+  setTile,
+  surfaceAt,
+  tileAt,
+  tileIndex,
+  type Level,
+  type SideFan,
+} from "./level";
 import { createStyle, RANKS } from "./style";
 import { addRobot, createEmptyRoom, hold, placeBlock, press, unaware } from "./testRoom";
 import type { Game, GameEvent } from "./types";
@@ -311,7 +319,7 @@ it("every floor has cables, terminals and a void, and starts on solid ground", (
       expect(game.terminals.length).toBeGreaterThan(0);
       expect(level.surfaces).toContain("void");
       expect(level.surfaces).toContain("bridge");
-      expect(surfaceAt(level, player.x, player.y)).toBe("ground");
+      expect(isWalkingSurface(surfaceAt(level, player.x, player.y))).toBe(true);
       for (const thing of [...game.robots, ...game.items, ...game.terminals, ...game.cables]) {
         expect(surfaceAt(level, thing.x, thing.y)).not.toBe("void");
       }

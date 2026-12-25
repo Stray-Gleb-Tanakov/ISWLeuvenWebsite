@@ -19,9 +19,14 @@ export type Surface =
   | "ice"
   /* A wall in the snow that isn't a server rack. */
   | "concrete"
-  | "flats"
-  /* The same, but the light in the player's own kitchen is off. */
-  | "darkFlats"
+  | "road"
+  /* The apartment blocks in the courtyard, and the floors inside of them. */
+  | "house"
+  /* The ones on the other side of the street. Nobody lives there. */
+  | "farHouse"
+  | "kiosk"
+  | "stairwell"
+  | "linoleum"
   /* Nothing at all. Falling in is deadly. */
   | "void";
 
@@ -76,7 +81,8 @@ export interface MetalDoor {
 export interface Level {
   width: number;
   height: number;
-  /* One string per row: "#" is a wall, "D" a locked door, "M" a closed metal door, "." is open. */
+  /* One string per row: "#" is a wall, "D" a locked door, "M" a closed metal door, "A" the door of an
+     apartment, "." is open. */
   tiles: string[];
   floors: Float32Array;
   ceilings: Float32Array;
@@ -143,9 +149,21 @@ export function isVoid(level: Level, x: number, y: number): boolean {
   return surfaceAt(level, x, y) === "void";
 }
 
+const WALKING_SURFACES: Surface[] = [
+  "ground",
+  "step",
+  "bridge",
+  "paper",
+  "snow",
+  "ice",
+  "road",
+  "stairwell",
+  "linoleum",
+];
+
 /* Surfaces that somebody can normally stand on. */
 export function isWalkingSurface(surface: Surface): boolean {
-  return ["ground", "step", "bridge", "paper", "snow", "ice"].includes(surface);
+  return WALKING_SURFACES.includes(surface);
 }
 
 export function setTile(level: Level, x: number, y: number, tile: string) {

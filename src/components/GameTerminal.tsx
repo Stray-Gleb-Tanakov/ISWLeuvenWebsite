@@ -530,9 +530,10 @@ interface GameTerminalProps {
   onSubmitFlag: (input: string) => Promise<HiddenFlag | null>;
   onScoreSubmitted: () => void;
   onPurge?: () => void; // the shooter (Purge.tsx), from the class screen
+  onPurgeSoon?: () => void; // the mouse is on its button
 }
 
-const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted, onPurge }: GameTerminalProps) => {
+const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted, onPurge, onPurgeSoon }: GameTerminalProps) => {
   const [takeoverSeen, setTakeoverSeen] = useState(false);
   const [introDone, setIntroDone] = useState(introSeen); // the story first, once per browser session
   const flags = Object.values(found);
@@ -1135,7 +1136,7 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted, onPurge }: GameTe
 
         {/* Game content */}
         <div ref={contentRef} className={`p-4 space-y-2 game-log-scroll ${oneScreen ? "md:flex-1 md:min-h-0 md:flex md:flex-col md:overflow-y-auto" : ""}`}>
-          {state.mode === "CLASS_SELECT" && onPurge && <ShooterButton onPlay={onPurge} />}
+          {state.mode === "CLASS_SELECT" && onPurge && <ShooterButton onPlay={onPurge} onHover={onPurgeSoon} />}
           {state.mode === "CLASS_SELECT" && <PhotosensitivityWarning />}
           {state.mode === "CLASS_SELECT" && !introDone && <IntroScreen onDone={() => setIntroDone(true)} />}
 

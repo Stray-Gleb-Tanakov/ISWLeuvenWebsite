@@ -17,14 +17,19 @@ import {
 } from "./geometry";
 import { isBlowing } from "./hazards";
 import { isVoid, isWalkingSurface, surfaceAt, type SideFan } from "./level";
+import { findFlat, flatsOfStairwell } from "./flats";
+import { canKnock } from "./knocking";
 import { closedDoors } from "./metalDoors";
 import { canGoHome, HOME } from "./morning";
+import { canGoOutside, canTakeKey, stairwellInReach } from "./panelki";
 import { eyesOf, lockerInReach } from "./player";
 import { robotCentre } from "./robotBody";
 import { findGenerator, isAtGenerator } from "./snowPlaces";
 import { isArena } from "./spawn";
+import { doorFront, FRONT_DOOR_INSIDE } from "./stairwell";
+import { distanceToRoad } from "./streets";
 import { canPullSword } from "./vault";
-import type { Game, Input, Item, Point, Robot, RobotKind, WeaponId } from "./types";
+import type { Flat, Game, Input, Item, Panelki, Point, Robot, RobotKind, WeaponId } from "./types";
 
 const SIGHT_RANGE = 12;
 const AMBUSH_RANGE = 5;
@@ -186,10 +191,11 @@ export class TestPlayer {
 
     this.goalId = goal.id;
     const walkAngle = this.walkTo(game, goal);
-    const isFurniture = /^(locker|terminal|generator)/.test(goal.id);
+    const isFurniture = /^(locker|terminal|generator|house|flat|front|key)/.test(goal.id);
     const isThere = isFurniture && distanceBetween(goal, player) < 1.3;
     if (!isThere) return { walkAngle, lookAngle: walkAngle };
-    const canUseIt = lockerInReach(game) || terminalInReach(game) || isAtGenerator(game);
+    const canUseIt =
+      lockerInReach(game) || terminalInReach(game) || isAtGenerator(game) || canUseInPanelki(game, goal.id);
     if (canUseIt) input.use = !game.heldButtons.use;
     return { walkAngle, lookAngle: angleTo(player, goal) };
   }
@@ -201,7 +207,9 @@ export class TestPlayer {
     const { vault } = game;
     if (vault?.state === "open" && vault.hasSword) return { ...vault.sword, id: "sword" };
 
-    const supplies = game.items.filter((item) => isWorthFetching(game, item)).map(itemGoal);
+    const supplies = game.items
+      .filter((item) => isWorthFetching(game, item) && !isAcrossTheRoad(game, item))
+      .map(itemGoal);
     const lockers = game.lockers
       .filter((locker) => !locker.open && stepsTo(game, locker) < 16)
       .map((locker) => ({ x: locker.x, y: locker.y, id: `locker ${locker.x},${locker.y}` }));
@@ -216,11 +224,14 @@ export class TestPlayer {
 
     const isFreezing = (game.snow?.cold ?? 0) > (this.goalId.startsWith("heater") ? 5 : 70);
     const heaters = game.props
-      .filter((prop) => isFreezing && prop.kind === "heater" && stepsTo(game, prop) < Infinity)
+      .filter((prop) => isFreezing && ["heater", "radiator"].includes(prop.kind))
+      .filter((prop) => stepsTo(game, prop) < Infinity)
       .map(({ x, y }) => ({ x, y, id: `heater ${x},${y}` }));
     if (heaters.length > 0) {
       return heaters.sort((first, second) => stepsTo(game, first) - stepsTo(game, second))[0];
     }
+
+    if (game.panelki && !game.liftPowered) return pickDoor(game, game.panelki);
 
     const generator = game.snow?.poweredAt === null ? findGenerator(game) : null;
     const engines = generator ? [{ x: generator.x, y: generator.y, id: "generator" }] : [];
@@ -243,7 +254,7 @@ export class TestPlayer {
     const isOnEdge = isVoid(game.level, player.x, player.y);
     if (isOnEdge) return angleTo(player, game.lastSafePlace);
 
-    const routeTo = `${game.floor}:${Math.floor(target.x)},${Math.floor(target.y)}`;
+    const routeTo = `${game.floor}:${game.panelki?.stairwell}:${Math.floor(target.x)},${Math.floor(target.y)}`;
     const isOld = game.time - this.routeMadeAt > ROUTE_LIFETIME;
     if (routeTo !== this.routeTo || isOld) {
       this.routeSteps = countStepsTo(game.level, target);
@@ -254,6 +265,51 @@ export class TestPlayer {
     if (isOnSameTile) return angleTo(player, target);
     return followSteps(game.level, this.routeSteps, player, "closer");
   }
+}
+
+/* It was told to never cross the road. */
+function isAcrossTheRoad({ panelki }: Game, item: Item): boolean {
+  return panelki !== null && panelki.stairwell === null && distanceToRoad(item) < 6;
+}
+
+/* ---------- finding the key ---------- */
+
+/* Knocks wherever there is light, from the bottom to the top, one house after the other. */
+function pickDoor(game: Game, panelki: Panelki): Goal {
+  const { player } = game;
+  if (panelki.stairwell === null) {
+    const stairwells = panelki.houses
+      .flatMap(({ entrances }) => entrances)
+      .map((entrance, stairwell) => ({ ...entrance, stairwell, id: `house ${stairwell}` }))
+      .filter(({ stairwell }) => doorsToTry(panelki, stairwell).length > 0);
+    const byDistance = (first: Point, second: Point) =>
+      distanceBetween(player, first) - distanceBetween(player, second);
+    return stairwells.sort(byDistance)[0];
+  }
+  const key = game.props.find((prop) => prop.kind === "key");
+  if (key && stepsTo(game, key) < Infinity) return { x: key.x, y: key.y, id: "key" };
+  const [flat] = panelki.hasKey ? [] : doorsToTry(panelki, panelki.stairwell);
+  if (!flat) return { ...FRONT_DOOR_INSIDE, id: "front door" };
+  return { ...doorFront(flat), id: `flat ${flat.storey} ${flat.side}` };
+}
+
+/* As soon as it knows a part of the address, it only goes there. */
+function doorsToTry(panelki: Panelki, stairwell: number): Flat[] {
+  const caretaker = findFlat(panelki, "caretaker");
+  return flatsOfStairwell(panelki, stairwell).filter((flat) => {
+    const isWrongHouse = panelki.clues > 0 && flat.house !== caretaker.house;
+    const isWrongEntrance = panelki.clues > 1 && flat.entrance !== caretaker.entrance;
+    if (isWrongHouse || isWrongEntrance) return false;
+    const hasMoreToSay = flat.nextStep < flat.script.length;
+    return flat.isLit && flat.kind !== "home" && flat.door === "shut" && hasMoreToSay;
+  });
+}
+
+function canUseInPanelki(game: Game, goalId: string): boolean {
+  if (goalId.startsWith("house")) return stairwellInReach(game) !== null;
+  if (goalId.startsWith("flat")) return canKnock(game);
+  if (goalId.startsWith("front")) return canGoOutside(game);
+  return canTakeKey(game);
 }
 
 /* ---------- staying out of the void ---------- */

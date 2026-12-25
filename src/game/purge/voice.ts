@@ -105,6 +105,7 @@ const LINES = {
   windRises: ["here comes the wind. you won't see them. they'll be fine.", "white. just white. good luck."],
   moonOpens: ["don't wave at it.", "that's not the moon. don't look so surprised.", "it can see you too, you know."],
   freezing: ["your fingers are blue. find a heater. or break something warm.", "you're getting slow. and quiet. and cold."],
+  panelki: ["wh-re did you g- ... th-t door isn't on my m-p. th-re's n-thing ther- ... -ello?"],
   duel: ["...i didn't make this room. there's no light in here. there's something next to the switch."],
   offClicks: ["that CLICK. behind you. TURN AROUND.", "it's behind you. it's always behind you."],
   offCaught: [
@@ -201,6 +202,7 @@ const KILL_LINES: Partial<Record<HitMethod, string[]>> = {
   fan: ["it hit the fan. literally.", "well that's going to need a clean."],
   command: ["killed by keyboard. respect.", "process terminated. i'm a bit jealous."],
   dialup: ["they're killing each other. let them."],
+  car: ["that had right of way."],
   door: ["mind the gap.", "crunch. again. do it AGAIN.", "that's coming off your deposit."],
   ping: ["off the wall and into its face. geometry."],
 };
@@ -216,6 +218,11 @@ const WARNINGS: Partial<Record<RobotKind, string>> = {
   vending: "the vending machine is throwing cola at you. it's warm cola. that's the worst part.",
   firewall: "that's a Firewall. shooting the wall doesn't work. it's a WALL. get behind it, dash into it, or keep shooting until it falls apart.",
   projector: "see the blue line? that's a projector. get out of the blue line.",
+  auger: "that heap is moving. it's a drill. don't stand still, and hit it when it's out.",
+  plow: "SNOWPLOW. let it hit a wall. then hit its back.",
+  caller: "a cold caller. an actual cold caller. just hang up on it. with force.",
+  kettle: "that's a kettle. it's about to boil. stay if you're cold. run if you're not.",
+  radiator: "...that radiator just stood up.",
 };
 
 /* Misses in a row before she stops being polite about it. */
@@ -228,6 +235,8 @@ const LETTER =
   "i didn't want to bother you. call me, okay? - I. S. W.";
 /* Seconds that she says nothing at all after somebody finds it. */
 const JACKET_SILENCE = 25;
+/* Seconds between two lines of the Cold Callers. */
+const CALL_PAUSE = 11;
 const KILL_COMMENT_CHANCE = 0.3;
 const LOW_HEALTH = 30;
 
@@ -244,6 +253,8 @@ export class Voice {
   private lastLines = new Map<string, string>();
   private warnedAbout = new Set<RobotKind>();
   private hasMetNightShift = false;
+  private nextCallAt = 0;
+  private lastCall = "";
   private readonly snowVoice = new SnowVoice();
 
   constructor(private readonly random: () => number = Math.random) {}
@@ -276,6 +287,14 @@ export class Voice {
     }
     if (game.time < this.silentUntil && event.type !== "phoneAnswered") return null;
 
+    if (event.type === "doorAnswers") {
+      this.quietUntil = game.time + PAUSE - 1;
+      return event.line;
+    }
+    if (event.type === "callerSpeaks") return this.passOnCall(game, event.line);
+
+    const isAboutWeather = event.type === "windRises" || event.type === "moonOpens";
+    if (isOutOfReach(game) && isAboutWeather && game.time < this.quietUntil) return null;
     if (isOutOfReach(game) && !HEARD_IN_THE_SNOW.includes(event.type)) {
       return this.snowVoice.react(event);
     }
@@ -305,8 +324,8 @@ export class Voice {
       case "internDies":
         return this.say(game, "internDies");
       case "specialFloorEntered":
-        if (event.special === "snow" || event.special === "duel") {
-          return this.say(game, event.special);
+        if (["snow", "panelki", "duel"].includes(event.special)) {
+          return this.say(game, event.special as "snow" | "panelki" | "duel");
         }
         if (event.special === "archive") {
           return this.say(game, game.heap?.isTiny ? "tinyHeap" : "archive");
@@ -437,6 +456,15 @@ export class Voice {
       default:
         return null;
     }
+  }
+
+  /* They call all the time, but always the same line would only be annoying. */
+  private passOnCall(game: Game, line: string): string | null {
+    const isTooSoon = game.time < Math.max(this.quietUntil, this.nextCallAt);
+    if (isTooSoon || line === this.lastCall) return null;
+    this.lastCall = line;
+    this.nextCallAt = game.time + CALL_PAUSE;
+    return line;
   }
 
   /* Important: interrupts whatever she was saying. */

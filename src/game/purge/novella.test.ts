@@ -13,6 +13,7 @@ import {
   novellaFacts,
   SCENE_IDS,
   STORIES,
+  storiesAhead,
   storyOf,
   type NovellaFacts,
 } from "./novella";
@@ -89,6 +90,15 @@ describe("the novella", () => {
     for (const { text } of hers) expect(text).not.toContain(":)");
     const last = createNovella("glass", FACTS).at(-1)!.lines.at(-1)!;
     expect(last.text).toBe("She isn't smiling.");
+  });
+
+  it("knows during the walk home which endings are still possible", () => {
+    const game = createGame(1);
+    expect(storiesAhead(game, [])).toEqual(["glass", "stayed"]);
+    game.knowsHerName = true;
+    expect(storiesAhead(game, ["glass"])).toEqual(["glass", "dayRoom", "early"]);
+    Object.assign(game, { hasMetIntern: true, intern: null, sparedNexus: false });
+    expect(storiesAhead(game, ["glass", "dayRoom"])[0]).toBe("alone");
   });
 
   it("only takes away what was there", () => {

@@ -19,8 +19,11 @@ export function updatePlaces(game: Game, seconds: number) {
     if (isTime) game.events.push({ type: "chanExplainsLamps" });
   }
   /* First the player has to get up. */
-  if (game.time - game.floorStartedAt < GENERATOR.firstPlaceAfter) return;
-  for (const place of snow.places) {
+  if (game.time - game.floorStartedAt >= GENERATOR.firstPlaceAfter) noticePlaces(game);
+}
+
+export function noticePlaces(game: Game) {
+  for (const place of game.snow!.places) {
     if (place.isFound || distanceBetween(place, game.player) > place.radius) continue;
     place.isFound = true;
     game.events.push({ type: "placeFound", id: place.id });
@@ -31,8 +34,10 @@ export function isPlaceFound(game: Game, id: SnowPlace["id"]): boolean {
   return game.snow?.places.some((place) => place.id === id && place.isFound) ?? false;
 }
 
-/* In the snow ISW-Chan can't see or hear anything until the generator runs. */
+/* In the snow ISW-Chan can't see or hear anything until the generator runs. The courtyard isn't on any of
+   her maps. */
 export function isOutOfReach({ special, snow }: Game): boolean {
+  if (special === "panelki") return true;
   return special === "snow" && snow!.poweredAt === null;
 }
 
@@ -100,6 +105,7 @@ function wakeTheSnow(game: Game) {
       game.robots.push(createRobot(game, kind, place, "hunting"));
     }
   };
-  send("crawler", GENERATOR.crawlers);
-  send("drone", GENERATOR.drones);
+  for (const [kind, count] of Object.entries(GENERATOR.robots) as [RobotKind, number][]) {
+    send(kind, count);
+  }
 }

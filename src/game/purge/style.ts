@@ -30,6 +30,7 @@ export const MOVES = {
   intern: { label: "employee of the month", points: 100 },
   dog: { label: "good boy", points: 40 },
   beam: { label: "rightful administrator", points: 60 },
+  car: { label: "look both ways", points: 95 },
   caught: { label: "peekaboo", points: 40 },
   lightsOn: { label: "found the switch", points: 300 },
   hooked: { label: "come here", points: 35 },

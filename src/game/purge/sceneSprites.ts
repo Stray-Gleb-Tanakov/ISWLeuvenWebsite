@@ -2,15 +2,17 @@
 
 import { mirrored, walkingBus } from "./busSprite";
 import { CAMERA, INTERN, ROBOTS } from "./config";
-import { angleDifference, angleTo, distanceBetween, normalizeAngle } from "./geometry";
+import { angleDifference, angleTo, normalizeAngle } from "./geometry";
 import { isBlowing } from "./hazards";
 import { heapScale } from "./heap";
 import { heapRows } from "./heapSprite";
 import { floorAt, type SideFan } from "./level";
 import { hasNobodyLeft } from "./morning";
 import { isPeaceful } from "./peace";
+import { isFlying } from "./robotBody";
 import type { Color } from "./screen";
 import { isLampLit } from "./snowPlaces";
+import { isUnderSnow } from "./snowRobots";
 import {
   BROKEN_CAMERA_SPRITE,
   CAMERA_SPRITE,
@@ -39,7 +41,7 @@ import type {
   Snow,
 } from "./types";
 import { howFarUp } from "./wayUp";
-import { areLampsOff } from "./torch";
+import { areLampsOff, isRoomLit } from "./torch";
 import { BUS } from "./specialConfig";
 
 export interface SpriteOptions {
@@ -74,7 +76,10 @@ const GLOWING_PROPS: Prop["kind"][] = [
   "keypad",
   "swordStone",
   "homeDoor",
+  "hallDoor",
   "doorbell",
+  "stove",
+  "key",
 ];
 
 /* Up are stairs, down is a lift. The door in the morning is the one from the storm. */
@@ -106,10 +111,14 @@ export function propSprite(game: Game, prop: Prop): SpriteOptions {
   const isOpened = prop.kind === "keypad" && game.vault?.state === "open";
   const isPulled = prop.kind === "swordStone" && game.vault?.hasSword === false;
   const isDark = prop.kind === "doorbell" && hasNobodyLeft(game);
+  const isSwingingBack = prop.kind === "swing" && Math.sin(game.time * 1.5) > 0;
+  const isCold = prop.kind === "stove" && !isRoomLit(game, prop);
   const isBlinkingOff = prop.kind === "mast" && game.time % 2 > 1;
+  const isSecond =
+    isOff || isRunning || isOpened || isPulled || isDark || isSwingingBack || isCold;
   return {
     ...sprite,
-    rows: sprite.frames[isOff || isRunning || isOpened || isPulled || isDark ? 1 : 0],
+    rows: sprite.frames[isSecond ? 1 : 0],
     lamps: isBlinkingOff ? 0.15 : 0.95,
     lampsGlow: GLOWING_PROPS.includes(prop.kind) && !areLampsOff(game),
     bottom: 0,
@@ -190,23 +199,22 @@ function robotColor(robot: Robot, color: Color): Color {
   return robot.isOverclocked ? OVERCLOCKED_COLOR : color;
 }
 
-/* In the snow, crawlers dig. All that can be seen is a heap that comes closer. */
-const COMES_UP_AT = 2.6;
-
-function isBurrowed(game: Game, robot: Robot): boolean {
-  const isFar = distanceBetween(robot, game.player) > COMES_UP_AT;
-  return game.snow !== null && robot.kind === "crawler" && isFar && robot.stunTime <= 0;
+/* All that can be seen of an auger is a heap that comes closer. Just before it comes up, the heap grows
+   and shakes. */
+function heapOfSnow(robot: Robot): SpriteOptions {
+  const { frames, width, height, color } = SNOW_HEAP_SPRITE;
+  const isComingUp = robot.windup > 0;
+  const shaking = isComingUp ? 1.35 + Math.sin(robot.age * 38) * 0.14 : 1;
+  return { rows: frames[0], color, width: width * shaking, height: height * shaking, bottom: robot.z };
 }
 
 export function robotSprite(game: Game, robot: Robot): SpriteOptions {
-  if (isBurrowed(game, robot)) {
-    return { ...SNOW_HEAP_SPRITE, rows: SNOW_HEAP_SPRITE.frames[0], bottom: robot.z };
-  }
+  if (isUnderSnow(robot)) return heapOfSnow(robot);
   if (robot.kind === "heap" && game.heap) return heapPicture(game, game.heap, robot);
   const isLying = robot.action === "down" || robot.action === "sit";
   const sprite = isLying ? NEXUS_LYING_SPRITE : ROBOT_SPRITES[robot.kind];
-  const isLow = robot.action === "crouch" || robot.action === "dazed";
-  const hover = robot.kind === "drone" ? Math.sin(robot.age * 2.4) * 0.05 : 0;
+  const isLow = robot.kind === "nexus" && ["crouch", "dazed"].includes(robot.action);
+  const hover = isFlying(robot) ? Math.sin(robot.age * 2.4) * 0.05 : 0;
   return {
     rows: sprite.frames[robotFrame(game, robot, sprite.frames.length)],
     color: robotColor(robot, sprite.color),
@@ -216,6 +224,8 @@ export function robotSprite(game: Game, robot: Robot): SpriteOptions {
     lamps: robotLamps(robot),
     lampsGlow: doLampsGlow(robot),
     isFlashing: robot.hurtTime > 0,
+    /* The headlights of a snowplow come through the fog long before the snowplow does. */
+    mostFog: robot.kind === "plow" ? PLOW_FOG : undefined,
   };
 }
 
@@ -237,11 +247,15 @@ function heapPicture(game: Game, heap: Heap, robot: Robot): SpriteOptions {
   };
 }
 
+const PLOW_FOG = 0.75;
 const FRAMES_PER_SECOND: Partial<Record<RobotKind, number>> = {
   drone: 18,
   walker: 2.6,
   crawler: 11,
   firewall: 3.5,
+  auger: 14,
+  caller: 18,
+  kettle: 9,
 };
 
 /* Most robots are dark, except for the moment before they attack. */
@@ -262,6 +276,14 @@ function robotFrame(game: Game, robot: Robot, frameCount: number): number {
     return ["ring", "spray", "charge"].includes(robot.action) ? 1 : 0;
   }
   if (robot.kind === "printer") return robot.shotsLeft % 2;
+  if (robot.kind === "plow") {
+    const isFromBehind = angleDifference(angleTo(robot, game.player), robot.facing) > 1.5;
+    return isFromBehind ? 1 : 0;
+  }
+  if (robot.kind === "radiator") {
+    if (robot.awareness === "asleep") return 0;
+    return robot.windup > 0 ? 1 : 1 + (Math.floor(robot.age * 3) % 2);
+  }
   if (robot.kind === "vending") return robot.shotsLeft > 0 ? 1 : 0;
   if (robot.kind === "firewall") {
     const isFromBehind = angleDifference(angleTo(robot, game.player), robot.facing) > 1.4;

@@ -2,10 +2,10 @@
    floor, server racks when you're close, and blinking lamps in the distance. */
 
 import type { MetalDoor, Surface } from "./level";
+import { isOnDigit } from "./pixelDigits";
 import type { Color } from "./screen";
 import type { VentState } from "./types";
 import { paintDecoration } from "./wallDecorations";
-import { FLATS } from "./specialConfig";
 
 export interface Paint {
   glyph: string;
@@ -66,7 +66,7 @@ export function paintWall(spot: WallSpot, floor: number, time: number): Paint {
   return paintDecoration(floor, spot, color, time) ?? paintFlatPanel(spot, color);
 }
 
-function plain(glyph: string, color: Color, brightness: number): Paint {
+export function plain(glyph: string, color: Color, brightness: number): Paint {
   return { glyph, color, brightness, glows: false };
 }
 
@@ -161,19 +161,6 @@ export function paintDoor(across: number, down: number): Paint {
 const STEEL: Color = [134, 146, 158];
 const STEEL_DARK: Color = [46, 52, 60];
 const SAFETY_WHITE: Color = [236, 238, 232];
-/* Three pixels wide and five high. */
-const DIGITS = [
-  "111101101101111",
-  "010110010010111",
-  "111001111100111",
-  "111001111001111",
-  "101101111001001",
-  "111100111001111",
-  "111100111101111",
-  "111001010010010",
-  "111101111101111",
-  "111101111001111",
-];
 const DIGIT = { width: 0.5, bottom: 0.56, height: 0.8 };
 
 /* Steel slats with a number on them. aboveEdge is the height above the bottom edge of the door, so
@@ -186,51 +173,13 @@ export function paintMetalDoor(door: MetalDoor, across: number, aboveEdge: numbe
     const color = door.state === "closed" ? LED_RED : LED_AMBER;
     return { glyph: "█", color, brightness: 0.9, glows: true };
   }
-  const digitX = Math.floor((fromMiddle / DIGIT.width + 0.5) * 3);
-  const digitY = 4 - Math.floor(((aboveEdge - DIGIT.bottom) / DIGIT.height) * 5);
-  const isOnDigit = digitX >= 0 && digitX < 3 && digitY >= 0 && digitY < 5;
-  if (isOnDigit && DIGITS[door.number % 10][digitY * 3 + digitX] === "1") {
-    return plain("█", SAFETY_WHITE, 0.95);
-  }
+  const digitAcross = fromMiddle / DIGIT.width + 0.5;
+  const digitDown = 1 - (aboveEdge - DIGIT.bottom) / DIGIT.height;
+  if (isOnDigit(door.number, digitAcross, digitDown)) return plain("█", SAFETY_WHITE, 0.95);
   const isFrame = across < 0.06 || across > door.tiles.length - 0.06;
   const isGap = aboveEdge % 0.2 < 0.03;
   if (isFrame || isGap) return plain("█", STEEL_DARK, 0.8);
   return plain(aboveEdge % 0.2 > 0.16 ? "█" : "▓", STEEL, 0.6);
-}
-
-const PANEL: Color = [146, 146, 150];
-const WINDOW_FRAME: Color = [206, 206, 202];
-const DARK_WINDOW: Color = [58, 70, 92];
-const KITCHEN_LIGHT: Color = [255, 204, 116];
-/* One window in so many has a light on. */
-const DARK_WINDOWS = 11;
-
-export interface FlatSpot {
-  /* The tile of the wall. */
-  tileX: number;
-  tileY: number;
-  across: number;
-  /* Counted from the roof, in tiles. */
-  belowTop: number;
-}
-
-/* An apartment block made of concrete panels: one window per tile and per floor. */
-export function paintFlats({ tileX, tileY, across, belowTop }: FlatSpot, isSomebodyHome: boolean): Paint {
-  const floor = Math.floor(belowTop / FLATS.floorHeight);
-  const down = (belowTop % FLATS.floorHeight) / FLATS.floorHeight;
-  const isJoint = across < 0.03 || down < 0.03;
-  if (isJoint) return plain("█", PANEL, 0.45);
-  const isWindow = across > 0.24 && across < 0.76 && down > 0.28 && down < 0.72;
-  if (!isWindow) return plain("█", PANEL, 0.7);
-  const isFrame = across < 0.28 || across > 0.72 || down < 0.32 || down > 0.68;
-  if (isFrame || Math.abs(across - 0.5) < 0.02) return plain("█", WINDOW_FRAME, 0.85);
-  const { ownWindow } = FLATS;
-  const isOwn =
-    tileX === ownWindow.tileX && tileY === ownWindow.tileY && floor === ownWindow.floor;
-  const isNeighbourUp = hashTile(tileX * 53 + tileY, floor) % DARK_WINDOWS === 0;
-  const isLit = isOwn ? isSomebodyHome : isNeighbourUp;
-  if (isLit) return { glyph: "█", color: KITCHEN_LIGHT, brightness: 1, glows: true };
-  return plain("█", DARK_WINDOW, 0.7);
 }
 
 const CONCRETE: Color = [122, 126, 132];

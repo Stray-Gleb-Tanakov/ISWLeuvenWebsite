@@ -21,8 +21,9 @@ import earlyScript from "./novella-early.txt?raw";
 import lateShiftScript from "./novella-late-shift.txt?raw";
 import newYearScript from "./novella-new-year.txt?raw";
 import glassScript from "./novella.txt?raw";
+import { hasNobodyLeft } from "./morning";
 import { readScript } from "./novellaScript";
-import type { Game } from "./types";
+import type { Ending, Game } from "./types";
 
 /* "her" is read from her lips: slowly, and without a sound. "isw" is the same person, in the kitchen. */
 export type Speaker = "nurse" | "doctor" | "chan" | "isw" | "her";
@@ -65,6 +66,13 @@ export function storyOf({ ending, knowsHerName }: Game, found: Story[]): Story |
   const seesDayRoom = knowsHerName && !found.includes("dayRoom");
   if (ending === "stayed" && seesDayRoom) return "dayRoom";
   return ending;
+}
+
+/* Every slideshow that this morning can still end in, so their pictures can be loaded beforehand. */
+export function storiesAhead(game: Game, found: Story[]): Story[] {
+  const endings: Ending[] = [hasNobodyLeft(game) ? "alone" : "home", "stayed"];
+  if (game.knowsHerName) endings.push("early");
+  return endings.map((ending) => storyOf({ ...game, ending }, found)!);
 }
 
 export const SCENE_IDS = [

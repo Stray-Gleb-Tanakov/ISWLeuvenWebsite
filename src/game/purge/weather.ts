@@ -4,21 +4,18 @@
 
 import { damagePlayer } from "./damage";
 import { angleTo, castRay, distanceBetween } from "./geometry";
+import { isInHouse, isWarmHere } from "./indoors";
 import { chestOf } from "./player";
 import type { Game, Point } from "./types";
-import { SNOW_FLOOR, WIND } from "./specialConfig";
+import { PANELKI, SNOW_FLOOR, WIND } from "./specialConfig";
 
 const COLDEST = 100;
 
-export function isNearHeater(game: Game): boolean {
-  return game.props.some((prop) => {
-    return prop.kind === "heater" && distanceBetween(prop, game.player) < SNOW_FLOOR.heaterReach;
-  });
-}
-
 export function updateWeather(game: Game, seconds: number) {
-  updateWind(game, seconds);
+  if (isInHouse(game)) hearWindOutside(game, seconds);
+  else updateWind(game, seconds);
   updateCold(game, seconds);
+  if (isInHouse(game)) return;
   const started = (value: (time: number) => number, threshold: number) =>
     value(game.time) > threshold && value(game.time - seconds) <= threshold;
   if (started(blizzardStrength, 0.05)) game.events.push({ type: "windRises" });
@@ -48,6 +45,13 @@ function updateWind(game: Game, seconds: number) {
   snow.shelter += (wantedShelter - snow.shelter) * Math.min(1, seconds * 3);
 }
 
+/* On the stairs the wind can only be heard. */
+function hearWindOutside(game: Game, seconds: number) {
+  const { wind } = game.snow!;
+  wind.strength = WIND.breeze + (1 - WIND.breeze) * blizzardStrength(game.time);
+  game.snow!.shelter = Math.min(1, game.snow!.shelter + seconds * 3);
+}
+
 const clampShare = (value: number) => Math.max(0, Math.min(1, value));
 
 /* Is there a hill or a rack on the windy side? */
@@ -58,8 +62,9 @@ function isOutOfTheWind({ level, player, snow }: Game): boolean {
 }
 
 /* How the wind moves the player, in tiles per second. */
-export function windPush({ snow, player }: Game): Point {
-  if (!snow) return { x: 0, y: 0 };
+export function windPush(game: Game): Point {
+  const { snow, player } = game;
+  if (!snow || isInHouse(game)) return { x: 0, y: 0 };
   const { angle, strength } = snow.wind;
   const speed = WIND.push * strength * (1 - snow.shelter) * (player.crouching ? 0.4 : 1);
   return { x: Math.cos(angle) * speed, y: Math.sin(angle) * speed };
@@ -78,7 +83,7 @@ function updateCold(game: Game, seconds: number) {
   const kills = game.kills - snow.killsBefore;
   snow.killsBefore = game.kills;
   const wasFreezing = snow.cold > SNOW_FLOOR.warnsAt;
-  const change = isNearHeater(game) ? -SNOW_FLOOR.warmsUp : coolingSpeed(game);
+  const change = isWarmHere(game) ? -SNOW_FLOOR.warmsUp : coolingSpeed(game);
   const cold = snow.cold + change * seconds - kills * SNOW_FLOOR.warmthPerKill;
   snow.cold = Math.max(0, Math.min(COLDEST, cold));
   if (!wasFreezing && snow.cold > SNOW_FLOOR.warnsAt) game.events.push({ type: "freezing" });
@@ -87,10 +92,17 @@ function updateCold(game: Game, seconds: number) {
   damagePlayer(game, SNOW_FLOOR.biteDamage, game.player, "the cold");
 }
 
-function coolingSpeed({ snow, time }: Game): number {
+function coolingSpeed(game: Game): number {
+  const { snow, time } = game;
   const { coolsDown, extraColdInGust, lessColdInShelter } = SNOW_FLOOR;
+  if (isInHouse(game)) return coolsDown * PANELKI.coldOnStairs;
   const fromGust = 1 + blizzardStrength(time) * extraColdInGust;
   return coolsDown * fromGust * (1 - snow!.shelter * lessColdInShelter);
+}
+
+/* Something makes the player warmer or colder at once. */
+export function changeCold({ snow }: Game, amount: number) {
+  if (snow) snow.cold = Math.max(0, Math.min(COLDEST, snow.cold + amount));
 }
 
 /* ---------- the moon ---------- */

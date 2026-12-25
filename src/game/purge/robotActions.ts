@@ -4,7 +4,7 @@ import { damageMultiplier, ROBOTS, WAY_UP } from "./config";
 import { crossesVoid, followSteps, slopeTo } from "./geometry";
 import { leadAngle } from "./lessons";
 import { chestOf } from "./player";
-import { robotCentre, walkSafely } from "./robotBody";
+import { isFlying, robotCentre, walkSafely } from "./robotBody";
 import { isFreeFalling } from "./shaft";
 import type { Game, Robot, Shot, ShotKind } from "./types";
 
@@ -35,7 +35,7 @@ export function angleToChase(game: Game, robot: Robot, view: View): number | nul
   if (isFreeFalling(game)) return view.angle;
   const isSameHeight = Math.abs(robot.z - game.player.z) < 0.4;
   const canGoStraight = isSameHeight && !crossesVoid(game.level, robot, game.player);
-  if (view.canSee && (canGoStraight || robot.kind === "drone")) return view.angle;
+  if (view.canSee && (canGoStraight || isFlying(robot))) return view.angle;
   const route = followSteps(game.level, game.stepsToPlayer, robot, "closer");
   return route ?? (view.canSee && view.distance > 1.5 ? view.angle : null);
 }

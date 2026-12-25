@@ -1,0 +1,140 @@
+/* Who lives behind the doors in the courtyard, and what they say. Nobody ever sees them, there are only
+   voices. All of them are kind. Some come back in the endings, so what they say has to fit those
+   (novella.txt and the others).
+
+   A script runs by itself from line to line, once somebody has knocked. The commands in it:
+   [waits]   nothing more happens until the next knock
+   [opens]   the door opens
+   [inside]  goes on when the player has walked in
+   [clue]    they know something about the key to the basement
+   [light]   they switch off the light and go to bed
+   [cups]    somebody puts two cups on a table
+   [nobody]  nobody lives there
+   [robots]  something else does */
+
+/* They only talk through the door. */
+export const TALKERS: Record<string, string[]> = {
+  internet: ["we already have internet."],
+  television: [
+    "WHAT? I CAN'T HEAR YOU. THE TV'S ON.",
+    "IT'S THE ONE IN THE HOSPITAL. DON'T TELL ME HOW IT ENDS.",
+  ],
+  child: [
+    "one two three four seven nine TEN. ready or not!",
+    "...you didn't even hide. you're really bad at this.",
+  ],
+  sandwich: [
+    "mmf. sorry. sandwich.",
+    "you look behind every door, don't you? it's okay. i don't mind.",
+  ],
+  nurse: [
+    "it's four in the morning. do you want me to walk you back?",
+    "no? okay. put something warm on.",
+  ],
+  lift: [
+    "is it about the lift? we called about the lift in 2019.",
+    "somebody did come. he climbed on top of it and we never saw him again.",
+  ],
+  name: ["who's there?", "no, you have to say a NAME. that's how it works."],
+  robot: [
+    "if you're a robot, you have to tell me. it's the law.",
+    "...you're not saying anything. that's what a robot would do.",
+  ],
+  baby: ["shh. the baby's asleep.", "SHHH."],
+  post: ["is that the post? i've been waiting for a letter since spring."],
+  chess: ["knight to f6. ...sorry. i'm playing against the neighbours. through the wall."],
+  bulb: ["did you change the bulb on the stairs? somebody always does. we don't know who."],
+  plants: ["are you the one who waters the plants on the stairs?", "no? then who does?"],
+  sword: ["i can see you through the peephole. is that a sword?", "for PAPER? okay. good night."],
+  snow: ["is it still snowing? don't say yes."],
+  cake: ["i can't open. there's a cake in the oven. if i open the door it collapses."],
+  party: ["the party's upstairs.", "...there's no party. i just say that."],
+  stairs: ["did you walk up all those stairs? for ME?", "nobody does that since the lift broke."],
+  hum: ["do you hear that humming? every night. it sounds like servers."],
+  pizza: ["is that the pizza? finally. i ordered it in 2019."],
+};
+
+/* Only for somebody who has lived here for a while. {home} is where that is. */
+export const WRONG_DOOR = [
+  "you again? you stood here for five minutes once. with your key. in MY door.",
+  "you live in {home}. third floor. they all look the same, i know.",
+];
+
+/* They let the player in. The first line is through the door, the rest comes from the next room. */
+export const HOSTS: Record<string, string[]> = {
+  cat: [
+    "come in. quick, or the cat gets out.",
+    "sit by the radiator. don't mind the cat.",
+    "...there's no cat. there used to be.",
+  ],
+  shoes: [
+    "it's open. shoes off.",
+    "...okay. leave them on.",
+    "take whatever you want. i'm never hungry at this hour.",
+  ],
+  chairs: [
+    "come in, come in. you're letting the stairs in.",
+    "take the chair that doesn't wobble.",
+    "...they both wobble.",
+  ],
+  daughter: [
+    "it's open! ...oh. i thought you were my daughter.",
+    "sit down anyway. you're cold.",
+    "she'll come. she said before new year.",
+  ],
+  bread: ["finally. did you bring the bread?", "no bread. okay. sit down anyway, it's warm in here."],
+};
+/* On the second floor of the player's own house. Somebody there is always making soup. */
+export const SOUP = ["who is it? it's open, it's open. where's your HAT.", "there's soup. eat. you're blue."];
+
+export const CARETAKER_SCRIPT = [
+  "nobody's home.",
+  "[waits]",
+  "...fine. it's about the basement, isn't it. it's always about the basement.",
+  "[opens]",
+  "[inside]",
+  "it's on the table. bring it back. nobody ever brings it back.",
+];
+/* The third floor of the player's own house. It doesn't open. */
+export const HOME_SCRIPT = [
+  "[cups]",
+  "you're early.",
+  "[waits]",
+  "it's not done yet. go on. i'll leave the light on.",
+];
+export const NOBODY_SCRIPT = ["[nobody]"];
+export const ROBOTS_SCRIPT = ["[robots]", "[opens]"];
+
+export const talkerScript = (lines: string[]) => [...lines, "[clue]", "[light]"];
+
+export function hostScript([throughTheDoor, ...inside]: string[]): string[] {
+  return [throughTheDoor, "[opens]", "[inside]", ...inside, "[clue]"];
+}
+
+/* What they know about the caretaker: first the house, then the entrance, then the floor. */
+export const CLUES = [
+  [
+    "the key to the basement? ask in house {house}.",
+    "the basement? the caretaker has the key. he moved to house {house}.",
+  ],
+  [
+    "the caretaker? the {entrance} entrance. it's the one with the squeaky door.",
+    "he lives in the {entrance} entrance. i carried his fridge up once. never again.",
+  ],
+  [
+    "{floor} floor. he'll say nobody's home. just knock again.",
+    "he's on the {floor} floor. you have to knock twice. everybody knows that.",
+  ],
+];
+
+export const ORDINALS = [
+  "first",
+  "second",
+  "third",
+  "fourth",
+  "fifth",
+  "sixth",
+  "seventh",
+  "eighth",
+  "ninth",
+];

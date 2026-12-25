@@ -25,7 +25,8 @@ const StyleMeter = ({ game }: { game: Game }) => {
   const { points, rank, entries } = game.style;
   const hasNothing = points === 0 && entries.length === 0;
   /* Nobody is watching out there. */
-  const isUnseen = isPeaceful(game) || (game.special === "snow" && rank === 0);
+  const isOutThere = game.special === "snow" || game.special === "panelki";
+  const isUnseen = isPeaceful(game) || (isOutThere && rank === 0);
   if (hasNothing || isUnseen) return null;
   const recentEntries = entries.filter((entry) => game.time - entry.time < ENTRY_DURATION);
   return (

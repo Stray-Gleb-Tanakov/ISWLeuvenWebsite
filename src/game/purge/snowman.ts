@@ -2,17 +2,24 @@
    they have to go to. It never does anything else. */
 
 import { angleDifference, angleTo, distanceBetween, normalizeAngle } from "./geometry";
+import { findFlat } from "./flats";
 import { isSolid, surfaceAt } from "./level";
 import { findGenerator } from "./snowPlaces";
-import type { Game, Point } from "./types";
+import type { Game, Panelki, Point } from "./types";
 import { sightDistance } from "./snowSight";
 import { SNOWMAN } from "./specialConfig";
 
 /* Where the player should go next. */
 export function snowmanPointsAt(game: Game): Point {
   const door = { x: game.exit.x + 0.5, y: game.exit.y + 0.5 };
+  if (game.panelki) return game.panelki.hasKey ? door : houseWithTheKey(game.panelki);
   if (game.snow!.poweredAt !== null) return door;
   return findGenerator(game) ?? door;
+}
+
+function houseWithTheKey(panelki: Panelki): Point {
+  const { house, entrance } = findFlat(panelki, "caretaker");
+  return panelki.houses[house].entrances[entrance];
 }
 
 /* True if its arm points to the right side of the screen. */

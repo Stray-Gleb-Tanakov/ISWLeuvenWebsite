@@ -41,6 +41,7 @@ import { holdMeeting, placeWhiteboard } from "./notes";
 import { eyesOf, maxDashes } from "./player";
 import { createStory } from "./quietFloor";
 import { startRecording } from "./recording";
+import { addSnowDrifts } from "./snowDrifts";
 import { angleOfLongestView } from "./securityCameras";
 import { createRobot, dropItem } from "./spawn";
 import { createVent } from "./vents";
@@ -71,6 +72,7 @@ export function enterFloor(game: Game, floor: number) {
     game.recording = startRecording(game);
   }
   startFloor(game);
+  if (!isArena) addSnowDrifts(game);
   game.events.push({ type: "floorEntered", floor });
 }
 
@@ -114,6 +116,7 @@ export function clearFloor(game: Game, floor: number) {
     stuckLift: null,
     shaft: null,
     snow: null,
+    panelki: null,
     story: createStory([]),
     isRepeatedLevel: false,
     isFalling: false,

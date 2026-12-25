@@ -1,13 +1,20 @@
 /* What the player says to themselves in the snow, where ISW-Chan can't hear them. */
 
-import type { GameEvent, SnowPlace } from "./types";
+import type { GameEvent, RobotKind, SnowPlace } from "./types";
 
+/* Somebody is in there, behind all the biscuits. */
+const KIOSK_LINE = "[kiosk] we're closed. ...wait, did you cross the STREET for this? take it. just take it.";
 const PLACES: Record<SnowPlace["id"], string> = {
   crash: "that's the bridge. most of it.",
   busStop: "a bus stop. the next one comes in 412 minutes.",
   lake: "ice. something down there still has its lights on. i'll walk. slowly.",
   racks: "server racks. somebody left them outside. they're still running.",
   generator: "a generator. there's a cord on it.",
+  courtyard: "apartment blocks. somebody still lives here. look at the windows.",
+  swing: "a swing. it's moving. ...it's the wind. it's just the wind.",
+  street: "a street. there's nobody in those cars. and they're not slowing down.",
+  kiosk: KIOSK_LINE,
+  basement: "the way down. it's locked. one of the neighbours must have the key.",
   door: "a door! ...no power. a line of dead lamps goes back into the snow.",
 };
 /* The first time, the second time, and so on. After that it isn't news any more. */
@@ -22,6 +29,23 @@ const GUSTS = [
   "can't see my own hands.",
   "it's always from the same side, this wind.",
 ];
+/* For every door where nobody answers. After that the player stops talking about it. */
+const NOBODY_HOME = [
+  "nobody.",
+  "nobody home.",
+  "i can hear a clock in there. that's all.",
+  "the light's off. what did i expect.",
+  "there's snow coming out from under this one.",
+];
+/* The first time the player sees one of them. */
+const ROBOTS: Partial<Record<RobotKind, string>> = {
+  auger: "something's moving. UNDER the snow.",
+  plow: "headlights. that's a snowplow. that's not stopping.",
+  caller: "a phone. it's flying. it's calling ME.",
+  kettle: "is something whistling?",
+  radiator: "okay. that radiator just stood up.",
+};
+const STAIRS = ["it's not warm in here either. but there's no wind.", "same stairs. same smell. am i in a different house?"];
 const CORD = ["come on.", "come ON."];
 
 /* Remembers what has been said, so nothing is said twice. */
@@ -29,11 +53,29 @@ export class SnowVoice {
   private gusts = 0;
   private pulls = 0;
   private hasWarnedAboutIce = false;
+  private readonly robotsSeen = new Set<RobotKind>();
+  private emptyFlats = 0;
+  private houses = 0;
+  private hasSeenDoorkeeper = false;
 
   /* Null if there is nothing to say. */
   react(event: GameEvent): string | null {
     const line = this.lineFor(event);
-    return line ? `[you] ${line}` : null;
+    if (!line || line.startsWith("[")) return line;
+    return `[you] ${line}`;
+  }
+
+  private enterOwnHouse(isNewHere: boolean): string | null {
+    if (this.hasSeenDoorkeeper) return null;
+    this.hasSeenDoorkeeper = true;
+    const doorkeeper = "there's a man in the doorway. he's got a mug.";
+    return isNewHere ? doorkeeper : `i know this one. ${doorkeeper}`;
+  }
+
+  private noticeRobot(kind: RobotKind): string | null {
+    if (this.robotsSeen.has(kind)) return null;
+    this.robotsSeen.add(kind);
+    return ROBOTS[kind] ?? null;
   }
 
   private lineFor(event: GameEvent): string | null {
@@ -44,6 +86,23 @@ export class SnowVoice {
         return SNOWMAN[event.times - 1] ?? null;
       case "busSeen":
         return "...that's a bus. why does it have LEGS.";
+      case "houseEntered":
+        if (event.isHome) return this.enterOwnHouse(event.isNewHere);
+        return STAIRS[this.houses++] ?? null;
+      case "nobodyAnswers":
+        return NOBODY_HOME[this.emptyFlats++] ?? null;
+      case "flatOpens":
+        return event.isDark ? "it's open. why's it open." : null;
+      case "ownDoorSeen":
+        return event.isNewHere
+          ? "there's letters sticking out of this one. weeks of them."
+          : "that's my name on the door. there's another one under it. i can't read it.";
+      case "visitorsCome":
+        return "the door downstairs. somebody's coming up.";
+      case "blockLiftRefused":
+        return "no. no more lifts today.";
+      case "robotNotices":
+        return this.noticeRobot(event.kind);
       case "windRises":
         return GUSTS[this.gusts++] ?? null;
       case "freezing":
