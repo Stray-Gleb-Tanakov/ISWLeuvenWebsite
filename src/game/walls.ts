@@ -14,7 +14,7 @@ import { roomsNamed, ventsOn, GEN_W, GEN_H } from "@/game/mapgen";
 import { FLOOR_MAPS } from "@/game/data";
 import type { GameState } from "@/game/types";
 import { moodOf } from "@/game/iswchan";
-import { breakerAt } from "@/game/power";
+import { breakerAt, switchLines } from "@/game/power";
 
 export const LIFT = "L"; // an opened secret lift on the map: walk in, go down
 
@@ -116,11 +116,7 @@ export function isVent(state: GameState, floor: number, x: number, y: number): b
 export function inspectWall(state: GameState, x: number, y: number): { lines: string[]; lift: boolean; art?: string[]; shrine?: boolean; vent?: boolean; breaker?: boolean } {
   const floor = state.player!.floor;
   if (breakerAt(state, floor, x, y)) {
-    return { lift: false, breaker: true, lines: [
-      "A breaker panel, a tiny amber light blinking above it. Every switch is down.",
-      "Someone taped a note across it: 'DON'T.' Someone else crossed it out.",
-      "[E] again to flip them all",
-    ] };
+    return { lift: false, breaker: true, lines: switchLines(state) };
   }
   if (isVent(state, floor, x, y)) {
     return { lift: false, vent: true, lines: [

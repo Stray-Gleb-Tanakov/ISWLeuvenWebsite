@@ -6,13 +6,14 @@ afterEach(() => vi.restoreAllMocks());
 const run = () => gameReducer(createInitialState(), { type: "SELECT_CLASS", className: "Cyborg" });
 
 describe("security cameras", () => {
-  it("one to three per generated floor, in room corners on floor tiles, never in the start room", () => {
+  it("more the deeper you go (2-3 on floor 1, 6-7 on floor 5), in room corners on floor tiles, never in the start room", () => {
     for (let i = 0; i < 10; i++) {
       const s = run();
       for (let f = 0; f < 5; f++) {
         const cams = camerasOn(s, f);
-        expect(cams.length).toBeGreaterThanOrEqual(1);
-        expect(cams.length).toBeLessThanOrEqual(3);
+        expect(cams.length).toBeGreaterThanOrEqual(2 + f);
+        expect(cams.length).toBeLessThanOrEqual(3 + f);
+        expect(new Set(cams.map((c) => c.id)).size).toBe(cams.length);
         for (const c of cams) expect(s.maps[f][c.y][c.x]).toBe(".");
       }
       const p = s.player!;

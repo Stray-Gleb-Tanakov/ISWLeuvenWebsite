@@ -5,6 +5,7 @@
    Story from docs/isw-chan-canon.md.
    ==================================================== */
 
+import { prefersCalm } from "@/lib/calm";
 import { useEffect, useMemo, useState } from "react";
 
 type Line = { text: string; her?: boolean; dim?: boolean };
@@ -58,7 +59,7 @@ const SEEN_KEY = "mainframe_intro_seen";
 export const introSeen = () => { try { return sessionStorage.getItem(SEEN_KEY) === "1" && !plugWasPulled(); } catch { return false; } };
 
 const IntroScreen = ({ onDone }: { onDone: () => void }) => {
-  const calm = useMemo(() => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false, []);
+  const calm = useMemo(() => prefersCalm(), []);
   const [start] = useState(Date.now);
   const [now, setNow] = useState(Date.now);
   const [story] = useState(() => (plugWasPulled() ? AFTER_THE_PLUG : STORY)); // just once: finishing clears it

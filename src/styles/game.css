@@ -125,6 +125,19 @@
 .rc-floor-1 { color: hsl(var(--primary) / 0.25); }
 .rc-floor-2 { color: hsl(var(--primary) / 0.18); }
 .rc-floor-3 { color: hsl(var(--primary) / 0.12); }
+/* what a security camera is looking at */
+.rc-watched-near { color: hsl(0 90% 56% / 0.8); }
+.rc-watched-far { color: hsl(0 85% 52% / 0.55); }
+.rc-watched-wall { color: hsl(0 65% 42%); }
+.rc-watched-safe { color: hsl(0 60% 45% / 0.28); }
+/* the room she prepared */
+.rc-pink-floor { color: hsl(330 85% 66% / 0.55); }
+.rc-pink-wall { color: hsl(330 70% 58% / 0.7); }
+.rc-pink-seam { color: hsl(330 70% 58% / 0.3); }
+/* how much of your flashlight reaches a cell */
+.rc-light-3 { opacity: 0.68; }
+.rc-light-2 { opacity: 0.4; }
+.rc-light-1 { opacity: 0.18; }
 .rc-ceil { color: hsl(var(--primary) / 0.15); }
 .rc-sprite-ghost { color: hsl(200 60% 88% / 0.55); text-shadow: 0 0 6px hsl(200 80% 80% / 0.6); }
 .rc-sprite-bone { color: hsl(40 15% 75%); }
@@ -234,3 +247,10 @@
   95% { filter: brightness(0.4); }
 }
 @media (prefers-reduced-motion: reduce) { .room-light-flicker { animation: none; filter: brightness(0.75); } }
+
+/* "Reduce flashing" on the game page (lib/calm.ts): every animation jumps straight to its end */
+.calm-effects *, .calm-effects *::before, .calm-effects *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}

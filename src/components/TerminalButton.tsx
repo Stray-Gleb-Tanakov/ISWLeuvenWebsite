@@ -10,7 +10,7 @@ interface TerminalButtonProps {
 
 const TerminalButton = ({ children, onClick, href, className }: TerminalButtonProps) => {
   const baseClasses = cn(
-    "terminal-btn",
+    "terminal-btn group/button",
     "block w-full px-4 py-3 sm:py-4",
     "bg-secondary border border-primary",
     "text-primary text-left font-mono text-sm sm:text-base",
@@ -24,7 +24,7 @@ const TerminalButton = ({ children, onClick, href, className }: TerminalButtonPr
     return (
       <a href={href} className={baseClasses}>
         <span className="flex items-center gap-2">
-          <span className="text-muted-foreground">$</span>
+          <span className="text-primary/75 group-hover/button:text-primary-foreground">$</span>
           {children}
         </span>
       </a>
@@ -34,7 +34,7 @@ const TerminalButton = ({ children, onClick, href, className }: TerminalButtonPr
   return (
     <button onClick={onClick} className={baseClasses}>
       <span className="flex items-center gap-2">
-        <span className="text-muted-foreground">$</span>
+        <span className="text-primary/75 group-hover/button:text-primary-foreground">$</span>
         {children}
       </span>
     </button>

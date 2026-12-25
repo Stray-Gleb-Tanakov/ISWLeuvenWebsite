@@ -31,9 +31,9 @@ const OPEN_CAR = CAR.map((r) => r.replace("D", "."));
 /* Her, outside the doors, waving. Not nicely. */
 const WAVE: Sprite[] = [0, 1].map((f) => ({
   x: 3.5, y: 6.5, color: "pink" as const,
-  art: [f ? "(◣◢)/" : "(◣◢)—"],
-  mid: [" ▄▀▀▀▄  " + (f ? "/" : " "), "( ◣ ◢ )" + (f ? "/ " : "——"), "  \▽/   ", "  /█\   "],
-  near: ["   ▄▀▀▀▀▀▄    " + (f ? " /" : "  "), "  █ ◣   ◢ █  " + (f ? " / " : "———"), "  █  ▽▽▽  █   ", "   ▀▄▄▄▄▄▀    ", "    /███\     ", "   / ███ \    "],
+  art: [f ? "(▙▟)/" : "(▙▟)—"],
+  mid: [" ▄▀▀▀▄  " + (f ? "/" : " "), "( ▙ ▟ )" + (f ? "/ " : "——"), "  \▽/   ", "  /█\   "],
+  near: ["   ▄▀▀▀▀▀▄    " + (f ? " /" : "  "), "  █ ▙   ▟ █  " + (f ? " / " : "———"), "  █  ▽▽▽  █   ", "   ▀▄▄▄▄▄▀    ", "    /███\     ", "   / ███ \    "],
 }));
 const angle = (f: Facing) => -Math.PI / 2 + (f * Math.PI) / 4;
 
@@ -52,7 +52,7 @@ function look(x: number, y: number, from: number, to: number): string[] | null {
 
 const ITEMS: Sprite[] = [
   { x: 5.5, y: 1.5, art: ["[%]"], mid: ["┌───┐", "│ % │", "└───┘"], color: "amber" },          // a bag of crisps, half eaten
-  { x: 1.5, y: 1.5, art: ["♥"], mid: [" ♥ ", "♥ ♥"], color: "pink" },                          // a sticker on the floor
+  { x: 1.5, y: 1.5, art: ["◆"], mid: [" ◆ ", "◆ ◆"], color: "pink" },                          // a sticker on the floor
 ];
 
 function runs(row: Cell[]): { cls: string; text: string }[] {
@@ -65,9 +65,9 @@ function runs(row: Cell[]): { cls: string; text: string }[] {
   return out;
 }
 
-interface Props { from: number; to: number; crash: boolean; deep?: boolean; onDone: () => void }
+interface Props { rows: number; from: number; to: number; crash: boolean; deep?: boolean; onDone: () => void }
 
-const LiftRide = ({ from, to, crash, deep = false, onDone }: Props) => {
+const LiftRide = ({ rows, from, to, crash, deep = false, onDone }: Props) => {
   const [wave] = useState(() => !crash && !deep && Math.random() < 0.35); // sometimes she's waiting for you
   const [pos, setPos] = useState({ x: 3, y: 2 });
   const [facing, setFacing] = useState<Facing>(4); // towards the doors
@@ -120,7 +120,7 @@ const LiftRide = ({ from, to, crash, deep = false, onDone }: Props) => {
 
   // going down: the shaft's lights slide up. Falling: much faster, and the counter loses it
   const speed = crash ? Math.min(14, 2 + t / 300) : deep ? 2.2 + t / 1500 : 2.2;
-  const view = raycast(open ? OPEN_CAR : CAR, pos.x + 0.5, pos.y + 0.5, angle(facing), 64, 20, open && wave ? [...ITEMS, WAVE[Math.floor(t / 350) % 2]] : ITEMS, undefined, {
+  const view = raycast(open ? OPEN_CAR : CAR, pos.x + 0.5, pos.y + 0.5, angle(facing), 64, rows, open && wave ? [...ITEMS, WAVE[Math.floor(t / 350) % 2]] : ITEMS, undefined, {
     shaft: open ? undefined : (t / 90) * (speed / 2.2) * 0.6, racks: false, // no time: no wall lamps in here, just the car
   });
   const progress = Math.min(1, t / (deep ? DEEP_MS : crash ? CRASH_MS : RIDE_MS));
@@ -132,7 +132,7 @@ const LiftRide = ({ from, to, crash, deep = false, onDone }: Props) => {
   return (
     <div className={`mx-auto w-fit max-w-full ${crash && t > 1200 ? "fx-shake" : ""}`} style={crash && t > 1200 ? { animationIterationCount: "infinite" } : undefined}>
       <div className={`flex justify-between gap-4 text-[10px] mb-1 ${crash ? "text-red-400" : "text-amber-300"}`}>
-        <span className="font-bold">▣ SERVICE LIFT · {crash ? `▼▼▼ ${shown}${t > 3000 ? "??" : ""}` : deep ? (shown > 9 ? "▼ ??" : `▼ ${shown}`) : open ? `▼ ${to + 1} · ding` : `▼ ${shown}`}</span>
+        <span className="font-bold">■ SERVICE LIFT · {crash ? `▼▼▼ ${shown}${t > 3000 ? "??" : ""}` : deep ? (shown > 9 ? "▼ ??" : `▼ ${shown}`) : open ? `▼ ${to + 1} · ding` : `▼ ${shown}`}</span>
         <span>{crash ? "the cable sings" : deep ? (shown > 6 ? "the numbers run out" : "going down") : `${"■".repeat(Math.round(progress * 10))}${"□".repeat(10 - Math.round(progress * 10))}`} · facing {FACING_ARROW[facing]}</span>
       </div>
       <div className="relative">

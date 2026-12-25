@@ -4,7 +4,15 @@
    ==================================================== */
 
 import { useReducer, useEffect, useRef, useCallback, useState } from "react";
-import { gameReducer, createInitialState, AGGRO_RANGE } from "@/game/engine";
+import { MIN_FIGHT_LOG_HEIGHT, MIN_LOG_HEIGHT, useViewRows } from "@/hooks/use-view-rows";
+import { gameReducer, createInitialState } from "@/game/engine";
+import { flashlightOf, isDark, isTileLit } from "@/game/flashlight";
+import { hasClearLine } from "@/game/grid";
+import { groupRepeats } from "@/game/logLines";
+import { MODIFIER_ORDER, MODIFIERS, type RunModifier } from "@/game/modifiers";
+import MapCorner from "@/components/MapCorner";
+import PhotosensitivityWarning from "@/components/PhotosensitivityWarning";
+import { applyCalm, prefersCalm } from "@/lib/calm";
 import { CLASS_DATA, FLOOR_NAMES, LOCKED_CLASSES, FLOOR_MAPS } from "@/game/data";
 import { roomNameAt, roomLightAt, roomsOn, GEN_W, GEN_H } from "@/game/mapgen";
 import { TALK_FLOOR_TITLES } from "@/game/talk";
@@ -28,7 +36,7 @@ import type { Cell } from "@/game/raycaster";
 import QtePanel from "@/components/QtePanel";
 import VentCrawl from "@/components/VentCrawl";
 import { loadRun, clearRun, autosave, resume, type SavedRun } from "@/game/save";
-import { powerDark, breakerAt, POWER_FOG_RADIUS } from "@/game/power";
+import { breakerAt, missingFuses, powerDark } from "@/game/power";
 import { camerasOn, cameraOff, cameraSees, cameraAt, spottedBy } from "@/game/cameras";
 import CombatPanel from "@/components/CombatPanel";
 import BossIntro from "@/components/BossIntro";
@@ -62,7 +70,6 @@ import { startRun } from "@/lib/scores";
 
 const VIEWPORT = { wide: { w: 50, h: 22 }, narrow: { w: 34, h: 17 } };
 const FOG_RADIUS = 10;
-const DARK_FOG_RADIUS = 3; // lights out
 const STATUS_ICONS: Record<string, string> = { poison: "☠", burn: "🔥", stun: "💫", slow: "🐌", bleed: "🩸", exposed: "🎯" };
 
 /* Phones get a smaller map viewport so it fits in portrait */
@@ -91,7 +98,7 @@ function renderMap(
   seen?: Set<number>, trail: { x: number; y: number }[] = [],
   plan?: WallFeatures, // the floor plan: the whole layout, with the scribbled racks and the lift marked
   planAt?: { x: number; y: number } | null, // where this floor's plan is lying, if nobody has picked it up
-  fog = FOG_RADIUS,                         // how far you can see (lights out: DARK_FOG_RADIUS)
+  dark = false,                             // the lights are off: only what your flashlight hits
   lies?: Lies | null,                       // she's cold: the plan has been edited
   labelRooms = !!plan,                      // you have this floor's plan: write the rooms' names on the map
 ): MapCell[][] {
@@ -154,7 +161,12 @@ function renderMap(
       const key = my * 1000 + mx;
       // a power cut: the breaker's little amber light shows through any dark
       if (state.powerOut && !state.powerOut.on && state.powerOut.floor === player.floor && state.powerOut.x === mx && state.powerOut.y === my) { row.push({ ch: "▪", cls: "text-amber-300 animate-pulse" }); continue; }
-      if (dist > fog) {
+      const visible = dark ? isTileLit(state, { x: mx, y: my }) : dist <= FOG_RADIUS;
+      if (!visible) {
+        // glowing things: a camera's red light, and fuses you have a clear line to
+        if (dark && map[my][mx] === "." && watched(mx, my)) { row.push({ ch: look.floor, cls: "text-red-400 bg-red-500/20" }); continue; }
+        const fuse = dark && dist < 12 && groundItems.find((i) => i.type === "fuse" && !i.picked && i.floor === player.floor && i.x === mx && i.y === my);
+        if (fuse && hasClearLine(map, player, fuse)) { row.push({ ch: "▪", cls: "text-amber-300 font-bold" }); continue; }
         // been there: the walls and floor stay, dimmed; never been: fog
         if (labels.has(key)) { row.push({ ch: labels.get(key)!, cls: "text-amber-200/60" }); continue; }
         if (seen?.has(key) || plan) { const t = terrain(map[my][mx], mx, my); row.push({ ch: t.ch, cls: `${t.cls} ${plan ? "opacity-50" : "opacity-30"}` }); }
@@ -162,7 +174,7 @@ function renderMap(
         continue;
       }
       seen?.add(key);
-      const edge = dist > fog - 3 ? (dist > fog - 1.5 ? " opacity-55" : " opacity-80") : "";
+      const edge = !dark && dist > FOG_RADIUS - 3 ? (dist > FOG_RADIUS - 1.5 ? " opacity-55" : " opacity-80") : "";
       const put = (ch: string, cls?: string) => {
         const hum = HUMS.has(ch);
         row.push({ ch, cls: (cls ?? charColor(ch)) + edge + (hum ? " map-hum" : ""), delay: hum ? ((mx * 7 + my * 3) % 10) * 0.23 : undefined });
@@ -179,8 +191,8 @@ function renderMap(
       const puzzle = puzzles.find((p) => p.x === mx && p.y === my && p.floor === player.floor && !p.solved);
       if (puzzle) { put("T"); continue; }
       const gItem = groundItems.find((i) => i.x === mx && i.y === my && i.floor === player.floor && !i.picked);
-      if (gItem) { put(gItem.type === "stash" ? "✉" : gItem.type === "diary" ? "?" : gItem.type === "keycard" ? "K" : gItem.type === "weapon" ? "W" : gItem.type === "armor" ? "A" : "+"); continue; }
-      if (planAt && planAt.x === mx && planAt.y === my) { put("▤", "text-cyan-300 font-bold"); continue; }
+      if (gItem) { if (gItem.type === "fuse" || gItem.type === "battery") { put(gItem.type === "fuse" ? "▪" : "=", gItem.type === "fuse" ? "text-amber-300 font-bold" : "text-cyan-300 font-bold"); continue; } put(gItem.type === "stash" ? "◊" : gItem.type === "diary" ? "?" : gItem.type === "keycard" ? "K" : gItem.type === "weapon" ? "W" : gItem.type === "armor" ? "A" : "+"); continue; }
+      if (planAt && planAt.x === mx && planAt.y === my) { put("◫", "text-cyan-300 font-bold"); continue; }
       const door = doors.find((d) => d.x === mx && d.y === my && d.floor === player.floor);
       if (door?.locked) { put("D"); continue; }
       const ch = map[my]?.[mx] ?? " ";
@@ -239,13 +251,22 @@ function renderHUD(state: GameState): string[] {
     `ATK:${p.stats.atk} DEF:${p.stats.def} XP:${p.xp}/${p.xpToNext} SCORE:${computeScore(state).total}${p.stealthMode ? ` 🕶${p.stealth}` : ""}${p.comboCount > 0 ? ` ⚡x${p.comboCount}` : ""}${p.statusEffects.length > 0 ? " " + p.statusEffects.map(e => STATUS_ICONS[e.type] || "?").join("") : ""}${p.drone ? ` 🤖${p.drone.hp}/${p.drone.maxHp}` : ""}`,
   ];
   if (p.perks.length > 0) lines.push(`PERKS: ${p.perks.map((id) => PERKS[id].name).join(" · ")}`);
+  if (p.floor < state.maps.length - 1) {
+    const { on, battery } = flashlightOf(state);
+    const light = `FLASHLIGHT: ${"█".repeat(Math.ceil(battery / 10)).padEnd(10, "░")} ${battery}%${on ? "" : " (off)"}`;
+    const fuses = state.powerOut?.fusesNeeded ? ` · FUSES: ${state.fuses ?? 0}/${state.powerOut.fusesNeeded}` : "";
+    lines.push(powerDark(state) ? `${light}${fuses}` : `${light} · lights on`);
+  }
   const job = jobLine(state.sideJob, p.floor);
   if (job) lines.push(job);
   return lines;
 }
 
 /* ----- Class selection screen ----- */
-function ClassSelect({ onSelect, flagsFound, forced }: { onSelect: (c: ClassName) => void; flagsFound: number; forced?: ClassName | null }) {
+function ClassSelect({ onSelect, flagsFound, forced, modifier, onModifier }: {
+  onSelect: (c: ClassName) => void; flagsFound: number; forced?: ClassName | null;
+  modifier: RunModifier; onModifier: (modifier: RunModifier) => void;
+}) {
   const [noCiphers, setNoCiphers] = useState(ciphersOff);
   return (
     <div className="space-y-4">
@@ -256,6 +277,23 @@ function ClassSelect({ onSelect, flagsFound, forced }: { onSelect: (c: ClassName
           No ciphers (puzzles only)
         </label>
       </div>
+      <fieldset className="space-y-1 text-xs">
+        <legend className="text-muted-foreground">Pick a twist for this run:</legend>
+        <div className="flex flex-wrap gap-2">
+          {MODIFIER_ORDER.map((id) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={modifier === id}
+              onClick={() => onModifier(id)}
+              className={`border px-3 py-1 ${modifier === id ? "border-primary text-primary" : "border-border text-muted-foreground hover:border-primary"}`}
+            >
+              {MODIFIERS[id].name}
+            </button>
+          ))}
+        </div>
+        <p className="text-foreground/70">{MODIFIERS[modifier].description}</p>
+      </fieldset>
       {forced && (
         <p className="text-pink-300 text-xs isw-glitch">[ISW-Chan] don't bother. i picked for you. it's the {forced}. click anything.</p>
       )}
@@ -320,7 +358,7 @@ function Legend() {
       <span className="text-yellow-400">$</span>=Shop{" "}
       <span className="text-cyan-300">U</span>=Uplink{" "}
       <span className="text-pink-400">?</span>=Diary{" "}
-      <span className="text-cyan-300">▤</span>=Floor plan{" "}
+      <span className="text-cyan-300">◫</span>=Floor plan{" "}
       <span className="text-pink-400">R</span>=Another runner?
     </div>
   );
@@ -376,6 +414,9 @@ function MobileControls({ state, dispatch, onSubmitTyped, fp }: {
             </button>
             <button className={actionBtn} onTouchStart={(e) => { e.preventDefault(); dispatch({ type: "TOGGLE_STEALTH" }); }}>
               {state.player?.stealthMode ? "🕶 ON" : "SNEAK"}
+            </button>
+            <button className={actionBtn} onTouchStart={(e) => { e.preventDefault(); dispatch({ type: "TOGGLE_FLASHLIGHT" }); }}>
+              LIGHT {flashlightOf(state).on ? "ON" : "OFF"}
             </button>
           </div>
         </div>
@@ -473,7 +514,7 @@ function charColor(ch: string): string {
   if (ch === "$") return "text-yellow-400 font-bold";
   if (ch === "U") return "text-cyan-300 font-bold";
   if (ch === "?") return "text-pink-400 font-bold";
-  if (ch === "✉") return "text-amber-200";
+  if (ch === "◊") return "text-amber-200";
   if (ch === ">") return "text-primary";
   if (ch === "█") return "text-border";
   if (ch === "▓") return "text-border"; // ISW-Chan's hollow wall: same colour, different texture
@@ -487,9 +528,10 @@ interface GameTerminalProps {
   found: Record<string, string>;
   onSubmitFlag: (input: string) => Promise<HiddenFlag | null>;
   onScoreSubmitted: () => void;
+  onPurge?: () => void; // the shooter (Purge.tsx), from the class screen
 }
 
-const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalProps) => {
+const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted, onPurge }: GameTerminalProps) => {
   const [takeoverSeen, setTakeoverSeen] = useState(false);
   const [introDone, setIntroDone] = useState(introSeen); // the story first, once per browser session
   const flags = Object.values(found);
@@ -522,7 +564,7 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
   // she's cold and a door slammed behind you
   useEffect(() => { if (state.slammed) play("slam"); }, [state.slammed?.at, state.slammed?.x, state.slammed?.y]); // eslint-disable-line react-hooks/exhaustive-deps
   // the game needs to know which way you look and whether you're in first person (fights on the map)
-  useEffect(() => { if (state.player) dispatch({ type: "SET_FACING", facing }); }, [facing, !!state.player, state.player?.floor]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (state.player) dispatch({ type: "SET_FACING", facing }); }, [facing, firstPerson, !!state.player, state.player?.floor]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (state.player) dispatch({ type: "SET_VIEW", firstPerson }); }, [firstPerson, !!state.player]); // eslint-disable-line react-hooks/exhaustive-deps
   const toggleView = useCallback(() => setFpPref((v) => {
     try { localStorage.setItem("mainframe_view", v ? "map" : "3d"); } catch { /* fine */ }
@@ -532,7 +574,9 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
   // and every step dips the view for a moment
   const [fpTime, setFpTime] = useState(0);
   const [stepBob, setStepBob] = useState(0);
-  const calm = useRef(typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+  const calm = useRef(prefersCalm());
+  useEffect(() => applyCalm(), []);
+  useEffect(() => { calm.current = prefersCalm(); }, [state.mode]); // the switch is on the class screen
   useEffect(() => {
     if (!firstPerson || calm.current) return;
     const id = window.setInterval(() => setFpTime((t) => t + 1), 600);
@@ -587,6 +631,15 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
     }
   }, [state.player?.x, state.player?.y, state.player?.floor]); // eslint-disable-line react-hooks/exhaustive-deps
   // E: look at the rack in front of you
+  const contentRef = useRef<HTMLDivElement>(null);
+  const logRef = useRef<HTMLDivElement>(null);
+  /* During a run the terminal is exactly one screen tall on a computer. */
+  const oneScreen = !!state.player && state.mode !== "GAME_OVER" && state.mode !== "WIN";
+  // fights on the map (first person): the fight happens in this view, the combat panel goes compact below it
+  const fightOnMap = firstPerson && !!state.currentEnemy && (state.mode === "COMBAT" || state.mode === "QTE") && !state.arena && !state.talk;
+  const qteOnMap = fightOnMap && state.mode === "QTE" && !!state.qte;
+  const minLogHeight = fightOnMap ? MIN_FIGHT_LOG_HEIGHT : MIN_LOG_HEIGHT;
+  const viewRows = useViewRows(contentRef, logRef, oneScreen, minLogHeight);
   const [crawling, setCrawling] = useState(0); // the vent crawl scene is playing (VentCrawl)
   const [inspecting, setInspecting] = useState<{ x: number; y: number; lines: string[]; lift: boolean; art?: string[]; shrine?: boolean; vent?: boolean; breaker?: boolean } | null>(null);
   useEffect(() => setInspecting(null), [state.player?.x, state.player?.y, state.player?.floor, facing, state.mode]);
@@ -631,7 +684,6 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
     return () => { window.clearInterval(id); window.clearTimeout(stop); };
   }, [state.enemies]); // eslint-disable-line react-hooks/exhaustive-deps
   const lowHpWarned = useRef(false);
-  const logRef = useRef<HTMLDivElement>(null);
   // A fresh QtePanel for every QTE, even two of the same kind in a row
   const qteKey = useRef<{ qte: GameState["qte"]; n: number }>({ qte: null, n: 0 });
   if (qteKey.current.qte !== state.qte) qteKey.current = { qte: state.qte, n: qteKey.current.n + 1 };
@@ -682,6 +734,7 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
     setQuiz(null);
     setQuizResult(null);
   }, [state.mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [modifier, setModifier] = useState<RunModifier>("none");
   const beginRun = (picked: ClassName) => {
     const now = new Date();
     const cls = chanPick ?? picked;
@@ -691,6 +744,7 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
       seenDead: loadSeenDead(), rival: Math.random() < RIVAL_CHANCE, polaroid: loadPolaroid(), leaks: leaksFrom(loadFacts()),
       today: { clock: clockLine(now), day: specialDay(now), chanPicked: !!chanPick, quizzed },
       narrated: Math.random() < NARRATED_CHANCE,
+      modifier,
     });
   };
   // each floor hums its own way (regular game only; stops when muted, dead, or back at the menu)
@@ -855,6 +909,7 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
             else if (key === "d" || key === "arrowright") setFacing((f) => turn(f, 1));
             else if (key === "i") dispatch({ type: "TOGGLE_INVENTORY" });
             else if (key === "x") dispatch({ type: "TOGGLE_STEALTH" });
+            else if (key === "f") { dispatch({ type: "TOGGLE_FLASHLIGHT" }); play("step"); }
             else if (key === "e" && state.player) {
               const at = { x: state.player.x + step.dx, y: state.player.y + step.dy };
               // a security camera up in that corner? pull its cable
@@ -873,7 +928,7 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
                 setInspecting(null);
               } else if (inspecting?.breaker && inspecting.x === at.x && inspecting.y === at.y) {
                 dispatch({ type: "RESTORE_POWER", ...at });
-                play("lift");
+                if (missingFuses(state) === 0) play("lift");
                 setInspecting(null);
               } else if (inspecting?.vent && inspecting.x === at.x && inspecting.y === at.y) {
                 dispatch({ type: "OPEN_VENT", ...at });
@@ -907,7 +962,7 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
             if (cam) dispatch({ type: "CUT_CAMERA", x: cam.x, y: cam.y });
             // ...or flip the breaker you're standing at
             const b = state.powerOut;
-            if (b && breakerAt(state, p.floor, b.x, b.y) && Math.abs(b.x - p.x) + Math.abs(b.y - p.y) === 1) { dispatch({ type: "RESTORE_POWER", x: b.x, y: b.y }); play("lift"); }
+            if (b && breakerAt(state, p.floor, b.x, b.y) && Math.abs(b.x - p.x) + Math.abs(b.y - p.y) === 1) { dispatch({ type: "RESTORE_POWER", x: b.x, y: b.y }); if (missingFuses(state) === 0) play("lift"); }
             break;
           }
           if (key === "w" || key === "arrowup") dispatch({ type: "MOVE", dx: 0, dy: -1 });
@@ -916,6 +971,7 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
           else if (key === "d" || key === "arrowright") dispatch({ type: "MOVE", dx: 1, dy: 0 });
           else if (key === "i") dispatch({ type: "TOGGLE_INVENTORY" });
           else if (key === "x") dispatch({ type: "TOGGLE_STEALTH" });
+          else if (key === "f") { dispatch({ type: "TOGGLE_FLASHLIGHT" }); play("step"); }
           break;
         case "QUIZ":
           if (key >= "1" && key <= "4") dispatch({ type: "QUIZ_ANSWER", index: parseInt(key) - 1 });
@@ -929,6 +985,7 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
           if (state.arena && key === "arrowdown") { dispatch({ type: "ARENA_DODGE" }); break; }
           if (state.arena && key === "c") { dispatch({ type: "ARENA_SIT" }); break; }
           if (key === "a") dispatch({ type: "ATTACK" });
+          else if (key === "s" && firstPerson && !state.arena) dispatch({ type: "SHOVE" });
           else if (key === "q") dispatch({ type: "SPECIAL" });
           else if (key === "f") dispatch({ type: "FLEE" });
           else if (key === "1") dispatch({ type: "SKILL", skillIndex: 0 });
@@ -983,49 +1040,45 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
   );
 
   const view = narrow ? VIEWPORT.narrow : VIEWPORT.wide;
-  const darkHere = !!state.player && !state.talk && ((state.hide?.status === "hiding" && state.hide.floor === floorNow) || state.darkFloor === floorNow || eventActive(state, "blackout") || powerDark(state));
+  const darkHere = isDark(state);
   // the map / 3D view stays up whenever you're not fighting: talking, shopping, hacking a terminal,
   // picking a perk or answering her quiz used to make it vanish (and the whole screen jump)
   const calmMode = (["EXPLORE", "INVENTORY", "DIALOGUE", "SHOP", "PUZZLE", "UPLINK", "QUIZ", "PERK"] as string[]).includes(state.mode);
   const mapLines = calmMode
     ? renderMap(state, view.w, view.h, paranoia?.fake ?? null, seenRef.current.floors.get(floorNow), trail.slice(1), undefined,
         !state.talk && !plans.current.floors.has(floorNow) ? planSpot(state, floorNow) : null, // trail[0] is where you stand
-        powerDark(state) ? POWER_FOG_RADIUS : darkHere ? DARK_FOG_RADIUS : FOG_RADIUS, null, plans.current.floors.has(floorNow))
+        darkHere, null, plans.current.floors.has(floorNow))
     : [];
   const look = floorLook(floorNow);
-  // lights out: she's hiding, or she's cold with you and cut the power on this floor
-  const dark = !!state.player && !state.talk && ((state.hide?.status === "hiding" && state.hide.floor === floorNow) || state.darkFloor === floorNow || eventActive(state, "blackout"));
   const exploring = calmMode;
   const facingRack = firstPerson && !!state.player && solidMap(state)[state.player.y + FACING_STEP[facing].dy]?.[state.player.x + FACING_STEP[facing].dx] === "#";
   const facingBody = firstPerson && !!state.player && !state.talk && (() => {
     const b = bodyOn(state, state.player!.floor);
     return !!b && b.x === state.player!.x + FACING_STEP[facing].dx && b.y === state.player!.y + FACING_STEP[facing].dy;
   })();
-  // fights on the map (first person): the fight happens in this view, the combat panel goes compact below it
-  const fightOnMap = firstPerson && !!state.currentEnemy && (state.mode === "COMBAT" || state.mode === "QTE") && !state.arena && !state.talk;
   const onYou = fightOnMap && state.player ? state.enemies.filter((e) => e.alive && e.floor === state.player!.floor && Math.max(Math.abs(e.x - state.player!.x), Math.abs(e.y - state.player!.y)) === 1) : [];
   const relDir = (e: { x: number; y: number }) => {
     const d = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]].findIndex(([dx, dy]) => dx === Math.sign(e.x - state.player!.x) && dy === Math.sign(e.y - state.player!.y));
     return ["ahead", "ahead-right", "right", "behind-right", "behind", "behind-left", "left", "ahead-left"][(((d - facing) % 8) + 8) % 8];
   };
-  const fpView = firstPerson && (exploring || fightOnMap) && state.player ? firstPersonView(state, facing, 64, 20, fpTime, stepBob, [
+  const fpView = firstPerson && (exploring || fightOnMap) && state.player ? firstPersonView(state, facing, 64, viewRows, fpTime, stepBob, [
       ...(() => { const spot = !plans.current.floors.has(floorNow) && !state.talk ? planSpot(state, floorNow) : null; return spot ? [planSprite(spot.x, spot.y)] : []; })(),
       ...(() => { const b = !state.talk ? bodyOn(state, floorNow) : null; return b ? [bodySprite(b.x, b.y)] : []; })(),
       ...(state.sideJob?.kind === "fetch" && !state.sideJob.complete && state.sideJob.floor === floorNow && state.sideJob.item ? [lostSprite(state.sideJob.item.x, state.sideJob.item.y)] : []),
       ...(!state.talk ? ghostsOn(state, floorNow).filter((g) => !metGhosts.current.ids.has(g.id)).map((g) => ghostSprite(g.x, g.y, fpTime)) : []),
     ], lowHp || !!state.birthday, {
-      alerted: alertedEnemies(state, state.player.stealthMode ? Math.max(2, AGGRO_RANGE - Math.floor(state.player.stealth / 20)) : AGGRO_RANGE),
+      alerted: alertedEnemies(state),
       pos: slide ? (e) => {
         const from = slide.from[e.id];
         if (!from) return e;
         const t = Math.min(1, (slide.now - slide.at) / SLIDE_MS), k = 1 - (1 - t) * (1 - t); // ease out
         return { x: from.x + (e.x - from.x) * k, y: from.y + (e.y - from.y) * k };
       } : undefined,
-    }, dark) : null;
+    }) : null;
   const hasPlan = plans.current.floors.has(floorNow);
   // the plan, if you have it. If she's cold with you, it's been edited (it lies about the stairs and one wall)
   const lies = hasPlan && moodOf(state.iswAffection) === "cold" ? planLies(state, floorNow) : null;
-  const miniMap = fpView && hasPlan ? renderMap(state, 17, 17, paranoia?.fake ?? null, seenRef.current.floors.get(floorNow), trail.slice(1), wallFeatures(state, floorNow), null, FOG_RADIUS, lies) : [];
+  const miniMap = fpView && hasPlan ? renderMap(state, 17, 17, paranoia?.fake ?? null, seenRef.current.floors.get(floorNow), trail.slice(1), wallFeatures(state, floorNow), null, darkHere, lies) : [];
   // on a floor built from rooms: the room you're in (in a doorway: the last one); hand-drawn floors: by area
   const builtFromRooms = !!state.player && !state.talk && state.maps[floorNow]?.length === GEN_H && state.maps[floorNow]?.[0]?.length === GEN_W;
   const roomHere = builtFromRooms ? roomNameAt(floorNow, state.seed, FLOOR_MAPS[floorNow], state.player!.x, state.player!.y) : null;
@@ -1041,7 +1094,6 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
   const fighting = state.currentEnemy && (state.mode === "COMBAT" || state.mode === "QTE" || state.mode === "LOCKDOWN");
   const typing = (state.mode === "PUZZLE" && !isClickPuzzle(state.currentPuzzle)) || state.mode === "LOCKDOWN" || state.mode === "UPLINK" || (state.mode === "SHOP" && state.haggle);
   const hudLines = renderHUD(state);
-  const oneScreen = !!state.player && state.mode !== "GAME_OVER" && state.mode !== "WIN";
   // The 'stay' ending of the talk run plays its takeover once, on top of everything
   const stayedAndTaken = state.mode === "WIN" && !!state.talk?.flags.includes("stayed") && !takeoverSeen;
   useEffect(() => { if (state.mode !== "WIN") setTakeoverSeen(false); }, [state.mode]); // a new run plays it again
@@ -1081,7 +1133,8 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
         </div>
 
         {/* Game content */}
-        <div className={`p-4 space-y-2 ${oneScreen ? "md:flex-1 md:min-h-0 md:flex md:flex-col md:overflow-y-auto" : ""}`}>
+        <div ref={contentRef} className={`p-4 space-y-2 game-log-scroll ${oneScreen ? "md:flex-1 md:min-h-0 md:flex md:flex-col md:overflow-y-auto" : ""}`}>
+          {state.mode === "CLASS_SELECT" && <PhotosensitivityWarning />}
           {state.mode === "CLASS_SELECT" && !introDone && <IntroScreen onDone={() => setIntroDone(true)} />}
 
           {state.mode === "CLASS_SELECT" && introDone && (
@@ -1122,6 +1175,11 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
                 </div>
               ) : (
                 <>
+                  {onPurge && (
+                    <button onClick={onPurge} className="block [@media(pointer:coarse)]:hidden w-full text-left border border-red-500/50 hover:border-red-400 hover:bg-red-500/10 p-3 mb-3 font-mono text-xs">
+                      <span className="text-red-400 font-bold">▶ LEGALLY DISTINCT.exe</span> <span className="border border-amber-400 px-1 font-bold text-amber-300">PROTOTYPE</span> <span className="text-muted-foreground">— a shooter that is not that other game. Stairs, lifts, a paper cutter, and robots who hate you. Needs a mouse and keyboard.</span>
+                    </button>
+                  )}
                   {saved && (
                     <div className="border border-primary/50 bg-primary/5 p-3 font-mono text-xs flex flex-wrap items-center gap-3 mb-3">
                       <span className="text-primary text-glow">▶ Your last run: {saved.state.player!.className}, LV {saved.state.player!.level}, {FLOOR_NAMES[saved.state.player!.floor]}</span>
@@ -1130,7 +1188,7 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
                       <button onClick={() => { clearRun(); setSaved(null); }} className="border border-border px-2 py-1 text-muted-foreground hover:border-destructive hover:text-destructive">Throw it away</button>
                     </div>
                   )}
-                  <ClassSelect flagsFound={flags.length} forced={chanPick} onSelect={beginRun} />
+                  <ClassSelect modifier={modifier} onModifier={setModifier} flagsFound={flags.length} forced={chanPick} onSelect={beginRun} />
                 </>
               )}
               <CosmeticsPicker found={found} choice={cosmetics} onChange={updateCosmetics} />
@@ -1148,10 +1206,10 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
           )}
 
           {ride && (
-            <LiftRide key={ride.n} from={ride.from} to={ride.to} crash={ride.crash} deep={ride.deep} onDone={() => setRide(null)} />
+            <LiftRide key={ride.n} rows={viewRows} from={ride.from} to={ride.to} crash={ride.crash} deep={ride.deep} onDone={() => setRide(null)} />
           )}
 
-          {state.mode === "HER_ROOM" && !ride && <HerRoom onPull={() => dispatch({ type: "PULL_PLUG" })} />}
+          {state.mode === "HER_ROOM" && !ride && <HerRoom rows={viewRows} onPull={() => dispatch({ type: "PULL_PLUG" })} />}
 
           {state.mode === "PUZZLE" && isClickPuzzle(state.currentPuzzle) && <TerminalPanel key={state.currentPuzzle!.id} state={state} dispatch={dispatch} />}
 
@@ -1194,7 +1252,7 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
               </div>
               <div className="flex items-start gap-3">
                 <div className="relative">
-                  {crawling ? <VentCrawl key={crawling} onDone={() => setCrawling(0)} /> : (
+                  {crawling ? <VentCrawl key={crawling} rows={viewRows} onDone={() => setCrawling(0)} /> : (
                   <pre className={`rc-view fp-floor-${floorNow} room-light-${builtFromRooms ? lastLight.current : "normal"} leading-none text-[11px] lg:text-[12px] select-none overflow-hidden ${isNight(new Date()) ? "brightness-75" : ""}`} aria-hidden="true">
                     {fpView.map((row, r) => <div key={r}>{runs(row).map((run, i) => <span key={i} className={run.cls}>{run.text}</span>)}</div>)}
                   </pre>
@@ -1219,15 +1277,8 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
                     <div key={whisper.n} className="absolute bottom-1 inset-x-0 text-center text-pink-300 text-[11px] isw-chan-line pointer-events-none">[ISW-Chan] {whisper.text}</div>
                   )}
                 </div>
-                <div className="flex flex-col items-center gap-1 shrink-0">
-                  {!hasPlan && (
-                    <div className="w-[110px] h-[150px] border border-border/60 p-2 text-[9px] text-muted-foreground flex flex-col items-center justify-center text-center gap-2" aria-label="minimap">
-                      <span className="text-lg opacity-40">▤</span>
-                      <span>no map.</span>
-                      <span>find this floor's plan</span>
-                    </div>
-                  )}
-                  {hasPlan && <pre className={`leading-none text-[8px] tracking-wider select-none border border-border/60 p-1 ${look.bg}`} aria-label="minimap">
+                <MapCorner state={state} plan={hasPlan ? (
+                  <pre className={`leading-none text-[8px] tracking-wider select-none border border-border/60 p-1 ${look.bg}`} aria-label="minimap">
                     {miniMap.map((line, i) => (
                       <div key={i}>
                         {line.map((c, j) => (
@@ -1235,13 +1286,12 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
                         ))}
                       </div>
                     ))}
-                  </pre>}
-                  <span className="text-[9px] text-muted-foreground">{hasPlan ? "floor plan" : "map"}</span>
-                </div>
+                  </pre>
+                ) : null} />
               </div>
-              <div className="text-[10px] text-muted-foreground mt-1 text-center">
-                {fightOnMap ? <span className="text-red-300">←/→: turn (free) · A: attack what you face · ↓: step back · Q: special · F: flee</span> : "W/S: step · A/D: turn · V: map view"}
-                {!fightOnMap && (facingBody ? <span className="text-amber-300"> · [E] look</span> : facingRack && <span className="text-amber-300"> · [E] inspect the rack</span>)}
+              {/* only what E would do right now: all the keys are listed at the bottom */}
+              <div className="h-4 text-[10px] text-amber-300 mt-1 text-center">
+                {!fightOnMap && (facingBody ? "[E] look" : facingRack && "[E] inspect the rack")}
               </div>
             </div>
           )}
@@ -1265,21 +1315,26 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
             </div>
           )}
 
-          {/* fights on the map: the QTE (specials, BRACE) goes right under the view, where you're looking */}
-          {fightOnMap && state.mode === "QTE" && state.qte && (
-            <QtePanel key={qteKey.current.n} qte={state.qte} onResolve={(result, accuracy, text) => dispatch({ type: "QTE_RESOLVE", result, accuracy, text })} />
-          )}
-
+          {/* In a fight on the map, a quick-time event covers the combat panel. They share one grid cell,
+              so the view above them keeps its size. */}
           {fighting && state.currentEnemy && (
-            <CombatPanel state={state} dispatch={dispatch} narrow={narrow} compact={state.mode === "LOCKDOWN" || fightOnMap} onMap={fightOnMap} />
+            <div className="grid shrink-0 [&>*]:[grid-area:1/1] [&>*]:min-w-0">
+              <div className={qteOnMap ? "invisible" : ""}>
+                <CombatPanel state={state} dispatch={dispatch} narrow={narrow} compact={state.mode === "LOCKDOWN" || fightOnMap} onMap={fightOnMap} />
+              </div>
+              {qteOnMap && (
+                <QtePanel key={qteKey.current.n} qte={state.qte!} onResolve={(result, accuracy, text) => dispatch({ type: "QTE_RESOLVE", result, accuracy, text })} />
+              )}
+            </div>
           )}
 
-          {state.player && (
+          {/* The combat panel already shows these in a fight on the map */}
+          {state.player && !fightOnMap && (
             <div className="flex items-start gap-2 border-t border-border pt-1">
               <div className="text-primary text-glow text-[10px] space-y-0.5 min-w-0 flex-1">
                 {hudLines.map((line, i) => <div key={i}>{line}</div>)}
               </div>
-              {!state.talk && <IswChanCam state={state} />}
+              {!state.talk && !fpView && <IswChanCam state={state} />}
             </div>
           )}
 
@@ -1314,9 +1369,10 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
 
           <div
             ref={logRef}
-            className={`h-32 md:h-44 overflow-y-auto border-t border-border pt-2 scroll-smooth game-log-scroll ${oneScreen ? "md:h-auto md:flex-1 md:min-h-44 md:shrink-0" : ""}`}
+            className={`h-32 md:h-44 overflow-y-auto border-t border-border pt-2 scroll-smooth game-log-scroll ${oneScreen ? "md:h-auto md:flex-1 md:shrink-0" : ""}`}
+            style={oneScreen ? { minHeight: minLogHeight } : undefined}
           >
-            {(state.narrated ? state.log.map(narrate) : state.log).map((line, i) => (
+            {groupRepeats(state.narrated ? state.log.map(narrate) : state.log).map((line, i) => (
               <div
                 key={i}
                 className={`leading-relaxed whitespace-pre-wrap ${
@@ -1345,9 +1401,9 @@ const GameTerminal = ({ found, onSubmitFlag, onScoreSubmitted }: GameTerminalPro
           {/* Controls hint (desktop) */}
           <div className="text-muted-foreground text-[9px] border-t border-border pt-1 hidden md:block">
             {state.mode === "EXPLORE" && (firstPerson
-              ? "W/S: Step | A/D: Turn | E: Inspect | V: Map view | I: Inventory | X: Stealth | Walk into terminals, shops and uplinks to use them"
-              : `WASD/Arrows: Move | I: Inventory | X: Stealth | Walk into T for puzzles, $ to shop, U to upload flags${narrow ? "" : " | V: First person"}`)}
-            {state.mode === "COMBAT" && fightOnMap && "←/→: Turn (free) | A: Attack what you face | ↓: Step back | Q/1: Special | 2-3: Skills | 4-9: Items | F: Flee"}
+              ? "W/S: Step | A/D: Turn | E: Inspect | F: Flashlight | V: Map view | I: Inventory | X: Stealth | Walk into terminals, shops and uplinks to use them"
+              : `WASD/Arrows: Move | F: Flashlight | E: Use | I: Inventory | X: Stealth | Walk into T for puzzles, $ to shop, U to upload flags${narrow ? "" : " | V: First person"}`)}
+            {state.mode === "COMBAT" && fightOnMap && "←/→: Turn, it's free. You hit what you're facing."}
             {state.mode === "COMBAT" && !fightOnMap && (state.arena ? "←/→: Turn to face him | A: Attack | ↓: Dodge his charge | C: \"Sit.\" | Q/1: Special | 2-3: Skills | 4-9: Items" : "A: Attack | Q/1: Special (QTE) | 2-3: Skills | 4-9: Items | F: Flee")}
             {state.mode === "QTE" && "Quick-time event! Follow the prompt."}
             {state.mode === "SHOP" && !state.haggle && "1-7: Buy | H: Haggle | Esc: Leave"}

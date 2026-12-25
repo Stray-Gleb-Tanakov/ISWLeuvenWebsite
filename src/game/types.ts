@@ -2,6 +2,7 @@
    CYBERPUNK TERMINAL RPG — Type Definitions
    ==================================================== */
 
+import type { RunModifier } from "./modifiers";
 import type { EndingState, EndingId } from "./ending";
 import type { Convo, ChanContext } from "./chanconvo";
 import type { ChanMessage } from "./chanai";
@@ -65,6 +66,7 @@ export interface Skill {
 }
 
 export interface Player {
+  shoveCooldown?: number;   // turns until you can shove again
   className: ClassName;
   stats: Stats;
   level: number;
@@ -114,6 +116,7 @@ export interface Enemy {
   shield?: boolean;         // shielded: the next hit does nothing
   heavy?: boolean;          // this attack is a heavy one
   swarm?: { count: number; unitHp: number }; // a swarm: many small ones sharing one HP pool
+  chasing?: number;         // steps it keeps chasing you after losing sight of you (sight.ts)
   bounty?: boolean;         // a courier bot (events.ts): triple credits
 }
 export type Trait = "armored" | "berserk" | "medic" | "shielded" | "quick" | "volatile";
@@ -123,7 +126,7 @@ export interface Item {
   id: string;
   name: string;
   description: string;
-  type: "heal" | "weapon" | "keycard" | "emp" | "armor" | "mana" | "antidote" | "diary" | "gift" | "stash";
+  type: "heal" | "weapon" | "keycard" | "emp" | "armor" | "mana" | "antidote" | "diary" | "gift" | "stash" | "fuse" | "battery";
   value: number;
 }
 
@@ -348,7 +351,12 @@ export interface GameState {
   floorSteps?: number;            // steps taken on this floor
   slammed?: { x: number; y: number; floor: number; at: number }; // she's cold: a door slammed behind you (at: turnCount)
   camerasOff?: string[];          // cameras whose cable you pulled (cameras.ts ids)
-  powerOut?: { floor: number; x: number; y: number; on: boolean }; // this floor's power is out (power.ts): the breaker's wall
+  powerOut?: { floor: number; x: number; y: number; on: boolean; fusesNeeded?: number }; // this floor's lights and the wall with the main switch (power.ts)
+  fuses?: number;                 // fuses you're carrying on this floor
+  flashlight?: { on: boolean; battery: number }; // battery in percent (flashlight.ts)
+  modifier?: RunModifier;         // the twist picked on the class screen (modifiers.ts)
+  giftSeen?: boolean;             // you've walked into the room she prepared (giftRoom.ts)
+  giftOpened?: "gift" | "trap";   // ...and opened the box
   sideJob?: SideJob;              // this floor's optional job (sidejobs.ts)
   facing?: number;                // which way you look (0-7, clockwise from north), from the screen
   onMap?: boolean;                // first person: fights happen on the map (engine.ts, FIGHTS ON THE MAP)
@@ -371,7 +379,7 @@ export interface GameState {
 
 
 export type GameAction =
-  | { type: "SELECT_CLASS"; className: ClassName; flagsFound?: number; affection?: number; graves?: { cls: string; floor: number; by: string }[]; seenDead?: string[]; rival?: boolean; polaroid?: string[]; leaks?: string[]; narrated?: boolean;
+  | { type: "SELECT_CLASS"; className: ClassName; flagsFound?: number; affection?: number; graves?: { cls: string; floor: number; by: string }[]; seenDead?: string[]; rival?: boolean; polaroid?: string[]; leaks?: string[]; narrated?: boolean; modifier?: RunModifier;
       today?: { clock?: string | null; day?: "birthday" | "exams" | null; chanPicked?: boolean; quizzed?: boolean } }
   | { type: "ENDING_SAY"; text: string }
   | { type: "MOVE"; dx: number; dy: number }
@@ -390,6 +398,8 @@ export type GameAction =
   | { type: "TOUCH_RACK"; x: number; y: number }  // E on a rack: hide and seek, side-job reboots
   | { type: "SET_FACING"; facing: number }        // the screen tells the game which way you look (0-7)
   | { type: "SET_VIEW"; firstPerson: boolean }    // ...and whether you're playing in first person
+  | { type: "TOGGLE_FLASHLIGHT" }
+  | { type: "SHOVE" }                             // fights on the map: push what you face, into a rack if there is one
   | { type: "STEP_BACK" }                         // fights on the map: back off a tile
   | { type: "SHRINE_LEAVE" }  // her memory of you changed mid-run (she read something, you gave her something)
   | { type: "ATTACK" }

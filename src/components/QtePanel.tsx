@@ -208,7 +208,7 @@ const QtePanel = ({ qte, onResolve }: QtePanelProps) => {
       {qte.kind === "grab" && (
         <>
           <div className="text-center text-2xl font-bold mb-2 text-destructive">
-            🖐 {"▮".repeat(Math.min(typed, qte.presses ?? 8))}{"▯".repeat(Math.max(0, (qte.presses ?? 8) - typed))}
+            🖐 {"█".repeat(Math.min(typed, qte.presses ?? 8))}{"░".repeat(Math.max(0, (qte.presses ?? 8) - typed))}
           </div>
           <p className="text-[10px] text-muted-foreground text-center mb-2 hidden md:block">Mash [SPACE]!</p>
           <button className={bigBtn + " md:hidden"} onPointerDown={tap("press")}>GRAB!</button>

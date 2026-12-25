@@ -9,7 +9,7 @@ const CommandItem = ({ command }: { command: Command }) => (
           {command.icon}
           <span className="font-bold">./{command.label}</span>
         </span>
-        <span className="text-muted-foreground text-xs hidden sm:inline">[ENTER]</span>
+        <span className="text-primary/75 group-hover/button:text-primary-foreground text-xs hidden sm:inline">[ENTER]</span>
       </span>
     </TerminalButton>
     <p className="mt-2 text-xs sm:text-sm text-muted-foreground pl-4">

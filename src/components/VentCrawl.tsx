@@ -9,11 +9,11 @@
 import { useEffect, useState } from "react";
 
 export const CRAWL_MS = 2600;
-const W = 64, H = 20;
+const W = 64;
 const LINES = ["You squeeze into the duct.", "Dust. Cables. Something that used to be a sandwich.", "Light ahead.", "You drop out the other side."];
 
 /* one frame: nested duct ribs at their depths, the light at the end */
-export function crawlFrame(t: number): string[] {
+export function crawlFrame(t: number, H = 20): string[] {
   const g: string[][] = Array.from({ length: H }, () => Array(W).fill(" "));
   const cx = (W - 1) / 2, cy = (H - 1) / 2;
   const put = (x: number, y: number, ch: string) => { const xi = Math.round(x), yi = Math.round(y); if (xi >= 0 && yi >= 0 && xi < W && yi < H) g[yi][xi] = ch; };
@@ -28,7 +28,7 @@ export function crawlFrame(t: number): string[] {
   const phase = (t * 6) % 1;
   for (let k = 0; k < 7; k++) {
     const z = 0.6 + k + (1 - phase);
-    const hw = 30 / z, hh = 9.5 / z;
+    const hw = 30 / z, hh = (H / 2 - 0.5) / z;
     if (hw < glow / 1.5) continue; // hidden in the light
     const shade = z < 2 ? "█" : z < 4 ? "▓" : "▒";
     for (let x = cx - hw; x <= cx + hw; x += 1) { put(x, cy - hh, shade); put(x, cy + hh, shade); }
@@ -42,7 +42,7 @@ export function crawlFrame(t: number): string[] {
   return g.map((r) => r.join(""));
 }
 
-export default function VentCrawl({ onDone }: { onDone: () => void }) {
+export default function VentCrawl({ onDone, rows }: { onDone: () => void; rows?: number }) {
   const [t, setT] = useState(0);
   useEffect(() => {
     const start = Date.now();
@@ -57,7 +57,7 @@ export default function VentCrawl({ onDone }: { onDone: () => void }) {
   return (
     <div className="flex flex-col items-center" role="status" aria-label="Crawling through the vent">
       <pre className="rc-view leading-none text-[11px] lg:text-[12px] select-none overflow-hidden text-primary/80" aria-hidden="true">
-        {crawlFrame(t).join("\n")}
+        {crawlFrame(t, rows).join("\n")}
       </pre>
       <div className="text-[11px] text-muted-foreground mt-1">{line}</div>
     </div>

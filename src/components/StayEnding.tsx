@@ -7,6 +7,7 @@
    that isn't her. Any key at the very end lets you go.
    ==================================================== */
 
+import { prefersCalm } from "@/lib/calm";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { PORTRAITS } from "@/game/portraits";
@@ -72,7 +73,7 @@ const StayEnding = ({ onDone }: { onDone: () => void }) => {
   const start = useRef(performance.now());
   const root = useRef<HTMLDivElement>(null);
   const delays = useMemo(spreadDelays, []);
-  const calm = useMemo(() => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false, []);
+  const calm = useMemo(() => prefersCalm(), []);
 
   // Fullscreen (allowed: the player just pressed Enter), and the clock
   useEffect(() => {

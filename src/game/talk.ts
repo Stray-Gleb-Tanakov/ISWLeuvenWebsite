@@ -1295,16 +1295,16 @@ const ART = {
   terminal: [".---.", "|>_ |", "'---'", " /_\\ "],
   board: ["┌──────┐", "│~~ ~~~│", "│~ 100?│", "└──────┘"],
   medkit: ["[+]"],
-  lanyard: ["\\_/", " ▣ "],
+  lanyard: ["\\_/", " ■ "],
   jar: ["[$$]"],
   kernel: ["(-_-)z"],
   glitch: ["[#_?]"],
   poster: ["╔═══╗", "║ :)║", "╚═══╝"],
-  eclairs: ["≈≈≈"],
+  eclairs: ["~~~"],
   crisps: ["[%]"],
   vendor: ["(._.)"],
-  chest: ["┌─┬─┐", "│ ▣ │", "└───┘"],
-  chestOpen: ["╱‾‾‾╲", "│ ✉ │", "└───┘"],
+  chest: ["┌─┬─┐", "│ ■ │", "└───┘"],
+  chestOpen: ["╱¯¯¯╲", "│ ◊ │", "└───┘"],
 };
 
 const npcGone = (t: TalkState, id: string) => !!NPCS[id].goneFlag && t.flags.includes(NPCS[id].goneFlag!);

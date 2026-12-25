@@ -12,15 +12,18 @@ import { PORTRAITS } from "@/game/portraits";
 import { wallFeatures, LIFT } from "@/game/walls";
 import { enemyArt } from "@/game/combatart";
 import type { GameState } from "@/game/types";
-import { camerasOn, cameraOff, spottedBy } from "@/game/cameras";
-import { powerDark, POWER_DARK_R } from "@/game/power";
+import { cameraSprites, watchedTiles } from "@/game/cameraView";
+import { flashlightRange, isDark } from "@/game/flashlight";
+import { giftRoomOn, pinkTiles } from "@/game/giftRoom";
+import { switchTile } from "@/game/power";
+import { isChasingPlayer } from "@/game/sight";
 
 export type Facing = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7; // north, north-east, east, ... clockwise in 45° steps
 export const FACING_STEP: Record<Facing, { dx: number; dy: number }> = {
   0: { dx: 0, dy: -1 }, 1: { dx: 1, dy: -1 }, 2: { dx: 1, dy: 0 }, 3: { dx: 1, dy: 1 },
   4: { dx: 0, dy: 1 }, 5: { dx: -1, dy: 1 }, 6: { dx: -1, dy: 0 }, 7: { dx: -1, dy: -1 },
 };
-export const FACING_ARROW: Record<Facing, string> = { 0: "▲", 1: "◥", 2: "▶", 3: "◢", 4: "▼", 5: "◣", 6: "◀", 7: "◤" };
+export const FACING_ARROW: Record<Facing, string> = { 0: "▲", 1: "▜", 2: "▶", 3: "▟", 4: "▼", 5: "▙", 6: "◀", 7: "▛" };
 export const FACING_NAME: Record<Facing, string> = {
   0: "north", 1: "north-east", 2: "east", 3: "south-east", 4: "south", 5: "south-west", 6: "west", 7: "north-west",
 };
@@ -49,22 +52,22 @@ const ART: Record<string, Look> = {
       [" ▄▄▄ ", "█▄█▄█", " ▀ ▀ "],
     ],
     m: [
-      ["   ▄▄▄▄▄   ", " ▄█▀▀▀▀▀█▄ ", " █ ◣   ◢ █ ", " █  ▄▄▄  █ ", " ▀█▄▀▀▀▄█▀ ", "  ▐▌   ▐▌  ", " ▄█▌   ▐█▄ "],
+      ["   ▄▄▄▄▄   ", " ▄█▀▀▀▀▀█▄ ", " █ ▙   ▟ █ ", " █  ▄▄▄  █ ", " ▀█▄▀▀▀▄█▀ ", "  ▐▌   ▐▌  ", " ▄█▌   ▐█▄ "],
       ["   ▄▄▄▄▄   ", " ▄█▀▀▀▀▀█▄ ", " █ ▄   ▄ █ ", " █  ▀▀▀  █ ", " ▀█▄▀▀▀▄█▀ ", "  ▐▌   ▐▌  ", " ▄█▌   ▐█▄ "],
     ],
     n: [
-      ["      ▄▄▄▄▄▄▄▄▄        ", "   ▄██▀▀▀▀▀▀▀▀▀██▄     ", "  ██               ██  ", "  █   ◢█◣     ◢█◣   █  ", "  █   ▀▀▀     ▀▀▀   █  ", "  █      ▄▄▄▄▄      █  ", "  ██    ▐▀▀▀▀▀▌    ██  ", "   ▀██▄▄▄▄▄▄▄▄▄▄▄██▀   ", "  ▄▄▄  ▐▌     ▐▌  ▄▄▄  ", " ▐███▌ ▐▌     ▐▌ ▐███▌ ", "   ▄▄▄██▌     ▐██▄▄▄   "],
+      ["      ▄▄▄▄▄▄▄▄▄        ", "   ▄██▀▀▀▀▀▀▀▀▀██▄     ", "  ██               ██  ", "  █   ▟█▙     ▟█▙   █  ", "  █   ▀▀▀     ▀▀▀   █  ", "  █      ▄▄▄▄▄      █  ", "  ██    ▐▀▀▀▀▀▌    ██  ", "   ▀██▄▄▄▄▄▄▄▄▄▄▄██▀   ", "  ▄▄▄  ▐▌     ▐▌  ▄▄▄  ", " ▐███▌ ▐▌     ▐▌ ▐███▌ ", "   ▄▄▄██▌     ▐██▄▄▄   "],
       ["      ▄▄▄▄▄▄▄▄▄        ", "   ▄██▀▀▀▀▀▀▀▀▀██▄     ", "  ██               ██  ", "  █   ▄▄▄     ▄▄▄   █  ", "  █   ▀▀▀     ▀▀▀   █  ", "  █      ▄▄▄▄▄      █  ", "  ██    ▐█████▌    ██  ", "   ▀██▄▄▄▄▄▄▄▄▄▄▄██▀   ", " ▄▄▄   ▐▌     ▐▌   ▄▄▄ ", "▐███▌  ▐▌     ▐▌  ▐███▌", "   ▄▄▄██▌     ▐██▄▄▄   "],
     ],
   },
   boss: {
     s: [
-      ["▄▄▄▄▄▄▄", "█ ◣ ◢ █", "█ ▀▀▀ █", "▀▀▀▀▀▀▀"],
-      ["▄▄▄▄▄▄▄", "█ ◢ ◣ █", "█ ▄▄▄ █", "▀▀▀▀▀▀▀"],
+      ["▄▄▄▄▄▄▄", "█ ▙ ▟ █", "█ ▀▀▀ █", "▀▀▀▀▀▀▀"],
+      ["▄▄▄▄▄▄▄", "█ ▟ ▙ █", "█ ▄▄▄ █", "▀▀▀▀▀▀▀"],
     ],
     m: [
-      [" ▄▄█▄▄▄▄▄█▄▄ ", "█▀ ◣     ◢ ▀█", "█  ███ ███  █", "█     ▄     █", "█  ▄▀▀▀▀▀▄  █", "▀█▄ ▀▀▀▀▀ ▄█▀", " ▐█▌     ▐█▌ ", "▄██▌     ▐██▄"],
-      [" ▄▄█▄▄▄▄▄█▄▄ ", "█▀ ◢     ◣ ▀█", "█  ███ ███  █", "█     ▄     █", "█  ▄█████▄  █", "▀█▄ ▀▀▀▀▀ ▄█▀", " ▐█▌     ▐█▌ ", "▄██▌     ▐██▄"],
+      [" ▄▄█▄▄▄▄▄█▄▄ ", "█▀ ▙     ▟ ▀█", "█  ███ ███  █", "█     ▄     █", "█  ▄▀▀▀▀▀▄  █", "▀█▄ ▀▀▀▀▀ ▄█▀", " ▐█▌     ▐█▌ ", "▄██▌     ▐██▄"],
+      [" ▄▄█▄▄▄▄▄█▄▄ ", "█▀ ▟     ▙ ▀█", "█  ███ ███  █", "█     ▄     █", "█  ▄█████▄  █", "▀█▄ ▀▀▀▀▀ ▄█▀", " ▐█▌     ▐█▌ ", "▄██▌     ▐██▄"],
     ],
   },
   npc: {
@@ -84,7 +87,7 @@ const ART: Record<string, Look> = {
     ],
     m: [
       ["   .---.   ", "  ( $ $ )  ", "   \\ ▽ /   ", " ___|_|___ ", "|  SHOP   |", "|_________|"],
-      ["   .---.   ", "  ( $ $ )  ", "   \\ ◡ /   ", " ___|_|___ ", "|  SHOP   |", "|_________|"],
+      ["   .---.   ", "  ( $ $ )  ", "   \\ u /   ", " ___|_|___ ", "|  SHOP   |", "|_________|"],
     ],
   },
   uplink: {
@@ -136,9 +139,9 @@ const ART: Record<string, Look> = {
     n: [["  .---.  ", " /     \\ ", "|  ° °  |", " \\  ~  / ", "  )   (  ", " /     \\ ", "' ' ' ' '"], ["  .---.  ", " /     \\ ", "|  . .  |", " \\  .  / ", "  :   :  ", " :     : ", ". . . . ."]],
   },
   plan: {
-    s: [["[▤]"]],
-    m: [["┌────┐", "│▤▤▤▤│", "│▤  ▤│", "└────┘"]],
-    n: [["┌────────┐", "│ ▤▤ ▤▤▤│", "│ ▤    ▤│", "│ ▤▤▤▤ ▤│", "└────────┘", "FLOOR PLAN"]],
+    s: [["[◫]"]],
+    m: [["┌────┐", "│◫◫◫◫│", "│◫  ◫│", "└────┘"]],
+    n: [["┌────────┐", "│ ◫◫ ◫◫◫│", "│ ◫    ◫│", "│ ◫◫◫◫ ◫│", "└────────┘", "FLOOR PLAN"]],
   },
   lift: {
     s: [["┌─┬─┐", "│▼│▼│", "└─┴─┘"]],
@@ -185,20 +188,24 @@ const ART: Record<string, Look> = {
       [" ▄▄   ▄▄ ", "█▓▓█▄█▓▓█", " █▓▓▓▓▓█ ", "  ▀▓▓▓▀  "],
     ],
   },
-  camera: {
-    s: [
-      ["◉"],
-    ],
-    m: [
-      ["┌─◉─┐", "  ║  ", "     ", "     ", "     "],
-    ],
-    n: [
-      ["╔══╗──┐", "║◉ ║  │", "╚══╝  ", "       ", "       ", "       ", "       "],
-    ],
+  fuse: {
+    s: [["▐▌"]],
+    m: [["╔══╗", "║▓▓║", "║▓▓║", "╚══╝"]],
+    n: [["  ▄▄▄▄  ", " ██████ ", " ║ ▓▓ ║ ", " ║ ▓▓ ║ ", " ║ ▓▓ ║ ", " ██████ ", "  FUSE  "]],
+  },
+  battery: {
+    s: [["[=]"]],
+    m: [["  ▄▄  ", "┌────┐", "│ +  │", "│ ██ │", "└────┘"]],
+    n: [["    ▄▄▄▄    ", "┌──────────┐", "│    ++    │", "│          │", "│  ██████  │", "│  ██████  │", "└──────────┘", "  BATTERY   "]],
+  },
+  gift: {
+    s: [["▄╳▄", "█│█"]],
+    m: [["  ╲╱   ", "┌──┬──┐", "├──┼──┤", "│  │  │", "└──┴──┘"]],
+    n: [["    ╲╲ ╱╱    ", "     ╲╳╱     ", "┌─────┬─────┐", "├─────┼─────┤", "│     │     │", "│     │     │", "│     │     │", "└─────┴─────┘", "  for you :) "]],
   },
   stash: {
     s: [
-      ["[✉]"],
+      ["[◊]"],
     ],
     m: [
       ["┌──────┐", "│╲    ╱│", "│ ╲__╱ │", "└──────┘"],
@@ -265,10 +272,10 @@ function floorWriting(state: GameState): Sprite[] {
 
 /* One thing on the floor: its three sizes, on the frame it's showing right now.
    Neighbours don't all blink in step: each one's own position offsets its clock. */
-function thing(x: number, y: number, look: Look, color: Sprite["color"], time: number): Sprite {
+function thing(x: number, y: number, look: Look, color: Sprite["color"], time: number, glows = false): Sprite {
   const clock = time + Math.round(x) * 3 + Math.round(y);
   const pick = (frames?: string[][]) => frames?.[clock % frames.length];
-  return { x: x + 0.5, y: y + 0.5, art: pick(look.s)!, mid: pick(look.m), near: pick(look.n), color };
+  return { x: x + 0.5, y: y + 0.5, art: pick(look.s)!, mid: pick(look.m), near: pick(look.n), color, glows };
 }
 
 /* An enemy's real picture, shrunk for the corridor (kept per kind: shrinking isn't free) */
@@ -296,10 +303,10 @@ export interface EnemyView {
   alerted?: Set<string>;                                                        // ids of enemies coming for you
 }
 
-/* Which enemies on your floor are close enough to have noticed you (the engine's chase range) */
-export function alertedEnemies(state: GameState, range: number): Set<string> {
-  const p = state.player!;
-  return new Set(state.enemies.filter((e) => e.alive && e.floor === p.floor && Math.abs(e.x - p.x) + Math.abs(e.y - p.y) <= range).map((e) => e.id));
+/* Which enemies on your floor have noticed you */
+export function alertedEnemies(state: GameState): Set<string> {
+  const here = state.enemies.filter((e) => e.alive && e.floor === state.player!.floor);
+  return new Set(here.filter((e) => isChasingPlayer(state, e)).map((e) => e.id));
 }
 
 export function fpSprites(state: GameState, time = 0, view: EnemyView = {}): Sprite[] {
@@ -316,17 +323,17 @@ export function fpSprites(state: GameState, time = 0, view: EnemyView = {}): Spr
   here(state.npcs).forEach((n) => out.push(thing(n.x, n.y, ART.npc, "amber", time)));
   here(state.merchants).forEach((m) => out.push(thing(m.x, m.y, ART.shop, "amber", time)));
   here(state.uplinks).forEach((u) => out.push(thing(u.x, u.y, ART.uplink, "cyan", time)));
-  here(state.puzzles).filter((z) => !z.solved).forEach((z) => out.push(thing(z.x, z.y, ART.terminal, "cyan", time)));
-  // security cameras, up in the corners: red when they've got you in view
-  const spotter = spottedBy(state);
-  camerasOn(state, p.floor).filter((c) => !cameraOff(state, c)).forEach((c) => out.push(thing(c.x, c.y, ART.camera, spotter === c ? "red" : "amber", time)));
+  here(state.puzzles).filter((z) => !z.solved).forEach((z) => out.push(thing(z.x, z.y, ART.terminal, "cyan", time, true)));
   // an item with an enemy standing on it is hidden behind the enemy (drawing both mashes them together)
   const occupied = new Set(here(state.enemies).filter((e) => e.alive).map((e) => e.y * 1000 + e.x));
   here(state.groundItems).filter((i) => !i.picked && !occupied.has(i.y * 1000 + i.x)).forEach((i) => out.push(thing(
     i.x, i.y,
-    i.type === "stash" ? ART.stash : i.type === "diary" ? ART.diary : i.type === "keycard" ? ART.key : i.type === "weapon" ? ART.weapon : i.type === "armor" ? ART.armor : ART.heal,
-    i.type === "diary" || i.type === "stash" ? (i.type === "stash" ? "amber" : "pink") : i.type === "keycard" ? "cyan" : "green", time,
+    i.type === "fuse" ? ART.fuse : i.type === "battery" ? ART.battery : i.type === "stash" ? ART.stash : i.type === "diary" ? ART.diary : i.type === "keycard" ? ART.key : i.type === "weapon" ? ART.weapon : i.type === "armor" ? ART.armor : ART.heal,
+    i.type === "fuse" ? "amber" : i.type === "battery" ? "cyan" : i.type === "diary" || i.type === "stash" ? (i.type === "stash" ? "amber" : "pink") : i.type === "keycard" ? "cyan" : "green", time,
+    i.type === "fuse", // fuses glow in the dark
   )));
+  const gift = giftRoomOn(state, p.floor);
+  if (gift) out.push(thing(gift.box.x, gift.box.y, ART.gift, "pink", time, true));
   state.maps[p.floor].forEach((row, y) => [...row].forEach((ch, x) => {
     if (ch === ">") out.push(thing(x, y, ART.stairs, "green", time));
     if (ch === LIFT) out.push(thing(x, y, ART.lift, "amber", time)); // an opened secret lift
@@ -343,16 +350,16 @@ export function fpSprites(state: GameState, time = 0, view: EnemyView = {}): Spr
    `bob` dips the view for a moment when you take a step. */
 export function firstPersonView(
   state: GameState, facing: Facing, width: number, height: number, time = 0, bob = 0,
-  extra: Sprite[] = [], chanLamps = false, enemyView: EnemyView = {}, dark = false,
+  extra: Sprite[] = [], chanLamps = false, enemyView: EnemyView = {},
 ): Cell[][] {
   const p = state.player!;
   const back = FACING_STEP[facing];
   const walls = wallFeatures(state, p.floor);
   const worn = new Set<number>();
   state.maps[p.floor].forEach((row, y) => [...row].forEach((ch, x) => { if (ch === "▓") worn.add(y * 1000 + x); }));
-  return raycast(solidMap(state), p.x + 0.5 - back.dx * 0.35, p.y + 0.5 - back.dy * 0.35, angle(facing), width, height, [...fpSprites(state, time, enemyView), ...extra], undefined, {
-    time, bob, chanLamps, racks: true, worn, dark: dark || powerDark(state),
-    darkR: powerDark(state) ? POWER_DARK_R : undefined, beacon: powerDark(state) ? state.powerOut!.y * 1000 + state.powerOut!.x : undefined,
+  return raycast(solidMap(state), p.x + 0.5 - back.dx * 0.35, p.y + 0.5 - back.dy * 0.35, angle(facing), width, height, [...fpSprites(state, time, enemyView), ...cameraSprites(state, facing), ...extra], undefined, {
+    time, bob, chanLamps, racks: true, worn, watched: watchedTiles(state), dark: isDark(state), flashlight: flashlightRange(state), pink: pinkTiles(state),
+    beacon: switchTile(state) ?? undefined,
     cyan: state.sideJob && !state.sideJob.complete && state.sideJob.floor === p.floor && state.sideJob.targets ? new Set(state.sideJob.targets.map((t) => t.y * 1000 + t.x)) : undefined, marks: new Set([...walls.scribbles.keys(), ...(walls.polaroid ? [walls.polaroid.y * 1000 + walls.polaroid.x] : [])]), amber: walls.lift ? walls.lift.y * 1000 + walls.lift.x : undefined,
   });
 }

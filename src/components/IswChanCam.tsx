@@ -19,6 +19,8 @@ const FACES = {
   talk: { eyes: "open", mouth: "smile", say: "psst." },
   sad: { eyes: "sad", mouth: "frown", say: "...again?" },
   love: { eyes: "heart", mouth: "smile", say: "!!" },
+  glareAtMap: { eyes: "glare", mouth: "frown", say: "...that map." }, // MapCorner.tsx
+  stoleMap: { eyes: "happy", mouth: "grin", say: "HAHA. my map." },
   blocked: { eyes: "angry", mouth: "frown", say: "BLACKLISTED" }, // hardware-banned (chanban.ts)
 } satisfies Record<string, { eyes: IswEyes; mouth: IswMouth; say: string }>;
 export type Expression = keyof typeof FACES;
@@ -44,7 +46,8 @@ export function expressionFor(state: GameState, idle: boolean, fxKind: string | 
   return "watch";
 }
 
-const IswChanCam = ({ state }: { state: GameState }) => {
+/* act: something she does on purpose, over whatever she would be feeling */
+const IswChanCam = ({ state, act }: { state: GameState; act?: Expression }) => {
   const [idle, setIdle] = useState(false);
   const [fxKind, setFxKind] = useState<string | null>(null);
   const { banned } = useChanBan();
@@ -62,7 +65,7 @@ const IswChanCam = ({ state }: { state: GameState }) => {
     return () => clearTimeout(t);
   }, [state.fx?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const face = FACES[banned ? "blocked" : expressionFor(state, idle, fxKind)];
+  const face = FACES[banned ? "blocked" : act ?? expressionFor(state, idle, fxKind)];
   // how she feels about you, at a glance: the frame cools to red as she turns on you
   const mood = moodOf(state.iswAffection);
   const frame = mood === "cold" ? "border-red-500/80 shadow-[0_0_8px_hsl(0_90%_50%/0.5)]" : mood === "attached" ? "border-pink-300 shadow-[0_0_8px_hsl(330_100%_70%/0.5)]" : "border-pink-400/40";

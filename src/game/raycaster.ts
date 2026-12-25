@@ -11,12 +11,16 @@
      depth buffer, so walls hide them correctly
    ==================================================== */
 
+import { FULL_LIGHT, lightLevel, type LightLevel } from "@/game/darkness";
+
 export interface Sprite {
   x: number;
   y: number;
   art: string[];   // ' ' is transparent
   mid?: string[];  // bigger drawing for when it's a couple of tiles away
   near?: string[]; // and bigger still right in front of you
+  glows?: boolean; // you can see it in the dark
+  hangs?: boolean; // hangs from the top of the wall instead of standing on the floor
   color: "pink" | "amber" | "cyan" | "red" | "green" | "ghost" | "bone";
 }
 
@@ -52,6 +56,9 @@ export interface RaycastExtras {
   darkR?: number;        // ...how far (default DARK_R); a power cut is darker still
   beacon?: number;       // one wall (y * 1000 + x) shows a small amber light even in the dark (the breaker)
   cyan?: Set<number>;    // a side job's hung racks: a steady cyan light
+  watched?: Map<number, "danger" | "safe">; // floor tiles (y * 1000 + x) in a security camera's view: red ("safe": dimmer, you're sneaking)
+  pink?: Set<number>;    // floor tiles in her room: pink light
+  flashlight?: number;   // in the dark: how far your flashlight shines, in tiles (0: it's off)
 }
 const DARK_R = 3.2;
 
@@ -73,7 +80,7 @@ function rackCell(v: number, frac: number, mx: number, my: number, side: number,
   }
   if (frac > 0.25 && frac < 0.86) {
     if (u % 3 === 0) return { ch: "░", cls: `rc-wall-${Math.min(4, shade + 1)}` };   // vent grille
-    if (u % 3 === 1) return { ch: col % 2 ? "▯" : "▓", cls: `rc-wall-${shade}` };    // drive bays
+    if (u % 3 === 1) return { ch: col % 2 ? "□" : "▓", cls: `rc-wall-${shade}` };    // drive bays
   }
   return null;
 }
@@ -97,6 +104,17 @@ export function raycast(
   // projection scale in half rows: a wall 1 tile away is as tall as it is wide on screen
   const proj = (width * CELL_ASPECT) / (2 * planeLen);
   const hits: { cellX: number; cellY: number; dist: number }[] = [];
+
+  // in the dark: how much light a cell gets. Without a flashlight value (the talk run, tests) it's a plain circle.
+  const lightAt = (col: number, row: number, distance: number): LightLevel => {
+    if (!extras.dark) return FULL_LIGHT;
+    if (extras.flashlight === undefined) return distance > (extras.darkR ?? DARK_R) ? 0 : FULL_LIGHT;
+    return lightLevel(col / (width - 1), row / (height - 1), distance, extras.flashlight);
+  };
+  const applyLight = (cell: Cell, level: LightLevel): Cell => {
+    if (level === FULL_LIGHT) return cell;
+    return level === 0 ? { ch: " ", cls: "rc-ceil" } : { ch: cell.ch, cls: `${cell.cls} rc-light-${level}` };
+  };
 
   // ----- walls -----
   for (let col = 0; col < width; col++) {
@@ -128,8 +146,13 @@ export function raycast(
     const close = !!extras.racks && dist < RACK_DIST;
     const liftRack = extras.amber === my * 1000 + mx; // her lift: its panel hums amber, always
     const hungRack = !!extras.cyan?.has(my * 1000 + mx); // a side job: reboot me
-    const lit = extras.time !== undefined && !extras.dark && hit && !seam && dist < 14 && !close
+    const lit = extras.time !== undefined && (!extras.dark || hungRack) && hit && !seam && dist < 14 && !close
       && (liftRack || hungRack || (lampSeed % 3 === 0 && (extras.time + (lampSeed >> 3)) % 7 < 3));
+
+    // a camera is looking at the floor in front of this wall: its red light also falls on the wall
+    const tileBeforeWall = side === 0 ? my * 1000 + mx - stepX : (my - stepY) * 1000 + mx;
+    const wallIsWatched = hit && !door ? extras.watched?.get(tileBeforeWall) : undefined;
+    const wallIsPink = hit && !door && !!extras.pink?.has(tileBeforeWall);
 
     // wall span in half rows
     const lineH = hit ? proj / Math.max(dist, 0.2) : 0;
@@ -160,17 +183,32 @@ export function raycast(
           const detail = rackCell((r * 2 + 1 - top) / (bottom - top), frac, mx, my, side, col, r, shade, extras);
           if (detail) out[r][col] = detail;
         }
-        if (extras.dark && dist > (extras.darkR ?? DARK_R)) out[r][col] = { ch: " ", cls: "rc-ceil" }; // lights out: it's just black
+        const glowsItself = lit && hungRack;
+        if (!glowsItself) out[r][col] = applyLight(out[r][col], lightAt(col, r, dist));
+        const heightOnWall = (bottom - (r * 2 + 1)) / lineH; // 0 at the floor, 1 at the ceiling
+        if (wallIsPink) out[r][col] = { ch, cls: seam ? "rc-pink-seam" : "rc-pink-wall" };
+        if (wallIsWatched && heightOnWall < 0.3) out[r][col] = { ch, cls: wallIsWatched === "danger" ? "rc-watched-wall" : "rc-watched-safe" };
         // the breaker: a small amber light on its wall, seen through any dark
-        if (extras.beacon === my * 1000 + mx && hit && Math.abs(r * 2 + 1 - horizon) < 2.5 && !seam) out[r][col] = { ch: "▬", cls: "rc-wall-lamp-amber" };
+        if (extras.beacon === my * 1000 + mx && hit && Math.abs(r * 2 + 1 - horizon) < 2.5 && !seam) out[r][col] = { ch: "■", cls: "rc-wall-lamp-amber" };
       } else if (upper >= bottom) {
         // floor: closer = denser
         const rowDist = proj / (2 * (upper - horizon) + 1e-6);
-        if (extras.dark && rowDist > (extras.darkR ?? DARK_R)) continue;
+        const floorTile = Math.floor(py + rdy * rowDist) * 1000 + Math.floor(px + rdx * rowDist);
+        const watched = extras.watched?.get(floorTile);
+        if (watched) { // also in the dark: it's the camera's own light
+          const isClose = rowDist < 4;
+          const cls = watched === "safe" ? "rc-watched-safe" : isClose ? "rc-watched-near" : "rc-watched-far";
+          out[r][col] = { ch: isClose ? "░" : "▒", cls };
+          continue;
+        }
+        if (extras.pink?.has(floorTile)) {
+          out[r][col] = { ch: "░", cls: "rc-pink-floor" };
+          continue;
+        }
         const f = rowDist < 2 ? 0 : rowDist < 4 ? 1 : rowDist < 8 ? 2 : 3;
-        out[r][col] = { ch: ["=", "-", "·", "."][f], cls: `rc-floor-${f}` };
+        out[r][col] = applyLight({ ch: ["=", "-", "·", "."][f], cls: `rc-floor-${f}` }, lightAt(col, r, rowDist));
       } else if (!extras.dark && (col * 7 + r * 13) % 23 === 0 && (extras.time === undefined || (col * 3 + r + extras.time) % 5 !== 0)) {
-        out[r][col] = { ch: "˙", cls: "rc-ceil" }; // a few dim ceiling lights (with time: some blink off now and then)
+        out[r][col] = { ch: "·", cls: "rc-ceil" }; // a few dim ceiling lights (with time: some blink off now and then)
       }
     }
   }
@@ -197,14 +235,17 @@ export function raycast(
     const screenX = Math.round(((width - 1) / 2) * (1 + tx / depth));
     const bottomRow = Math.min(height - 1, Math.floor((horizon + proj / depth / 2) / 2)); // stands on the floor
     // far: a dot; then the small drawing; closer: the bigger ones, if it has them
-    // in the dark: past arm's reach you see nothing, except a pair of eyes
-    if (extras.dark && depth > (extras.darkR ?? DARK_R) && s.color !== "red") continue;
-    const art = extras.dark && depth > (extras.darkR ?? DARK_R) ? ["• •"]
-      : depth > SPRITE_ART_RANGE ? ["•"] : depth > 3.2 ? s.art : depth > 1.7 ? s.mid ?? s.art : s.near ?? s.mid ?? s.art;
+    // in the dark: what your light hits, what glows by itself, and otherwise only a pair of eyes
+    const isVisibleAnyway = s.hangs || s.glows;
+    const level = isVisibleAnyway ? FULL_LIGHT : lightAt(Math.max(0, Math.min(width - 1, screenX)), Math.min(height - 1, Math.round(horizon / 2)), depth);
+    if (level === 0 && s.color !== "red") continue;
+    const topOfWall = Math.max(0, Math.floor((horizon - proj / depth / 2) / 2));
+    const art = level === 0 ? ["• •"]
+      : depth > SPRITE_ART_RANGE && !s.hangs ? ["•"] : depth > 3.2 ? s.art : depth > 1.7 ? s.mid ?? s.art : s.near ?? s.mid ?? s.art;
     const artW = Math.max(...art.map((l) => [...l].length));
     const solidInside = art === s.mid || art === s.near; // big drawings: the wall doesn't show through their gaps
     art.forEach((line, dy) => {
-      const r = bottomRow - art.length + 1 + dy;
+      const r = s.hangs ? topOfWall + dy : bottomRow - art.length + 1 + dy;
       if (r < 0 || r >= height) return;
       const chars = [...line];
       const first = chars.findIndex((ch) => ch !== " ");
@@ -212,7 +253,7 @@ export function raycast(
       chars.forEach((ch, dx) => {
         const c = screenX - Math.floor(artW / 2) + dx;
         if (c < 0 || c >= width || depth >= zBuffer[c]) return;
-        if (ch !== " ") out[r][c] = { ch, cls: `rc-sprite-${s.color}` };
+        if (ch !== " ") out[r][c] = applyLight({ ch, cls: `rc-sprite-${s.color}` }, level === 0 ? FULL_LIGHT : level);
         else if (solidInside && first >= 0 && dx > first && dx < last) out[r][c] = { ch: " ", cls: "rc-sprite-bg" };
       });
     });

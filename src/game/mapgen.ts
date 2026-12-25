@@ -19,7 +19,7 @@
    ==================================================== */
 
 import { floorRng } from "@/game/placement";
-import { roomPool, bigRoom, mirror, mazeRoom, shapeRoom, KITCHEN, ROOM_W, ROOM_H, CORRIDOR_NAME, TALL_NAME, L_NAME } from "@/game/rooms";
+import { roomPool, bigRoom, mirror, mazeRoom, shapeRoom, tidy, KITCHEN, ROOM_W, ROOM_H, CORRIDOR_NAME, TALL_NAME, L_NAME } from "@/game/rooms";
 
 export const COLS = 5;
 export const ROWS = 4;
@@ -198,6 +198,9 @@ function buildFloor(floor: number, seed: number, template: string[], snap?: (s: 
     if (ra !== rb) { parent[ra] = rb; door(e, rng() < 0.15 ? "open" : "tree"); }
     else if (rng() < 0.22) door(e, rng() < 0.3 ? "open" : "loop"); // an extra way through: a loop
   }
+  // tidy: no single-tile stubs, nothing touching only at a corner (where a maze wall meets a doorway,
+  // say). Only removes wall; the walls between rooms stay.
+  tidy(g, (x, y) => x % SX === 0 || y % SY === 0);
   snap?.({ label: "3. doors", rows: rows(), marks: doorMarks });
 
   // the floor tile of a room nearest its middle
@@ -402,13 +405,16 @@ function buildFloor(floor: number, seed: number, template: string[], snap?: (s: 
     }
   }
   // dead ends always have something: a stash (a little story, or a random find; stash.ts). The ones
-  // furthest off the way to the stairs first, a few per floor.
+  // furthest off the way to the stairs first, a few per floor. With wide hallways real dead ends are
+  // rarer, so tucked-away corners (two walls meeting) count too, after the dead ends.
   const deadEnds: { p: P; off: number }[] = [];
+  const open = (x: number, y: number) => g[y][x] !== "#" && g[y][x] !== "▓";
   for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
-    if (g[y][x] !== ".") continue;
-    const ways = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => g[y + dy][x + dx] !== "#" && g[y + dy][x + dx] !== "▓").length;
-    if (ways !== 1 || g[y + 1][x] === "▓" || d0[y][x] < 0) continue;
-    deadEnds.push({ p: { x, y }, off: d0[y][x] + dExit[y][x] - total });
+    if (g[y][x] !== "." || g[y + 1][x] === "▓" || d0[y][x] < 0) continue;
+    const ways = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([dx, dy]) => open(x + dx, y + dy));
+    const corner = ways.length === 2 && ways[0][0] !== -ways[1][0] && ways[0][1] !== -ways[1][1];
+    if (ways.length !== 1 && !corner) continue;
+    deadEnds.push({ p: { x, y }, off: d0[y][x] + dExit[y][x] - total + (ways.length === 1 ? 1000 : 0) });
   }
   deadEnds.sort((a, b) => b.off - a.off || (rng() - 0.5));
   // at most one per room, so they're spread over the floor

@@ -1,6 +1,7 @@
 /* Going down a floor plays a few seconds of ladder / lift / stairs and then the floor's name
    (descent.ts draws the frames). Used by both the regular map and the talk run's view. */
 
+import { prefersCalm } from "@/lib/calm";
 import { useEffect, useRef, useState } from "react";
 import { DESCENT_MS, TITLE_AT } from "@/game/descent";
 
@@ -15,7 +16,7 @@ export function useDescent(floor: number): { descent: Descent | null; skip: () =
     const from = last.current;
     last.current = floor;
     if (floor <= from) return; // a new run starts back at floor 0: nothing to play
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const reduced = prefersCalm();
     const at = Date.now() - (reduced ? TITLE_AT : 0); // reduced motion: just the floor's name
     setTrip({ from, to: floor, at });
     setNow(Date.now());

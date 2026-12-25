@@ -123,12 +123,12 @@ const ShrineRoom = ({ onSolved, onLeave, solvedBefore }: Props) => {
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-        <Card title="corkboard" art={["┌─────────┐", "│▫ ▫  ▫ ▫ │", "│  ▫ ✎ ▫  │", "│▫  ▫   ▫ │", "└─────────┘"]} onClick={() => read(
+        <Card title="corkboard" art={["┌─────────┐", "│▫ ▫  ▫ ▫ │", "│  ▫ / ▫  │", "│▫  ▫   ▫ │", "└─────────┘"]} onClick={() => read(
           "A corkboard. Polaroids of the open day, 2019: the board, smiling. Someone drew devil horns on one of them.",
           "A note pinned in the middle: \"the candles remember. light them the way i counted: the number of times i answered.\"",
         )} />
 
-        <Card title="the shrine" art={["   ♥   ", " ┌───┐ ", " │▀▄▀│ ", " └───┘ ", "▔▔▔▔▔▔▔"]} active={compartment === "open"} onClick={() => read(
+        <Card title="the shrine" art={["   ◆   ", " ┌───┐ ", " │▀▄▀│ ", " └───┘ ", "▔▔▔▔▔▔▔"]} active={compartment === "open"} onClick={() => read(
           "Candles made of status LEDs, around a printed photo of a server rack with a heart drawn on it.",
           compartment === "shut" ? "Five candles, numbered 0 to 4 on their little bases." : compartment === "open" ? "In the base: an open compartment." : "In the base: an empty compartment.",
         )}>
@@ -158,7 +158,7 @@ const ShrineRoom = ({ onSolved, onLeave, solvedBefore }: Props) => {
           </div>
         </Card>
 
-        <Card title="a little box" art={boxOpen ? ["┌───────┐", "│  ✉ ♥  │", "└───────┘"] : ["┌───────┐", "│ ▣ ▣ ▣ │", "└───────┘"]} active={boxOpen} onClick={() => read(boxOpen
+        <Card title="a little box" art={boxOpen ? ["┌───────┐", "│  ◊ ◆  │", "└───────┘"] : ["┌───────┐", "│ ■ ■ ■ │", "└───────┘"]} active={boxOpen} onClick={() => read(boxOpen
           ? "The box is open. The business card and the note are still inside."
           : "A small locked box with a four-digit dial. Scratched on the lid: \"the one number i'll never lose.\"")}>
           <div className="flex gap-1">

@@ -8,7 +8,7 @@ import { CLASS_DATA } from "./data";
 describe("combat balance", () => {
   it("regular fights take a few rounds and cost real HP, for every class", () => {
     for (const cls of COMBAT_CLASSES) {
-      const deep = simulateFloor(cls, 3, 40);
+      const deep = simulateFloor(cls, 3, 120); // enough fights that the average holds still (40 flaked: ~0.52 vs the 0.55 line)
       expect(deep.avgRounds, cls).toBeGreaterThanOrEqual(3);
       expect(deep.avgHpLost, cls).toBeGreaterThan(0.1);  // not a free win
       expect(deep.avgHpLost, cls).toBeLessThan(0.55);    // but not a coin flip either
@@ -17,8 +17,8 @@ describe("combat balance", () => {
   }, 120000);
 
   it("bosses are dangerous but beatable", () => {
-    const mini = COMBAT_CLASSES.map((cls) => simulateBoss(cls, 4, 30).winRate);
-    const final = COMBAT_CLASSES.map((cls) => simulateBoss(cls, 5, 30).winRate);
+    const mini = COMBAT_CLASSES.map((cls) => simulateBoss(cls, 4, 60).winRate);
+    const final = COMBAT_CLASSES.map((cls) => simulateBoss(cls, 5, 60).winRate);
     const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
     expect(avg(mini)).toBeLessThan(0.97);
     expect(avg(mini)).toBeGreaterThan(0.5);

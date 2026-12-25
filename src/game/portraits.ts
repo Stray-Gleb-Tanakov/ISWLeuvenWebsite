@@ -570,6 +570,12 @@ const EYES = {
     "   :::::.  ",
     "    '''''  ",
   ],
+  glare: [
+    "::..       ",
+    " '::::..   ",
+    " :::  '::  ",
+    "  '  ",
+  ],
   sad: [
     "       ..::",
     "   ..::''  ",
@@ -583,6 +589,16 @@ const EYES = {
     "    ':'    ",
   ],
 } satisfies Record<string, string[] | null>;
+
+/* A right eye that isn't the mirror image of the left one: here both look the same way */
+const RIGHT_EYES: Partial<Record<keyof typeof EYES, string[]>> = {
+  glare: [
+    "       ..::",
+    "   ..::::' ",
+    " :::   ':: ",
+    "  '  ",
+  ],
+};
 
 const MOUTHS = {
   neutral: null,
@@ -632,7 +648,7 @@ function paint(rows: string[], art: string[], top: number, left: number) {
 export function iswChanFace(eyes: IswEyes, mouth: IswMouth = "neutral"): string[] {
   const rows = [...ISW_CHAN];
   const e: string[] | null = EYES[eyes];
-  if (e) { paint(rows, e, 20, 18); paint(rows, e.map((l) => [...l].reverse().join("")), 20, 39); } // right eye mirrored
+  if (e) { paint(rows, e, 20, 18); paint(rows, RIGHT_EYES[eyes] ?? e.map((l) => [...l].reverse().join("")), 20, 39); } // right eye mirrored
   const m: string[] | null = MOUTHS[mouth];
   if (m) paint(rows, m, 32, 28); // over her drawn mouth (rows 32-34), not the nose above it
   return rows;

@@ -316,7 +316,7 @@ export const lokaalBlocks: LokaalBlock[] = [
     details: [
       { id: "p1", key: "Model", value: "Bambu Lab A1" },
       { id: "p2", key: "Material", value: "Filament (PLA black)" },
-      { id: "p3", key: "Cost", value: "€0.08/g for single use,if (member && pay_for_semester) 19 euro else 29 euro per school year" },
+      { id: "p3", key: "Cost", value: "€0.08 per gram. Or pay once for the whole school year: €19 for members, €29 for everyone else" },
       { id: "p4", key: "Booking", value: "Message the PR-meester" },
     ],
   },
@@ -325,11 +325,13 @@ export const lokaalBlocks: LokaalBlock[] = [
     title: "For Sale: Servers",
     emoji: "🖥️",
     details: [
-      { id: "s1", key: "What", value: "Industrial rack servers, used but in perfect condition" },
+      { id: "s1", key: "What", value: "Industrial rack servers, used" },
       { id: "s2", key: "RAM", value: "Up to 72 GB of DDR3 server RAM" },
       { id: "s3", key: "Storage", value: "Lots of it" },
       { id: "s4", key: "Specs", value: "Exact specs coming soon" },
       { id: "s5", key: "Price", value: "Cheap, and negotiable" },
+      { id: "s7", key: "Condition", value: "Sold as is" },
+      { id: "s8", key: "Disks", value: "Wiped and overwritten with zeros before sale" },
       { id: "s6", key: "Interested?", value: "Drop by the room (Block B, Basement) or ask the board, see ./contact" },
     ],
   },
@@ -353,13 +355,6 @@ export const sponsors: Sponsor[] = [
     name: "ekinops",
     description: "Ekinops is a leading provider of open and fully interoperable layer 1, 2 and 3 solutions to service providers around the world.",
     url: "http://www.ekinops.com",
-    emoji: "🤝",
-  },
-  {
-    id: "3",
-    name: "Placeholder Sponsor",
-    description: "Your company here",
-    url: "#",
     emoji: "🤝",
   },
 ];

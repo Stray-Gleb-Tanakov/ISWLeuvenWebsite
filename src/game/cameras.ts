@@ -1,6 +1,7 @@
 /* ====================================================
    Security cameras (generated floors, regular game).
-   One to three per floor, up in a room's corner, sweeping
+   2-3 on floor 1, more each floor down (6-7 on floor 5),
+   one per room at most, up in a room's corner, sweeping
    between three directions (a new one every few steps).
    Walk into what one sees without sneaking (sneaking:
    unless you're right under it) and the floor's alarm
@@ -11,13 +12,14 @@
 import type { GameState } from "@/game/types";
 import { roomsOn, GEN_W, GEN_H } from "@/game/mapgen";
 import { FLOOR_MAPS } from "@/game/data";
+import { hasClearLine } from "@/game/grid";
 
 export interface Camera { id: string; floor: number; x: number; y: number; dirs: number[] }
 
-export const CAMERA_RANGE = 7;
+export const CAMERA_RANGE = 9;
 export const SWEEP_STEPS = 4;    // it turns to its next direction every this many steps
 export const ALARM_STEPS = 20;
-const HALF_ANGLE = (40 * Math.PI) / 180;
+const HALF_ANGLE = (48 * Math.PI) / 180;
 const STEPS8 = [[0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1]];
 
 const mix = (n: number) => { let h = n >>> 0; h = Math.imul(h ^ (h >>> 16), 0x7feb352d) >>> 0; h = Math.imul(h ^ (h >>> 15), 0x846ca68b) >>> 0; return (h ^ (h >>> 16)) >>> 0; };
@@ -32,7 +34,8 @@ export function camerasOn(state: GameState, floor: number): Camera[] {
   if (hit) return hit;
   const rooms = roomsOn(floor, state.seed, FLOOR_MAPS[floor])
     .filter((r) => !map.slice(r.y, r.y + r.h).some((row) => row.slice(r.x, r.x + r.w).includes("@"))); // not where you start
-  const want = 1 + (mix(state.seed ^ (floor * 0x9e3779b1)) % 3);
+  // more the deeper you go: 2-3 on floor 1, up to 6-7 on floor 5 (one per room at most)
+  const want = 2 + floor + (mix(state.seed ^ (floor * 0x9e3779b1)) % 2);
   const out: Camera[] = [];
   const order = rooms.map((r, i) => ({ r, k: mix(state.seed ^ Math.imul(i + 1, 0x85ebca77) ^ floor) })).sort((a, b) => a.k - b.k);
   for (const { r, k } of order) {
@@ -54,17 +57,6 @@ export function camerasOn(state: GameState, floor: number): Camera[] {
 export const cameraFacing = (cam: Camera, turn: number) => cam.dirs[Math.floor(turn / SWEEP_STEPS) % cam.dirs.length];
 export const cameraOff = (state: GameState, cam: Camera) => (state.camerasOff ?? []).includes(cam.id);
 
-/* nothing solid between the camera and that tile */
-function clear(map: string[], ax: number, ay: number, bx: number, by: number): boolean {
-  const n = Math.max(Math.abs(bx - ax), Math.abs(by - ay));
-  for (let i = 1; i < n; i++) {
-    const x = Math.round(ax + ((bx - ax) * i) / n), y = Math.round(ay + ((by - ay) * i) / n);
-    const c = map[y]?.[x];
-    if (c === undefined || c === "#" || c === "D" || c === "▓") return false;
-  }
-  return true;
-}
-
 /* does this camera see that tile right now? */
 export function cameraSees(state: GameState, cam: Camera, x: number, y: number, turn = state.turnCount): boolean {
   if (cameraOff(state, cam)) return false;
@@ -75,7 +67,7 @@ export function cameraSees(state: GameState, cam: Camera, x: number, y: number, 
   const [fx, fy] = STEPS8[cameraFacing(cam, turn)];
   const cos = (dx * fx + dy * fy) / (d * Math.hypot(fx, fy));
   if (cos < Math.cos(HALF_ANGLE)) return false;
-  return clear(state.maps[cam.floor], cam.x, cam.y, x, y);
+  return hasClearLine(state.maps[cam.floor], cam, { x, y });
 }
 
 /* the camera that has you in view (sneaking: only from right under it), if any */

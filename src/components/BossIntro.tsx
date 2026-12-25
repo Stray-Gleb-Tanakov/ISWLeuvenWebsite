@@ -5,6 +5,7 @@
    About four seconds; any key or a click skips it.
    ==================================================== */
 
+import { prefersCalm } from "@/lib/calm";
 import { useEffect, useMemo, useState } from "react";
 import type { Enemy } from "@/game/types";
 import { enemyArt } from "@/game/combatart";
@@ -31,7 +32,7 @@ const SIZE = {
 };
 
 const BossIntro = ({ enemy, onDone }: { enemy: Enemy; onDone: () => void }) => {
-  const calm = useMemo(() => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false, []);
+  const calm = useMemo(() => prefersCalm(), []);
   const [start] = useState(() => Date.now() - (calm ? NAME_AT : 0));
   const [now, setNow] = useState(Date.now);
   const t = now - start;

@@ -94,7 +94,7 @@ describe("first person: things grow as you get closer, and move", () => {
   const f = base.player!.floor;
   const hall = ["##############", "#............#", "#............#", "#............#", "##############"];
   const medkitAt = (gap: number) => ({
-    ...base, player: { ...base.player!, x: 1, y: 2 }, doors: [], enemies: [], npcs: [], merchants: [], uplinks: [], puzzles: [],
+    ...base, powerOut: undefined, player: { ...base.player!, x: 1, y: 2 }, doors: [], enemies: [], npcs: [], merchants: [], uplinks: [], puzzles: [],
     maps: base.maps.map((m, i) => (i === f ? hall : m)),
     groundItems: [{ id: "m", name: "NanoMed Kit", description: "", type: "heal" as const, value: 30, x: 1 + gap, y: 2, floor: f, picked: false }],
   });
@@ -124,8 +124,8 @@ describe("enemies in the corridor", () => {
   const at = (x: number) => ({ ...base, player: { ...base.player!, x: 1, y: 2 }, doors: [], npcs: [], merchants: [], uplinks: [], puzzles: [], groundItems: [], enemies: [foe(x)], maps: base.maps.map((m, i) => (i === f ? hall : m)) });
 
   it("only the ones in chase range have spotted you", () => {
-    expect(alertedEnemies(at(5), 7).has("foe")).toBe(true);
-    expect(alertedEnemies(at(12), 7).has("foe")).toBe(false);
+    expect(alertedEnemies(at(5)).has("foe")).toBe(true);
+    expect(alertedEnemies(at(12)).has("foe")).toBe(false);
   });
 
   it("a spotted enemy has a ! over it, and can be drawn mid-slide between tiles", () => {

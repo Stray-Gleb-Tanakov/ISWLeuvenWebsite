@@ -1,4 +1,5 @@
 import { FormEvent, useState } from "react";
+import { Link } from "react-router";
 import PageLayout from "@/components/PageLayout";
 import BackButton from "@/components/BackButton";
 import { MEMBERS_EMAIL, MemberRecord, submitMemberSignup } from "@/lib/members";
@@ -27,26 +28,65 @@ const PaymentInfo = () => (
   </div>
 );
 
-const GoogleFormSignup = () => (
-  <div className="space-y-4">
-    <div className="bg-card border border-border">
-      <iframe
-        src={`${GOOGLE_FORM_URL}?embedded=true`}
-        title="ISW Leuven membership sign-up form"
-        // Google Forms can't report its height cross-origin; these fit the current form (≈1500px desktop, ≈1870px phone)
-        className="block w-full h-[2000px] sm:h-[1600px] bg-white"
-      >
-        Loading…
-      </iframe>
+/* Google can set cookies as soon as its form loads, so the form only loads when someone asks for it. */
+const GoogleFormSignup = () => {
+  const [showForm, setShowForm] = useState(false);
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-card border border-border p-4 sm:p-6 space-y-3 text-sm text-muted-foreground">
+        <p>
+          We use Google Forms for sign-ups. When you open the form, Google receives your IP address
+          and browser information, and may set cookies. What you fill in is stored in a Google
+          account managed by the board.
+        </p>
+        <p>
+          Read our{" "}
+          <Link to="/privacypolicy" className="text-primary underline">
+            privacy policy
+          </Link>
+          . Rather not use Google? Email{" "}
+          <a href={`mailto:${MEMBERS_EMAIL}`} className="text-primary underline">
+            {MEMBERS_EMAIL}
+          </a>{" "}
+          and we'll sign you up by hand.
+        </p>
+      </div>
+
+      {showForm ? (
+        <div className="bg-card border border-border">
+          <iframe
+            src={`${GOOGLE_FORM_URL}?embedded=true`}
+            title="ISW Leuven membership sign-up form"
+            /* Google Forms can't report its height. These fit the current form: about 1500px on a
+               computer and 1870px on a phone. */
+            className="block w-full h-[2000px] sm:h-[1600px] bg-white"
+          />
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setShowForm(true)}
+          className="block w-full px-4 py-3 sm:py-4 bg-secondary border border-primary text-primary text-left font-mono text-sm sm:text-base hover:bg-primary hover:text-primary-foreground transition-colors"
+        >
+          $ open the sign-up form (loads Google)
+        </button>
+      )}
+
+      <p className="text-muted-foreground text-sm">
+        # or{" "}
+        <a
+          href={GOOGLE_FORM_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-primary hover:underline"
+        >
+          open the form in a new tab
+        </a>
+      </p>
     </div>
-    <p className="text-muted-foreground text-sm">
-      # form not loading?{" "}
-      <a href={GOOGLE_FORM_URL} target="_blank" rel="noopener noreferrer" className="text-primary hover:underline">
-        open it in a new tab
-      </a>
-    </p>
-  </div>
-);
+  );
+};
 
 interface FieldProps {
   id: string;

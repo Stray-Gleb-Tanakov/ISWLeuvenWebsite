@@ -1,0 +1,129 @@
+/* A level: a grid of tiles that each have their own floor and ceiling height. */
+
+import type { Point } from "./types";
+
+/* What a tile's floor is made of. It decides how the tile looks and sounds. */
+export type Surface = "ground" | "step" | "table" | "crate" | "platform" | "lift";
+
+export type LiftState = "low" | "rising" | "high" | "falling";
+
+/* A platform that moves up and down when somebody stands on it. */
+export interface Lift {
+  tiles: Point[];
+  low: number;
+  high: number;
+  state: LiftState;
+  /* Seconds until it moves again. */
+  waitTime: number;
+}
+
+export interface Level {
+  width: number;
+  height: number;
+  /* One string per row: "#" is a wall, "D" a locked door, "." is open. */
+  tiles: string[];
+  floors: Float32Array;
+  ceilings: Float32Array;
+  /* How bright a tile is without a flashlight, 0 to 1. */
+  light: Float32Array;
+  surfaces: Surface[];
+  lifts: Lift[];
+}
+
+/* What's left when the lights are off. */
+export const DARK = 0.03;
+export const LIFT_SPEED = 1.5;
+export const LIFT_WAIT = 1.2;
+
+export function createLevel(width: number, height: number): Level {
+  const size = width * height;
+  return {
+    width,
+    height,
+    tiles: Array<string>(height).fill("#".repeat(width)),
+    floors: new Float32Array(size),
+    ceilings: new Float32Array(size).fill(2),
+    light: new Float32Array(size).fill(DARK),
+    surfaces: Array<Surface>(size).fill("ground"),
+    lifts: [],
+  };
+}
+
+export function tileIndex(level: Level, x: number, y: number): number {
+  return Math.floor(y) * level.width + Math.floor(x);
+}
+
+export function isInside(level: Level, x: number, y: number): boolean {
+  return x >= 0 && y >= 0 && x < level.width && y < level.height;
+}
+
+export function tileAt(level: Level, x: number, y: number): string {
+  return isInside(level, x, y) ? level.tiles[Math.floor(y)][Math.floor(x)] : "#";
+}
+
+export function isSolid(level: Level, x: number, y: number): boolean {
+  return tileAt(level, x, y) !== ".";
+}
+
+export function floorAt(level: Level, x: number, y: number): number {
+  return level.floors[tileIndex(level, x, y)] ?? 0;
+}
+
+export function ceilingAt(level: Level, x: number, y: number): number {
+  return level.ceilings[tileIndex(level, x, y)] ?? 0;
+}
+
+export function surfaceAt(level: Level, x: number, y: number): Surface {
+  return level.surfaces[tileIndex(level, x, y)] ?? "ground";
+}
+
+export function setTile(level: Level, x: number, y: number, tile: string) {
+  const row = level.tiles[y];
+  level.tiles[y] = row.slice(0, x) + tile + row.slice(x + 1);
+}
+
+/* Moves every lift one step. A lift starts when somebody stands on it. */
+export function updateLifts(level: Level, riders: Point[], seconds: number): Lift[] {
+  const started: Lift[] = [];
+  for (const lift of level.lifts) {
+    const isMoving = lift.state === "rising" || lift.state === "falling";
+    if (isMoving) moveLift(level, lift, seconds);
+    else if (waitForRider(lift, riders, seconds)) started.push(lift);
+  }
+  return started;
+}
+
+function hasRider(lift: Lift, riders: Point[]): boolean {
+  return riders.some((rider) =>
+    lift.tiles.some((tile) => tile.x === Math.floor(rider.x) && tile.y === Math.floor(rider.y)),
+  );
+}
+
+/* An empty lift at the top goes back down by itself. */
+function waitForRider(lift: Lift, riders: Point[], seconds: number): boolean {
+  const isWanted = hasRider(lift, riders) || lift.state === "high";
+  if (!isWanted) {
+    lift.waitTime = LIFT_WAIT / 2;
+    return false;
+  }
+  lift.waitTime -= seconds;
+  if (lift.waitTime > 0) return false;
+  lift.state = lift.state === "low" ? "rising" : "falling";
+  return true;
+}
+
+function moveLift(level: Level, lift: Lift, seconds: number) {
+  const direction = lift.state === "rising" ? 1 : -1;
+  const [first] = lift.tiles;
+  const moved = floorAt(level, first.x, first.y) + direction * LIFT_SPEED * seconds;
+  const height = Math.max(lift.low, Math.min(lift.high, moved));
+  for (const tile of lift.tiles) level.floors[tileIndex(level, tile.x, tile.y)] = height;
+
+  if (height === lift.high && direction > 0) {
+    lift.state = "high";
+    lift.waitTime = LIFT_WAIT * 3;
+  } else if (height === lift.low && direction < 0) {
+    lift.state = "low";
+    lift.waitTime = LIFT_WAIT;
+  }
+}

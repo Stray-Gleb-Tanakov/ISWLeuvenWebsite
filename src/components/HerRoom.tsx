@@ -82,7 +82,7 @@ function runs(row: Cell[]): { cls: string; text: string }[] {
   return out;
 }
 
-const HerRoom = ({ onPull }: { onPull: () => void }) => {
+const HerRoom = ({ rows, onPull }: { rows: number; onPull: () => void }) => {
   const [pos, setPos] = useState({ x: 4, y: 4 });
   const [facing, setFacing] = useState<Facing>(0); // towards her
   const [note, setNote] = useState<{ lines: string[]; plug?: boolean } | null>(null);
@@ -161,8 +161,8 @@ const HerRoom = ({ onPull }: { onPull: () => void }) => {
   const shake = strain > 0 && dark < 1 ? { transform: `translate(${(Math.random() - 0.5) * strain * 14}px, ${(Math.random() - 0.5) * strain * 8}px)` } : undefined;
   const pullLine = pull && pulled === null ? [...PULL_LINES].reverse().find(([at]) => strain >= at)?.[1] : null;
   const view = useMemo(
-    () => raycast(ROOM, pos.x + 0.5, pos.y + 0.5, angle(facing), 64, 20, dark > 0.4 ? [] : SPRITES, undefined, {}),
-    [pos.x, pos.y, facing, dark > 0.4],
+    () => raycast(ROOM, pos.x + 0.5, pos.y + 0.5, angle(facing), 64, rows, dark > 0.4 ? [] : SPRITES, undefined, {}),
+    [pos.x, pos.y, facing, dark > 0.4, rows],
   );
   const ahead = { x: pos.x + FACING_STEP[facing].dx, y: pos.y + FACING_STEP[facing].dy };
   const facingSomething = ROOM[ahead.y]?.[ahead.x] !== "." || (ahead.x === LAPTOP.x && ahead.y === LAPTOP.y) || (ahead.x === PLUG.x && ahead.y === PLUG.y);

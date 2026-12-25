@@ -28,7 +28,11 @@ import { qualifiesForEnding, openEnding, endingReply, endingFlag, ENDING_TITLES 
 import { bannedFor, KICKED_BY } from "./chanban";
 import { ciphersOff } from "./terminals";
 import { checkCameras, cameraAt } from "./cameras";
-import { planPower, breakerAt } from "./power";
+import { planPower, breakerAt, powerDark, restorePower } from "./power";
+import { chargeFlashlight, prepareFlashlight, spendBattery, toggleFlashlight } from "./flashlight";
+import { hasDoubleEnemies, isAlwaysHunted, withModifierBonus } from "./modifiers";
+import { AGGRO_RANGE, canSeePlayer, CHASE_STEPS } from "./sight";
+import { freeTilesAround, giftRoomOn, isGiftATrap, isInRoom } from "./giftRoom";
 
 /* Mini CTF: "Dev Mode". A leftover dev backdoor at the flag uplink; the command
    only exists here as char codes, and it is also the key to its flag. */
@@ -390,8 +394,6 @@ function isTileFree(state: GameState, x: number, y: number, floor: number): bool
   return true;
 }
 
-export const AGGRO_RANGE = 7;
-
 function moveEnemies(state: GameState): GameState {
   if (!state.player || state.mode !== "EXPLORE") return state;
   const p = state.player;
@@ -400,18 +402,18 @@ function moveEnemies(state: GameState): GameState {
   let log = [...state.log];
   let combatEnemy: Enemy | null = null;
 
-  // If player is stealthed, reduce aggro range
-  // she raced you to the stairs and won: this floor was told you're coming
-  const range = state.huntedFloor === p.floor || eventActive(state, "alarm") ? AGGRO_RANGE * 2 : AGGRO_RANGE;
-  const effectiveAggro = p.stealthMode ? Math.max(2, range - Math.floor(p.stealth / 20)) : range;
-
   // tiles taken this step (where each enemy ends up), so two never move onto the same one
   const taken = new Set(state.enemies.filter((e) => e.alive && e.floor === p.floor).map((e) => `${e.x},${e.y}`));
-  const movedEnemies = state.enemies.map(e => {
-    if (!e.alive || e.floor !== p.floor || combatEnemy) return e;
-    const dist = Math.abs(e.x - newPlayer.x) + Math.abs(e.y - newPlayer.y);
-    if (dist <= 1) { combatEnemy = { ...e }; return e; }
-    if (dist <= effectiveAggro) {
+  const movedEnemies = state.enemies.map(before => {
+    if (!before.alive || before.floor !== p.floor || combatEnemy) return before;
+    const dist = Math.abs(before.x - newPlayer.x) + Math.abs(before.y - newPlayer.y);
+    if (dist <= 1) { combatEnemy = { ...before }; return before; }
+    // it has to see you; once it has, it keeps coming for a few steps (sight.ts)
+    const wasChasing = before.chasing ?? 0;
+    const sees = canSeePlayer(state, before);
+    const chasing = sees ? CHASE_STEPS : Math.max(0, wasChasing - 1);
+    const e = chasing === wasChasing ? before : { ...before, chasing };
+    if (sees || wasChasing > 0) {
       const dx = Math.sign(newPlayer.x - e.x);
       const dy = Math.sign(newPlayer.y - e.y);
       const moves = [
@@ -489,6 +491,7 @@ function trySpawnEnemy(state: GameState): GameState {
 function tickCooldowns(player: Player): Player {
   return {
     ...player,
+    shoveCooldown: Math.max(0, (player.shoveCooldown ?? 0) - 1),
     skills: player.skills.map(s => ({
       ...s,
       currentCooldown: Math.max(0, s.currentCooldown - 1),
@@ -578,7 +581,7 @@ function killEnemy(state: GameState, p: Player, enemy: Enemy, log: string[]): Ga
   p.xp += enemy.xpReward;
   log.push(`${enemy.name} destroyed! +${enemy.xpReward} XP`);
   const drop = creditDrop(!!enemy.isBoss, isFinalBoss(enemy)) * (enemy.bounty ? 3 : 1); // a courier bot: triple
-  const credits = hasPerk(p, "credit_miner") ? Math.floor(drop * 1.5) : drop;
+  const credits = withModifierBonus(state, hasPerk(p, "credit_miner") ? Math.floor(drop * 1.5) : drop);
   if (credits > 0) {
     p.credits += credits;
     log.push(`💰 +${credits} credits (${p.credits} total)`);
@@ -1125,6 +1128,147 @@ function stepBack(s: GameState): GameState {
   return { ...next, currentEnemy: { ...keep, stats: { ...keep.stats }, statusEffects: [...keep.statusEffects] } };
 }
 
+/* ----- Shoving -----
+   Push what you're facing. Into a rack or another enemy: damage and a stun. Into open space: it's off
+   you for a moment. */
+const SHOVE_COOLDOWN = 3;
+const FUSE_BLOWS_CHANCE = 0.25;
+
+function shove(state: GameState): GameState {
+  const target = state.currentEnemy!;
+  if (target.isBoss) {
+    return { ...state, log: addLog(state, `${target.name} doesn't move. Like shoving a parked car.`) };
+  }
+  const cooldown = state.player!.shoveCooldown ?? 0;
+  if (cooldown > 0) {
+    return { ...state, log: addLog(state, `Your shoulder still hurts. (shove again in ${cooldown})`) };
+  }
+
+  const round = startRound(state);
+  if ("over" in round) return round.over;
+  const { p, enemy, log } = round;
+  p.shoveCooldown = SHOVE_COOLDOWN;
+  if (round.stunned) return finishPlayerTurn(state, p, enemy, log);
+
+  const roll = rollD20() + Math.floor(p.stats.atk / 3);
+  const needed = 8 + Math.floor(enemy.stats.def / 2);
+  if (roll < needed) {
+    log.push(`You shove ${enemy.name}. It barely moves. (${roll} vs ${needed})`);
+    return finishPlayerTurn(state, p, enemy, log);
+  }
+
+  const behind = {
+    x: enemy.x + Math.sign(enemy.x - p.x),
+    y: enemy.y + Math.sign(enemy.y - p.y),
+  };
+  const isRack = !isWalkable(state, behind.x, behind.y, p.floor);
+  const other = state.enemies.find((o) => o.alive && o.floor === p.floor && o.x === behind.x && o.y === behind.y);
+  if (isRack || other) return slamInto(state, { p, enemy, log }, other);
+
+  if (!isTileFree(state, behind.x, behind.y, p.floor)) {
+    log.push(`You shove ${enemy.name}, but there's something in the way.`);
+    return finishPlayerTurn(state, p, enemy, log);
+  }
+  log.push(`You shove ${enemy.name} back. Room to breathe.`);
+  const moved = { ...enemy, ...behind };
+  const enemies = state.enemies.map((o) => (o.id === moved.id ? moved : o));
+  return { ...state, mode: "EXPLORE", player: p, enemies, currentEnemy: null, log: log.slice(-LOG_LIMIT) };
+}
+
+function slamInto(state: GameState, { p, enemy, log }: Round, other?: Enemy): GameState {
+  let damage = Math.floor(p.stats.atk * 1.2) + rollDice(6);
+  const blowsFuse = !other && Math.random() < FUSE_BLOWS_CHANCE;
+  if (blowsFuse) damage = Math.floor(damage * 1.5);
+  const dealt = damageEnemy(enemy, damage, log, p);
+  enemy.statusEffects = [...enemy.statusEffects, { type: "stun", turnsLeft: 1 }];
+  emit("crit");
+
+  if (!other) {
+    log.push(blowsFuse
+      ? `>> You slam ${enemy.name} into a rack. BANG: the rack's fuse blows through it. ${dealt} damage + STUN <<`
+      : `>> You slam ${enemy.name} into a rack. Sparks everywhere. ${dealt} damage + STUN <<`);
+    return finishPlayerTurn(state, p, enemy, log);
+  }
+  // the one behind it gets half, but this never finishes it off
+  const half = Math.floor(dealt / 2);
+  log.push(`>> You slam ${enemy.name} into ${other.name}. ${dealt} damage + STUN, and ${half} for the other one <<`);
+  const enemies = state.enemies.map((o) => (o.id === other.id ? { ...o, stats: { ...o.stats, hp: Math.max(1, o.stats.hp - half) } } : o));
+  return finishPlayerTurn({ ...state, enemies }, p, enemy, log);
+}
+
+/* Which of the eight directions a step goes in, clockwise from north */
+function directionOf(dx: number, dy: number): number {
+  return STEPS8.findIndex(([x, y]) => x === dx && y === dy);
+}
+
+/* ----- Arriving on a floor ----- */
+function arriveOnFloor(state: GameState, floor: number): GameState {
+  if (state.talk) return state;
+  let next = planSideJob(planEvent(state, floor), floor);
+  if (hasDoubleEnemies(next)) next = addExtraEnemies(next, floor);
+  if (isAlwaysHunted(next)) next = { ...next, huntedFloor: floor };
+  return prepareFlashlight(planPower(next, floor));
+}
+
+/* The "Overtime" modifier: one more for every ordinary enemy on the floor */
+const MIN_EXTRA_ENEMY_DISTANCE = 9;
+function addExtraEnemies(state: GameState, floor: number): GameState {
+  const ordinary = state.enemies.filter((e) => e.alive && e.floor === floor && !e.isBoss);
+  const map = state.maps[floor];
+  let next = state;
+  ordinary.forEach((_, index) => {
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const y = Math.floor(Math.random() * map.length);
+      const x = Math.floor(Math.random() * map[y].length);
+      const distance = Math.abs(x - state.player!.x) + Math.abs(y - state.player!.y);
+      if (distance < MIN_EXTRA_ENEMY_DISTANCE || map[y][x] !== "." || !isTileFree(next, x, y, floor)) continue;
+      next = { ...next, enemies: [...next.enemies, createRandomEnemy(floor, x, y, `extra-${index}`)] };
+      return;
+    }
+  });
+  return next;
+}
+
+/* ----- The room she prepared (giftRoom.ts) ----- */
+const TRAP_ENEMIES = 2;
+const TRAP_BATTERY_LOSS = 30;
+
+function visitGiftRoom(state: GameState): GameState {
+  const { player } = state;
+  if (!player || state.mode !== "EXPLORE") return state;
+  const gift = giftRoomOn(state, player.floor);
+  if (!gift || !isInRoom(gift, player)) return state;
+  if (player.x === gift.box.x && player.y === gift.box.y) return openGift(state);
+  if (state.giftSeen) return state;
+  return {
+    ...state, giftSeen: true,
+    log: addLog(state, "", "The light in this room works. It's pink. There's a box in the middle, with a bow on it.", `${ISW_CHAN_TAG} i made you something. open it. or don't. (open it.)`, ""),
+  };
+}
+
+function openGift(state: GameState): GameState {
+  const player = state.player!;
+  if (!isGiftATrap(state)) {
+    const credits = 50 + player.floor * 25;
+    const kit = (id: string) => ({ id, name: "Homemade Éclair", description: "Restores 60 HP. She made it herself.", type: "heal" as const, value: 60 });
+    const next = {
+      ...state, giftOpened: "gift" as const,
+      player: { ...player, credits: player.credits + credits, inventory: [...player.inventory, kit("gift-1"), kit("gift-2")] },
+      log: addLog(state, "", `Inside: two éclairs, a fresh battery and an envelope. 💰 +${credits} credits`, `${ISW_CHAN_TAG} ...what. i was bored. don't make it weird.`, ""),
+    };
+    return chargeFlashlight(next, 100);
+  }
+
+  const spots = freeTilesAround(state, player.floor, player).sort(() => Math.random() - 0.5).slice(0, TRAP_ENEMIES);
+  const hidden = spots.map((spot, index) => ({ ...createRandomEnemy(player.floor, spot.x, spot.y, `gift-${index}`), chasing: CHASE_STEPS }));
+  return {
+    ...state, giftOpened: "trap",
+    enemies: [...state.enemies, ...hidden],
+    flashlight: state.flashlight && { ...state.flashlight, battery: Math.max(0, state.flashlight.battery - TRAP_BATTERY_LOSS) },
+    log: addLog(state, "", "The box is empty. The pink light goes out. Something was standing behind the racks.", `${ISW_CHAN_TAG} HAHAHA. you OPENED it.`, `${ISW_CHAN_TAG} (i borrowed your battery for the lights. -${TRAP_BATTERY_LOSS}%)`, ""),
+  };
+}
+
 export const SLAM_CHANCE = 0.3;
 export const SLAM_GAP = 40;
 function slamBehind(before: GameState, after: GameState): GameState {
@@ -1185,7 +1329,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
   // fights on the map: stepping back, and hitting what you're facing
   if (state.mode === "COMBAT" && onMapFight(state)) {
     if (action.type === "STEP_BACK") return stepBack(state);
-    if (action.type === "ATTACK" || action.type === "SPECIAL") {
+    if (action.type === "ATTACK" || action.type === "SPECIAL" || action.type === "SHOVE") {
       const target = facedFoe(state);
       if (!target) return { ...state, log: addLog(state, "There's nothing in front of you. Turn to face it (←/→).") };
       if (target.id !== state.currentEnemy!.id) { // switch to the one you're facing
@@ -1225,7 +1369,8 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
   // opens it). Never if it would leave you no way to the stairs, never more than once every 40 steps.
   if (action.type === "MOVE" && state.mode === "EXPLORE" && next.mode === "EXPLORE") next = slamBehind(state, next);
   // fights on the map: after your turn, the others next to you swing, and the rest close in
-  if (onMapFight(state) && ARENA_TURN_ACTIONS.has(action.type) && next.mode === "COMBAT" && next.player) {
+  const tookTurn = ARENA_TURN_ACTIONS.has(action.type) || (action.type === "SHOVE" && next.player?.shoveCooldown === SHOVE_COOLDOWN);
+  if (onMapFight(state) && tookTurn && next.mode === "COMBAT" && next.player) {
     next = othersCloseIn(othersAttack(next));
   }
   // ...and when the one you were fighting goes down, the next one next to you takes its place
@@ -1252,10 +1397,10 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     }
   }
   // floor events (events.ts): planned when a floor starts, sprung when you've walked far enough
-  if (action.type === "SELECT_CLASS" && next.mode === "EXPLORE") next = planSideJob(planEvent(next, 0), 0);
+  if (action.type === "SELECT_CLASS" && next.mode === "EXPLORE") next = arriveOnFloor(next, 0);
   if (action.type === "MOVE" && state.player && next.player && !next.talk) {
-    if (next.player.floor > state.player.floor) next = planPower(planSideJob(planEvent(next, next.player.floor), next.player.floor), next.player.floor);
-    else if (next.player.x !== state.player.x || next.player.y !== state.player.y) next = checkCameras(stepOn(stepEvent(next)));
+    if (next.player.floor > state.player.floor) next = arriveOnFloor(next, next.player.floor);
+    else if (next.player.x !== state.player.x || next.player.y !== state.player.y) next = visitGiftRoom(spendBattery(checkCameras(stepOn(stepEvent(next)))));
   }
   // side job "clear": count what went down on this floor
   if (next.sideJob && next.player && !next.talk) {
@@ -1268,7 +1413,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     if (next.player.floor > state.player.floor) {
       next = startHide(next);
       // she's cold with you: sometimes a floor's lights just... don't come on
-      if (moodOf(next.iswAffection) === "cold" && !next.talk && Math.random() < 0.35) {
+      if (moodOf(next.iswAffection) === "cold" && !next.talk && !powerDark(next) && Math.random() < 0.35) {
         next = { ...next, darkFloor: next.player!.floor, log: [...next.log, ">> The lights on this floor don't come on. <<", "[ISW-Chan] oops. power cut. :)"].slice(-LOG_LIMIT) };
       }
     }
@@ -1383,6 +1528,7 @@ function reduce(state: GameState, action: GameAction): GameState {
         graves: action.graves,
         polaroid: action.polaroid,
         leaks: action.leaks,
+        modifier: action.modifier,
         log: addLog(
           state,
           "",
@@ -1392,8 +1538,8 @@ function reduce(state: GameState, action: GameAction): GameState {
           `MP: ${cls.stats.maxMp} | Skills: ${cls.skills.map(s => s.name).join(", ")}`,
           "",
           `--- ${FLOOR_NAMES[0]} ---`,
-          "W/S: Step | A/D: Turn | E: Inspect a rack | V: Map view | I: Inventory | X: Stealth",
-          "Combat: A:Attack Q/1:Special 2-3:Skills F:Flee",
+          "W/S: Step | A/D: Turn | E: Inspect a rack | F: Flashlight | V: Map view | I: Inventory | X: Stealth",
+          "Combat: A:Attack S:Shove Q/1:Special 2-3:Skills F:Flee",
           "Heavy enemy attacks can be braced: hit [SPACE] on the cue.",
           "Walk into a terminal (T) to solve its cipher, into the merchant ($) to shop.",
           "Found a flag on the ISW website? Upload it at an uplink (U).",
@@ -1471,8 +1617,14 @@ function reduce(state: GameState, action: GameAction): GameState {
       if (state.mode !== "EXPLORE" || !state.player) return state;
       const p = state.player;
       if (!breakerAt(state, p.floor, action.x, action.y) || Math.abs(p.x - action.x) + Math.abs(p.y - action.y) !== 1) return state;
-      return { ...state, powerOut: { ...state.powerOut!, on: true }, log: addLog(state, "", "CLUNK. CLUNK. CLUNK. The lights come on, one row at a time.", "[ISW-Chan] ...you found it. i was going to turn them on anyway.", "") };
+      return restorePower(state);
     }
+
+    case "TOGGLE_FLASHLIGHT":
+      return state.mode === "EXPLORE" && state.player && !state.talk ? toggleFlashlight(state) : state;
+
+    case "SHOVE":
+      return state.mode === "COMBAT" && onMapFight(state) ? shove(state) : state;
 
     case "CUT_CAMERA": {
       if (state.mode !== "EXPLORE" || !state.player) return state;
@@ -1675,6 +1827,12 @@ function reduce(state: GameState, action: GameAction): GameState {
           else if (found.kind === "credits") { movedPlayer.credits += found.amount; newLog = addLog({ ...state, log: newLog }, `✉ A forgotten cash card at the end of the dead end. 💰 +${found.amount} credits`); }
           else if (found.kind === "item") { movedPlayer.inventory = [...movedPlayer.inventory, found.item]; newLog = addLog({ ...state, log: newLog }, `✉ ${found.line}`, `Picked up: ${found.item.name}`); }
           else newLog = addLog({ ...state, log: newLog }, `✉ ${found.line}`);
+        } else if (gItem.type === "fuse") {
+          const found = (state.fuses ?? 0) + 1;
+          const needed = state.powerOut?.fusesNeeded ?? 0;
+          newLog = addLog({ ...state, log: newLog }, `You pick up a fuse. (${found}/${needed})${found >= needed ? " That's all of them. Now the switch." : ""}`);
+        } else if (gItem.type === "battery") {
+          newLog = addLog({ ...state, log: newLog }, `Picked up: Battery. (flashlight +${gItem.value}%)`);
         } else if (gItem.type === "keycard") {
           movedPlayer.hasKeycard = true;
           newLog = addLog({ ...state, log: newLog }, `Picked up: ${gItem.name}`);
@@ -1774,6 +1932,10 @@ function reduce(state: GameState, action: GameAction): GameState {
         shrineFound,
         diaryFound,
       };
+      if (gItem?.type === "fuse") newState = { ...newState, fuses: (state.fuses ?? 0) + 1 };
+      if (gItem?.type === "battery") newState = chargeFlashlight(newState, gItem.value);
+      // in the map view you look where you walk (the flashlight points that way)
+      if (!state.onMap) newState = { ...newState, facing: directionOf(action.dx, action.dy) };
 
       newState = moveEnemies(newState);
       if (newState.mode === "EXPLORE") {

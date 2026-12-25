@@ -1,3 +1,4 @@
+import { prefersCalm } from "@/lib/calm";
 import { useEffect, useState } from "react";
 import { iswChanFace, type IswEyes, type IswMouth } from "@/game/portraits";
 
@@ -17,7 +18,7 @@ const IswChanPortrait = ({ eyes = "open", mouth = "neutral", crop = false, class
   const [blinking, setBlinking] = useState(false);
 
   useEffect(() => {
-    if (eyes !== "open" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    if (eyes !== "open" || prefersCalm()) return;
     let timer: ReturnType<typeof setTimeout>;
     const schedule = () => {
       timer = setTimeout(() => {

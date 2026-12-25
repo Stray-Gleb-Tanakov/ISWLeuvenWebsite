@@ -39,7 +39,7 @@ const PrivacyPolicy = () => {
             <span className="text-green-500">$</span> last_updated
           </p>
           <p className="mt-1 text-green-200">
-            Last updated: 6 November 2026
+            Last updated: 25 December 2026
           </p>
         </div>
 
@@ -108,9 +108,9 @@ const PrivacyPolicy = () => {
               board, not on our own servers.
             </p>
             <p>
-              When the sign-up page loads the form, Google receives technical
-              data such as your IP address and browser information, and may
-              set cookies, as described in{" "}
+              The form only loads when you choose to open it. From then on,
+              Google receives technical data such as your IP address and
+              browser information, and may set cookies, as described in{" "}
               <a
                 href="https://policies.google.com/privacy"
                 target="_blank"
@@ -358,8 +358,10 @@ const PrivacyPolicy = () => {
 
           <BulletList
             items={[
+              "Our website runs on our own server, not at a hosting company. When you visit it, the server may log technical data: your IP address, the time, the page you asked for, and your browser type. We use these logs only to keep the website working and secure, which is our legitimate interest.",
+              "The game leaderboard uses your IP address for a short time to limit how often scores can be submitted. It is not stored with your score.",
               "Game progress, settings, and similar preferences are saved in your own browser (local storage and two small cookies). They never leave your device, and you can delete them by clearing your browser data.",
-              "If you submit a score to the game leaderboard, the name you choose and your score are stored on our server and shown publicly on the leaderboard. Don't use your real name if you don't want it to be public.",
+              "If you submit a score to the game leaderboard, the name you choose and your score are stored on our server and shown publicly on the leaderboard. Don't use your real name if you don't want it to be public. Email us if you want a name removed.",
             ]}
           />
         </PrivacySection>

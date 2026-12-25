@@ -1,14 +1,28 @@
-import { useState } from "react";
-import { useLocation } from "react-router";
+import { lazy, Suspense, useEffect, useState } from "react";
+import { useLocation, useSearchParams } from "react-router";
 import PageLayout from "@/components/PageLayout";
 import BackButton from "@/components/BackButton";
 import GameTerminal from "@/components/GameTerminal";
 import Leaderboard from "@/components/Leaderboard";
 import { useFoundFlags } from "@/hooks/UseFoundFlags";
 
+/* Only downloaded by people who play it. */
+const Purge = lazy(() => import("@/components/Purge"));
+
 const Game = () => {
+  /* /mainframe_breach?distinct opens LEGALLY DISTINCT.exe directly. ?purge is its old name. */
+  const [searchParams] = useSearchParams();
+  const [purging, setPurging] = useState(searchParams.has("distinct") || searchParams.has("purge"));
   const { found, submit } = useFoundFlags();
   const [leaderboardKey, setLeaderboardKey] = useState(0);
+
+  /* Hides the page's scroll bar next to the game. The leaderboard below is still reachable by scrolling. */
+  useEffect(() => {
+    const page = document.documentElement;
+    page.classList.add("game-log-scroll");
+    return () => page.classList.remove("game-log-scroll");
+  }, []);
+
   const konami = (useLocation().state as { konami?: boolean } | null)?.konami;
 
   return (
@@ -26,7 +40,8 @@ const Game = () => {
           <p className="w-full max-w-5xl text-pink-400 text-xs font-mono mb-2">[ISW-Chan] ↑↑↓↓←→←→BA? Cheat codes don't work in MY mainframe. ...Come in anyway.</p>
         )}
         <div className="w-full max-w-5xl">
-          <GameTerminal found={found} onSubmitFlag={submit} onScoreSubmitted={() => setLeaderboardKey((k) => k + 1)} />
+          {purging ? <Suspense fallback={<p className="font-mono text-primary">loading LEGALLY DISTINCT.exe...</p>}><Purge onExit={() => setPurging(false)} /></Suspense>
+          : <GameTerminal onPurge={() => setPurging(true)} found={found} onSubmitFlag={submit} onScoreSubmitted={() => setLeaderboardKey((k) => k + 1)} />}
         </div>
         <div className="w-full max-w-5xl mt-6 mb-8">
           <Leaderboard refreshKey={leaderboardKey} />

@@ -85,9 +85,8 @@ const CombatPanel = ({ state, dispatch, narrow, compact, onMap }: Props) => {
   );
 
   // fights on the map: the fight is in the 3D view above, so this is a slim strip. Both sides' numbers next
-  // to each other, the last few lines of what happened (rolls, hits, the BRACE cue) and one row of buttons.
+  // to each other and one row of buttons. What happened is in the log right below it.
   if (onMap) {
-    const feed = state.log.filter((l) => l.trim() && !l.startsWith("[A]ttack")).slice(-4);
     return (
       <div className="relative shrink-0 border border-destructive/40 bg-black/30 px-3 py-2 font-mono text-[11px] overflow-hidden space-y-1.5">
         {grab && (
@@ -123,14 +122,9 @@ const CombatPanel = ({ state, dispatch, narrow, compact, onMap }: Props) => {
             {p.statusEffects.length > 0 && <div className="text-amber-300 text-[10px]">{p.statusEffects.map((st) => STATUS[st.type] ?? st.type).join(" · ")}</div>}
           </div>
         </div>
-        {/* what just happened */}
-        <div className="border-t border-border/60 pt-1 text-[10px] leading-snug" aria-live="polite">
-          {feed.map((l, i) => (
-            <div key={`${state.log.length}-${i}`} className={`truncate ${l.includes("BRACE") ? "text-red-400 font-bold animate-pulse" : l.startsWith("🎲") ? "text-cyan-400" : l.startsWith("═══") ? "text-destructive font-bold" : i === feed.length - 1 ? "text-foreground/90" : "text-foreground/55"}`}>{l}</div>
-          ))}
-        </div>
         <div className="hidden md:flex flex-wrap gap-1">
           {act("Attack", "A", { type: "ATTACK" })}
+          {act(`Shove${p.shoveCooldown ? ` · ${p.shoveCooldown}t` : ""}`, "S", { type: "SHOVE" }, !!p.shoveCooldown || !!e.isBoss)}
           {p.skills[0] && act(`${p.skills[0].name}${p.skills[0].currentCooldown ? ` · ${p.skills[0].currentCooldown}t` : ""}`, "Q", { type: "SPECIAL" }, p.skills[0].currentCooldown > 0 || p.stats.mp < p.skills[0].mpCost)}
           {p.skills.slice(1, 3).map((sk, i) => act(`${sk.name} ${sk.mpCost}MP${sk.currentCooldown ? ` · ${sk.currentCooldown}t` : ""}`, String(i + 2), { type: "SKILL", skillIndex: i + 1 }, p.stats.mp < sk.mpCost || sk.currentCooldown > 0))}
           {p.inventory.slice(0, 6).map((it, i, all) => all.findIndex((o) => o.name === it.name) !== i ? null

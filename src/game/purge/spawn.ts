@@ -1,0 +1,115 @@
+/* Creating robots and items. */
+
+import {
+  AWARENESS,
+  FIREWALL_SHIELD,
+  FLOOR_COUNT,
+  OVERCLOCKED,
+  ROBOTS,
+  TURN,
+  healthMultiplier,
+} from "./config";
+import { floorAt } from "./level";
+import type { Awareness, Game, ItemKind, Point, Robot, RobotKind } from "./types";
+
+/* These don't get tougher on deeper floors. */
+const FIXED_HEALTH: RobotKind[] = ["night", "nexus"];
+/* These always start switched off, looking like ordinary furniture. */
+const ALWAYS_ASLEEP: RobotKind[] = ["printer", "walker", "vending"];
+/* These never come in a tougher version. */
+const NEVER_OVERCLOCKED: RobotKind[] = ["night", "nexus", "mouse", "courier"];
+
+function startingAwareness(game: Game, kind: RobotKind): Awareness {
+  if (ALWAYS_ASLEEP.includes(kind)) return "asleep";
+  return game.random() < AWARENESS.asleepChance ? "asleep" : "patrol";
+}
+
+export function createRobot(
+  game: Game,
+  kind: RobotKind,
+  position: Point,
+  awareness = startingAwareness(game, kind),
+): Robot {
+  const canBeOverclocked = !NEVER_OVERCLOCKED.includes(kind) && !isArena(game);
+  const isOverclocked =
+    canBeOverclocked && game.random() < game.floor * OVERCLOCKED.chancePerFloor;
+  let toughness = FIXED_HEALTH.includes(kind) ? 1 : healthMultiplier(game.floor);
+  if (isOverclocked) toughness *= OVERCLOCKED.health;
+  const health = Math.round(ROBOTS[kind].health * toughness);
+  return {
+    id: game.nextId++,
+    kind,
+    x: position.x,
+    y: position.y,
+    z: floorAt(game.level, position.x, position.y) + ROBOTS[kind].floats,
+    speedZ: 0,
+    health,
+    maxHealth: health,
+    pushX: 0,
+    pushY: 0,
+    facing: game.random() * TURN - Math.PI,
+    awareness,
+    suspicion: 0,
+    lostFor: 0,
+    patrolGoal: null,
+    restTime: game.random() * 3,
+    cooldown: 0.6 + game.random(),
+    windup: 0,
+    shotsLeft: 0,
+    stunTime: 0,
+    hurtTime: 0,
+    strafeSide: game.random() < 0.5 ? 1 : -1,
+    isOverclocked,
+    aimSlope: 0,
+    shield: kind === "firewall" ? FIREWALL_SHIELD : 0,
+    stuckTime: 0,
+    age: game.random() * 10,
+    frozen: false,
+    action: "stalk",
+    actionTime: 0,
+    chargeAngle: 0,
+    phase: 0,
+  };
+}
+
+export function dropItem(game: Game, kind: ItemKind, position: Point) {
+  game.items.push({ id: game.nextId++, kind, x: position.x, y: position.y });
+}
+
+/* What a destroyed robot leaves behind. */
+export function dropLoot(game: Game, robot: Robot) {
+  const beside = (offsetX: number, offsetY: number) => ({
+    x: robot.x + offsetX,
+    y: robot.y + offsetY,
+  });
+
+  if (robot.kind === "courier") {
+    dropItem(game, "heal", robot);
+    dropItem(game, "staples", beside(0.2, 0));
+    dropItem(game, "toner", beside(0, 0.2));
+    dropItem(game, "plate", beside(-0.2, 0));
+    return;
+  }
+  if (robot.kind === "mouse") return;
+  if (robot.kind === "vending") {
+    /* Some of its cans are still good. */
+    dropItem(game, "heal", beside(0.3, 0.2));
+    dropItem(game, "heal", beside(-0.2, 0.3));
+    return;
+  }
+  if (robot.isOverclocked) dropItem(game, "battery", beside(0.15, -0.15));
+  if (robot.kind === "walker" || robot.kind === "firewall") {
+    dropItem(game, "toner", robot);
+    if (game.random() < 0.5) dropItem(game, "heal", beside(0.2, 0));
+    return;
+  }
+
+  const roll = game.random();
+  const healChance = game.player.health < 40 ? 0.18 : 0.06;
+  if (roll < 0.3) dropItem(game, "staples", robot);
+  else if (roll < 0.38 && game.player.weapons.includes("ping")) dropItem(game, "pings", robot);
+  else if (roll < 0.46) dropItem(game, "battery", robot);
+  else if (roll > 1 - healChance) dropItem(game, "heal", robot);
+}
+
+export const isArena = (game: Game) => game.floor >= FLOOR_COUNT;

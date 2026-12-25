@@ -4,6 +4,7 @@
    where you type what you do or say.
    ==================================================== */
 
+import { prefersCalm } from "@/lib/calm";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { GameState } from "@/game/types";
 import { SCENES, NPCS, presentNpcs, catStep, CAT_TIMEOUT, TALK_FLOOR_TITLES, type Marker } from "@/game/talk";
@@ -137,7 +138,7 @@ const TalkPanel = ({ state, dispatch, narrow }: TalkPanelProps) => {
     const stop = window.setTimeout(() => window.clearInterval(step), GLITCH_FRAME_MS * GLITCH_FRAMES.length + 50);
     return () => { window.clearInterval(step); window.clearTimeout(stop); };
   }, [glitchId]);
-  const calm = useMemo(() => window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false, []);
+  const calm = useMemo(() => prefersCalm(), []);
   const glitchFrame = frameIndex >= 0 && npc?.id === "isw" ? GLITCH_FRAMES[frameIndex] : null;
   const jitter = `translate(${((frameIndex * 37) % 9) - 4}px, ${((frameIndex * 13) % 5) - 2}px)`; // moves only when the frame changes
 
