@@ -121,7 +121,6 @@ function beside(path: Required<Pick<PipePoint, "x" | "y" | "z">>[], index: numbe
 
 function addStand(level: Level, { x, y, z }: Point3) {
   level.posts.push({ x, y, top: z - RADIUS, radius: STAND });
-  level.obstacles.push({ left: x - STAND, right: x + STAND, top: y - STAND, bottom: y + STAND });
 }
 
 /* ---------- how warm it is ---------- */

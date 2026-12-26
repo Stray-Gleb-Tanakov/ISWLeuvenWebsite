@@ -109,7 +109,7 @@ export const SNOW_FLOOR = {
   /* Walking through deep snow, as a share of the normal speed. */
   walkingSpeed: 0.76,
   /* Cold per second: 100 is too much. */
-  coolsDown: 1.75,
+  coolsDown: 1.05,
   extraColdInGust: 0.9,
   lessColdInShelter: 0.55,
   warmsUp: 24,
@@ -118,7 +118,7 @@ export const SNOW_FLOOR = {
   extraColdInStorm: 5,
   warmthPerKill: 7,
   warnsAt: 72,
-  biteDamage: 6,
+  biteDamage: 4,
   robots: { auger: 6, caller: 3, plow: 1 },
 };
 

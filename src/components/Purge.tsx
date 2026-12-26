@@ -12,6 +12,7 @@ import {
   Settings,
   TitleMenu,
   UpgradeMenu,
+  type IveChoice,
 } from "@/components/purge/PurgeMenus";
 import {
   forgetRun,
@@ -43,6 +44,8 @@ import { welcomeBack } from "@/game/purge/closedTab";
 import { DYING_TIME } from "@/game/purge/dying";
 import { chooseUpgrade, createGame } from "@/game/purge/game";
 import { INTRO_SPEED, introInput, setUpIntroScene } from "@/game/purge/introScene";
+import { greetIve, isSecretWord, startIveMode, typeSecretWord } from "@/game/purge/iveMode";
+import { playTone } from "@/game/purge/audio";
 import { drawMap } from "@/game/purge/mapView";
 import { Music } from "@/game/purge/music";
 import {
@@ -138,6 +141,9 @@ const Purge = ({ onExit }: PurgeProps) => {
   const [seenStory, setSeenStory] = useState<Story | null>(null);
   const [mouseSpeed, setMouseSpeed] = useState(loadMouseSpeed);
   const [muted, setMutedState] = useState(isMuted);
+  /* Easy Mode, for whoever has typed the word. */
+  const [ive, setIve] = useState<IveChoice | null>(null);
+  const typedRef = useRef("");
   const keyLabel = useKeyLabels();
   const { game } = session;
 
@@ -305,6 +311,7 @@ const Purge = ({ onExit }: PurgeProps) => {
       start();
       return;
     }
+    if (ive) startIveMode(saved.game, ive.everybodyDies);
     const greeting = welcomeBack(saved.game, loadClosedTab(), Date.now());
     setSession(saved);
     if (greeting) {
@@ -320,7 +327,8 @@ const Purge = ({ onExit }: PurgeProps) => {
     const next = isFirstRun ? session : createSession();
     next.effects.reducedMotion = prefersCalm(); /* the title screen has the switch */
     setSession(next);
-    say(next.voice.greet(next.lastEnding));
+    if (ive) startIveMode(next.game, ive.everybodyDies);
+    say(ive ? greetIve(ive) : next.voice.greet(next.lastEnding));
     play();
   };
 
@@ -336,6 +344,27 @@ const Purge = ({ onExit }: PurgeProps) => {
     setSession(createSession());
     goTo("title");
   };
+
+  /* Returns true as long as it could still become the word. */
+  const typeSecret = (key: string): boolean => {
+    typedRef.current = typeSecretWord(typedRef.current, key);
+    if (!isSecretWord(typedRef.current)) return typedRef.current !== "";
+    typedRef.current = "";
+    setIve({ everybodyDies: false });
+    playSecret();
+    endIntro();
+    return true;
+  };
+  const typeSecretRef = useRef(typeSecret);
+  typeSecretRef.current = typeSecret;
+  useEffect(() => {
+    if (phase !== "title") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!event.repeat) typeSecretRef.current(event.key);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [phase]);
 
   const endNovella = useCallback(
     (hasFinished: boolean) => {
@@ -403,6 +432,8 @@ const Purge = ({ onExit }: PurgeProps) => {
           <TitleMenu
             best={loadBestRun()}
             saved={placeInSave(loadRun())}
+            ive={ive}
+            onIveChange={(everybodyDies) => setIve({ everybodyDies })}
             found={loadFoundEndings()}
             keyLabel={keyLabel}
             settings={settings}
@@ -419,6 +450,7 @@ const Purge = ({ onExit }: PurgeProps) => {
               isCutRef.current = true;
             }}
             onDone={endIntro}
+            onKey={typeSecret}
           />
         )}
         {phase === "novella" && novella && (
@@ -442,6 +474,13 @@ const Purge = ({ onExit }: PurgeProps) => {
     </div>
   );
 };
+
+/* Three notes, going up. */
+function playSecret() {
+  [660, 830, 1100].forEach((from, index) => {
+    playTone({ from, duration: 0.18, volume: 0.2, wave: "triangle", delay: index * 0.1 });
+  });
+}
 
 /* The browser keeps the run from one floor to the next. Dying ends it at once, so closing the tab while
    falling over doesn't help. */

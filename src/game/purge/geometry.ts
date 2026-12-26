@@ -231,6 +231,21 @@ function isInFurniture({ obstacles }: Level, x: number, y: number, radius: numbe
   });
 }
 
+/* Posts are thin and round, so whoever runs into one ends up next to it instead of getting stuck on it. */
+function slideAroundPosts(level: Level, mover: Point3, body: BodySize) {
+  for (const post of level.posts) {
+    const distance = distanceBetween(post, mover);
+    const closest = post.radius + body.radius;
+    if (distance >= closest) continue;
+    /* Straight into the middle there is no side to go to, so it's always the same one. */
+    const angle = angleTo(post, mover) + HEAD_ON_TURN;
+    const x = post.x + Math.cos(angle) * closest;
+    const y = post.y + Math.sin(angle) * closest;
+    if (bodyFits(level, x, y, mover.z, body)) Object.assign(mover, { x, y });
+  }
+}
+const HEAD_ON_TURN = 0.03;
+
 /* The body stands on the highest floor it touches, so that has to fit under every ceiling. */
 function bodyFits(level: Level, x: number, y: number, z: number, body: BodySize): boolean {
   if (isInFurniture(level, x, y, body.radius)) return false;
@@ -263,6 +278,7 @@ export function moveWithCollision(
     const nextY = mover.y + stepY + shiftOnTheWay(level.seam, mover.x, mover.y, mover.y + stepY);
     if (bodyFits(level, mover.x, nextY, mover.z, body)) mover.y = nextY;
     else isBlocked = true;
+    slideAroundPosts(level, mover, body);
   }
   return isBlocked;
 }

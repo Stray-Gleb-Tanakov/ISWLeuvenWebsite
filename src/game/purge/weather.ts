@@ -5,6 +5,7 @@
 import { damagePlayer } from "./damage";
 import { angleTo, castRay, distanceBetween, platformAt } from "./geometry";
 import { isInBasement, isInHouse, isWarmHere } from "./indoors";
+import { COLD } from "./iveMode";
 import { isAtWarmPipe } from "./pipes";
 import { chestOf } from "./player";
 import type { Game, Point } from "./types";
@@ -87,7 +88,8 @@ function updateCold(game: Game, seconds: number) {
   const kills = game.kills - snow.killsBefore;
   snow.killsBefore = game.kills;
   const wasFreezing = snow.cold > SNOW_FLOOR.warnsAt;
-  const change = changeOfCold(game);
+  const speed = changeOfCold(game);
+  const change = game.iveMode && speed > 0 ? speed * COLD : speed;
   const cold = snow.cold + change * seconds - kills * SNOW_FLOOR.warmthPerKill;
   snow.cold = Math.max(0, Math.min(COLDEST, cold));
   if (!wasFreezing && snow.cold > SNOW_FLOOR.warnsAt) game.events.push({ type: "freezing" });

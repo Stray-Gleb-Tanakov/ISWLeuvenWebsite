@@ -63,6 +63,11 @@ export class TestPlayer {
   private routeSteps = new Int16Array(0);
   private routeMadeAt = 0;
   private enemySeenAt: number | null = null;
+  /* Where it last got anywhere, and the way it insists on for a moment when it doesn't. */
+  private lastPlace: Point = { x: 0, y: 0 };
+  private movedAt = 0;
+  private insistsUntil = 0;
+  private insistsOn = 0;
   /* Supplies on a ridge that it can only come down from. */
   private readonly outOfReach = new Set<string>();
 
@@ -101,6 +106,8 @@ export class TestPlayer {
     const visible = visibleRobots(game);
     const enemy = visible.find((robot) => robot.awareness === "hunting");
     const victim = visible.find((robot) => {
+      /* Those are under the snow, where nobody can hit them. */
+      if (robot.kind === "auger") return false;
       return distanceBetween(robot, player) < AMBUSH_RANGE && stepsTo(game, robot) < Infinity;
     });
     if (!enemy) this.enemySeenAt = null;
@@ -129,7 +136,7 @@ export class TestPlayer {
     input.look = Math.max(-maxLook, Math.min(maxLook, pitch - player.pitch));
     if (plan.walkAngle === null) return;
 
-    const walkAngle = avoidRoad(game, avoidVoid(game, leanAgainstWind(game, plan.walkAngle)));
+    const walkAngle = avoidRoad(game, avoidVoid(game, leanAgainstWind(game, this.makeUpMind(game, plan.walkAngle))));
     if (surfaceAt(game.level, player.x, player.y) === "ice") input.crouch = true;
     if (!canDash(game, walkAngle)) input.dash = false;
     if (isWindAhead(game, walkAngle)) return;
@@ -138,8 +145,23 @@ export class TestPlayer {
     input.sideways = Math.sin(relativeAngle);
   }
 
+  /* Exactly between two routes that are just as long, it would turn back and forth forever. */
+  private makeUpMind({ player, time }: Game, angle: number): number {
+    if (time < this.insistsUntil) return this.insistsOn;
+    if (distanceBetween(player, this.lastPlace) > 0.6) {
+      this.lastPlace = { x: player.x, y: player.y };
+      this.movedAt = time;
+    }
+    if (time - this.movedAt < 2.5) return angle;
+    this.movedAt = time;
+    this.insistsUntil = time + 0.8;
+    this.insistsOn = angle;
+    return angle;
+  }
+
   private patNexus(game: Game, input: Input, nexus: Robot): Plan {
-    const angle = this.walkTo(game, nexus);
+    /* There is no route when he's lying on a desk, but he can be patted there too. */
+    const angle = this.walkTo(game, nexus) ?? angleTo(game.player, nexus);
     if (distanceBetween(nexus, game.player) < 2.2) input.use = !game.heldButtons.use;
     return { walkAngle: angle, lookAngle: angle };
   }

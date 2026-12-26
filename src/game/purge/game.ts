@@ -77,6 +77,7 @@ import { dropItem, isArena } from "./spawn";
 import { isRoomLit, isTorchWorking, toggleTorch, updateBattery } from "./torch";
 import { isAtGenerator, pullCord } from "./snowPlaces";
 import { goDown, updateSpecialFloor } from "./specialFloors";
+import { sendRobotsHome } from "./iveMode";
 import { intercomInReach, openIntercom } from "./intercom";
 import { FRONT_DOOR_INSIDE } from "./stairwell";
 import { thingNearby, useThing } from "./basementThings";
@@ -120,7 +121,7 @@ export const NO_INPUT: Input = {
 };
 
 const LIFT_REACH = 0.6;
-const LIFT_HEAL = 20;
+const LIFT_HEAL = 35;
 const FLOOR_SCORE = 500;
 const ROUTE_UPDATE_INTERVAL = 0.2;
 const SUPPLY_INTERVAL = 9;
@@ -140,6 +141,7 @@ export function createGame(
   const isNewHere = isSomebodyElse(lastEnding);
   const game: Game = {
     seed,
+    iveMode: null,
     random: createRandom(seed),
     status: "playing",
     time: 0,
@@ -286,6 +288,7 @@ export function updateGame(game: Game, playerInput: Input, seconds: number) {
   if (!isStillPlaying(game)) return;
   if (game.time > game.nightShiftArrivesAt) spawnNightShift(game);
 
+  sendRobotsHome(game);
   for (const robot of [...game.robots]) {
     if (robot.health > 0) updateRobot(game, robot, seconds);
   }
@@ -408,7 +411,8 @@ export function canDecideAboutNexus(game: Game, nexus: Robot): boolean {
 }
 
 /* It isn't over yet: the player still has to get out. */
-function decideAboutNexus(game: Game, nexus: Robot, spared: boolean) {
+function decideAboutNexus(game: Game, nexus: Robot, wantsToSpare: boolean) {
+  const spared = wantsToSpare && !game.iveMode?.everybodyDies;
   game.sparedNexus = spared;
   game.score += ROBOTS.nexus.score;
   if (spared) game.score += NEXUS.spareBonus;

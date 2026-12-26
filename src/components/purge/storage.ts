@@ -77,7 +77,7 @@ export function loadBestRun(): BestRun | null {
 /* Returns true if this run is the new best one. */
 export function saveIfBest(game: Game): boolean {
   const bestScore = loadBestRun()?.score ?? 0;
-  if (game.score <= bestScore) return false;
+  if (game.iveMode || game.score <= bestScore) return false;
   const run: BestRun = {
     score: game.score,
     floor: game.floor,

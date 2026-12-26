@@ -4,6 +4,7 @@
 import { CABLE, FAN, VOID } from "./config";
 import { damagePlayer, damageRobot, destroyRobot, pushPlayer, removeNightShift } from "./damage";
 import { angleTo, distanceBetween, moveAtAngle } from "./geometry";
+import { catchPlayer } from "./iveMode";
 import { floorAt, isVoid, type Fan, type SideFan, type UpFan } from "./level";
 import { bodyOf } from "./player";
 import { moveRobot } from "./robotBody";
@@ -152,6 +153,7 @@ function dropIntoVoid(game: Game) {
 
 function dropPlayer(game: Game) {
   const { player } = game;
+  if (catchPlayer(game)) return;
   player.dashTime = 0;
   damagePlayer(game, FALL_DAMAGE, player, "the void");
   if (game.status !== "playing") return;

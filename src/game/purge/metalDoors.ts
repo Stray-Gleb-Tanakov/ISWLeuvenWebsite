@@ -5,8 +5,8 @@
 import { makeNoise } from "./awareness";
 import { LOUDNESS, METAL_DOOR, PLAYER, ROBOTS } from "./config";
 import { destroyRobot, removeNightShift } from "./damage";
-import { countStepsTo, distanceBetween } from "./geometry";
-import { setTile, tileIndex, type Level, type MetalDoor } from "./level";
+import { countStepsFrom, countStepsTo, distanceBetween, stepsAt } from "./geometry";
+import { isVoid, setTile, tileIndex, type Level, type MetalDoor } from "./level";
 import type { Game, Point } from "./types";
 
 export function doorCentre({ tiles }: MetalDoor): Point {
@@ -42,6 +42,41 @@ export function updateMetalDoors(game: Game, seconds: number) {
     if (door.state === "opening") slideUp(game, door, seconds);
     else if (door.state === "closing") slideDown(game, door, seconds);
   }
+  const isTime = Math.floor(game.time / CHECK_PAUSE) !== Math.floor((game.time - seconds) / CHECK_PAUSE);
+  if (isTime) openLockedRoom(game);
+}
+
+/* ---------- nobody gets locked in ---------- */
+
+const CHECK_PAUSE = 0.5;
+const SORRY_LINES = [
+  "...okay. that was mean, even for me. it's open.",
+  "you're no fun when you can't run. i opened it.",
+];
+
+/* However it happened: every door can be opened from any terminal, so the player has to be able to get to one,
+   or to a lift that works. If they can't, the doors of the room they are in open again. */
+function openLockedRoom(game: Game) {
+  const { level, player, terminals, exit, liftPowered, lastSafePlace } = game;
+  const shut = closedDoors(level);
+  /* The vault in the archive is a metal door too, and that one is meant to be shut. */
+  if (shut.length === 0 || game.special !== null) return;
+  const place = isVoid(level, player.x, player.y) ? lastSafePlace : player;
+  const steps = countStepsFrom(level, place);
+  const canGetTo = (point: Point) => stepsAt(level, steps, point) >= 0;
+  const lift = { x: exit.x + 0.5, y: exit.y + 0.5 };
+  if (terminals.some(canGetTo) || (liftPowered && canGetTo(lift))) return;
+
+  const isDoorOfRoom = ({ tiles }: MetalDoor) => tiles.some(({ x, y }) => {
+    return [-1, 1].some((side) => {
+      return canGetTo({ x: x + side + 0.5, y: y + 0.5 }) || canGetTo({ x: x + 0.5, y: y + side + 0.5 });
+    });
+  });
+  const doors = shut.filter(isDoorOfRoom);
+  for (const door of doors) moveMetalDoor(game, door, true);
+  if (doors.length === 0) return;
+  const line = SORRY_LINES[Math.floor(game.random() * SORRY_LINES.length)];
+  game.events.push({ type: "chanMovesDoor", line });
 }
 
 function slideUp(game: Game, door: MetalDoor, seconds: number) {
@@ -108,12 +143,16 @@ function crushRobots(game: Game, door: MetalDoor) {
    be annoying, but she doesn't lock people in. */
 export function canShutWithoutTrapping(game: Game, door: MetalDoor, from: Point): boolean {
   const { level } = game;
-  if (isUnder(door, from, 1)) return false;
+  /* Over a hole nothing can be said about where they can go. */
+  if (isUnder(door, from, 1) || isVoid(level, from.x, from.y)) return false;
   const before = countStepsTo(level, from);
-  for (const { x, y } of door.tiles) setTile(level, x, y, "M");
+  /* The ones that are still on their way down count as shut. */
+  const comingDown = level.metalDoors.filter(({ state }) => state === "closing");
+  const tiles = [door, ...comingDown].flatMap((shut) => shut.tiles);
+  for (const { x, y } of tiles) setTile(level, x, y, "M");
   const after = countStepsTo(level, from);
-  for (const { x, y } of door.tiles) setTile(level, x, y, ".");
-  const doorTiles = new Set(door.tiles.map(({ x, y }) => tileIndex(level, x, y)));
+  for (const { x, y } of tiles) setTile(level, x, y, ".");
+  const doorTiles = new Set(tiles.map(({ x, y }) => tileIndex(level, x, y)));
   return before.every((steps, index) => steps < 0 || after[index] >= 0 || doorTiles.has(index));
 }
 

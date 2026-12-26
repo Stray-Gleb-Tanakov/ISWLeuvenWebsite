@@ -6,16 +6,18 @@ import { runCommand } from "./commands";
 import { TERMINAL } from "./config";
 import { acceptDeal, dealText } from "./deals";
 import { createGame } from "./game";
-import { countStepsTo } from "./geometry";
+import { countStepsFrom, countStepsTo, stepsAt } from "./geometry";
 import { generateLevel } from "./levelGenerator";
-import { isSolid, tileAt, tileIndex, type MetalDoor } from "./level";
-import { canShutWithoutTrapping, moveMetalDoor, setGap } from "./metalDoors";
+import { floorAt, isSolid, isVoid, tileAt, tileIndex, type MetalDoor } from "./level";
+import { canShutWithoutTrapping, closeAtOnce, moveMetalDoor, setGap } from "./metalDoors";
 import { addRobot, createEmptyRoom, hold, press } from "./testRoom";
 import { Voice } from "./voice";
 import type { DealKind, Game } from "./types";
 
 /* A wall across the test room at x = 12, with an open metal door in it. */
 function addDoor(game: Game, hasWayAround = false): MetalDoor {
+  /* Next to the player, so nobody counts as locked in. */
+  game.terminals = [{ ...game.terminals[0], x: 5.5, y: 4.5 }];
   const { level } = game;
   for (let y = 1; y < 10; y++) {
     const isOpen = y === 5 || y === 6 || (hasWayAround && y === 1);
@@ -48,6 +50,53 @@ describe("metal doors", () => {
     hold(game, {}, 2);
     expect(door.state).toBe("open");
     expect(tileAt(game.level, 12, 5)).toBe(".");
+  });
+
+  it("open again when somebody is locked in, whoever shut them", () => {
+    const game = createEmptyRoom();
+    const door = addDoor(game);
+    /* The terminal is on the other side. */
+    game.terminals[0].x = 15.5;
+    moveMetalDoor(game, door, false);
+    hold(game, {}, 4);
+    expect(door.state).toBe("open");
+    expect(game.events.some(({ type }) => type === "chanMovesDoor")).toBe(true);
+
+    /* A lift only helps when it has power. */
+    game.exit = { x: 3, y: 3 };
+    game.liftPowered = false;
+    moveMetalDoor(game, door, false);
+    hold(game, {}, 4);
+    expect(door.state).toBe("open");
+    game.liftPowered = true;
+    game.exit = { x: 3, y: 3 };
+    game.player.x = 9.5;
+    moveMetalDoor(game, door, false);
+    hold(game, {}, 4);
+    expect(door.state).toBe("closed");
+  });
+
+  it("never lock anybody in on a real floor, even with all of them shut", () => {
+    for (let seed = 1; seed <= 6; seed++) {
+      const game = createGame(seed, 2);
+      game.robots = [];
+      game.nextPatrolAt = Infinity;
+      game.nextAmbushAt = Infinity;
+      game.nightShiftArrivesAt = Infinity;
+      const { level, player } = game;
+      for (const [room] of level.metalDoors.map(({ tiles }) => tiles)) {
+        for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const place = { x: room.x + x * 2 + 0.5, y: room.y + y * 2 + 0.5 };
+          if (isSolid(level, place.x, place.y) || isVoid(level, place.x, place.y)) continue;
+          for (const door of level.metalDoors) closeAtOnce(level, door);
+          Object.assign(player, place, { z: floorAt(level, place.x, place.y), health: 1_000_000 });
+          hold(game, {}, 3);
+          const steps = countStepsFrom(level, player);
+          const canLeave = game.terminals.some((terminal) => stepsAt(level, steps, terminal) >= 0);
+          expect(canLeave, `seed ${seed} at ${place.x}, ${place.y}`).toBe(true);
+        }
+      }
+    }
   });
 
   it("can't be broken by anything", () => {

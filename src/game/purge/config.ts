@@ -434,15 +434,34 @@ interface FloorConfig {
 export const FLOORS: FloorConfig[] = [
   {
     fuses: 2,
-    lockers: 6,
+    lockers: 7,
+    cameras: 2,
+    vents: 3,
+    cables: 3,
+    terminals: 3,
+    voidWidth: 2,
+    /* Only the simple ones. The rest can wait until people know how to hold a paper cutter. */
+    robots: {
+      sweeper: 5,
+      drone: 5,
+      printer: 2,
+      walker: 1,
+      mouse: 1,
+      vending: 1,
+      courier: 3,
+    },
+  },
+  {
+    fuses: 2,
+    lockers: 7,
     cameras: 3,
-    vents: 7,
-    cables: 6,
+    vents: 5,
+    cables: 5,
     terminals: 3,
     voidWidth: 2,
     robots: {
-      sweeper: 9,
-      drone: 9,
+      sweeper: 6,
+      drone: 7,
       printer: 3,
       walker: 2,
       mouse: 1,
@@ -455,34 +474,14 @@ export const FLOORS: FloorConfig[] = [
   {
     fuses: 2,
     lockers: 7,
-    cameras: 3,
-    vents: 8,
-    cables: 8,
-    terminals: 3,
-    voidWidth: 2,
-    robots: {
-      sweeper: 10,
-      drone: 10,
-      printer: 3,
-      walker: 2,
-      mouse: 1,
-      vending: 2,
-      firewall: 2,
-      projector: 1,
-      courier: 2,
-    },
-  },
-  {
-    fuses: 2,
-    lockers: 7,
     cameras: 4,
-    vents: 8,
-    cables: 10,
+    vents: 7,
+    cables: 9,
     terminals: 3,
     voidWidth: 3,
     robots: {
-      sweeper: 11,
-      drone: 12,
+      sweeper: 9,
+      drone: 10,
       printer: 4,
       walker: 4,
       mouse: 2,
@@ -497,13 +496,13 @@ export const FLOORS: FloorConfig[] = [
     fuses: 3,
     lockers: 8,
     cameras: 5,
-    vents: 8,
-    cables: 12,
+    vents: 7,
+    cables: 11,
     terminals: 4,
     voidWidth: 3,
     robots: {
-      sweeper: 12,
-      drone: 13,
+      sweeper: 10,
+      drone: 11,
       printer: 5,
       walker: 5,
       mouse: 2,
@@ -518,13 +517,13 @@ export const FLOORS: FloorConfig[] = [
     fuses: 3,
     lockers: 8,
     cameras: 6,
-    vents: 10,
-    cables: 14,
+    vents: 9,
+    cables: 13,
     terminals: 4,
     voidWidth: 4,
     robots: {
-      sweeper: 14,
-      drone: 15,
+      sweeper: 12,
+      drone: 13,
       printer: 5,
       walker: 6,
       mouse: 2,
@@ -540,6 +539,7 @@ export const MICE_PER_PACK = 3;
 export const LOOSE_ITEMS: ItemKind[] = [
   "heal",
   "heal",
+  "heal",
   "staples",
   "staples",
   "toner",
@@ -549,10 +549,14 @@ export const LOOSE_ITEMS: ItemKind[] = [
 ];
 export const LOCKED_ROOM_ITEMS: ItemKind[] = ["plate", "toner", "heal"];
 
+/* On the first two floors, and on the way from one to the other, people are still learning how it works. */
+const LEARNING = { damage: [0.65, 0.85], delay: [1.3, 1.1] };
 /* Robots get tougher, hit harder and act faster on deeper floors. */
-export const healthMultiplier = (floor: number) => 1.05 + Math.min(floor, FLOOR_COUNT) * 0.07;
-export const damageMultiplier = (floor: number) => 1.2 + Math.min(floor, FLOOR_COUNT) * 0.08;
-export const delayMultiplier = (floor: number) => 0.85 - Math.min(floor, FLOOR_COUNT) * 0.03;
+export const healthMultiplier = (floor: number) => 1 + Math.min(floor, FLOOR_COUNT) * 0.06;
+export const damageMultiplier = (floor: number) =>
+  LEARNING.damage[floor] ?? 0.96 + Math.min(floor, FLOOR_COUNT) * 0.07;
+export const delayMultiplier = (floor: number) =>
+  LEARNING.delay[floor] ?? 0.96 - Math.min(floor, FLOOR_COUNT) * 0.03;
 
 export const AWARENESS = {
   /* How far away a robot can see the player. */
@@ -565,9 +569,9 @@ export const AWARENESS = {
   touchRange: 1.3,
   suspicious: 0.35,
   noiseSuspicion: 0.45,
-  givesUpAfter: 8,
+  givesUpAfter: 6,
   givesUpBeyond: 4,
-  asleepChance: 0.2,
+  asleepChance: 0.3,
 };
 
 export const VENTS = {
@@ -582,7 +586,7 @@ export const VENTS = {
   /* The rattling is the player's warning. */
   rattleTime: 0.85,
   doubleChance: 0.25,
-  firstAmbush: 14,
+  firstAmbush: 25,
   minPause: 9,
   extraPause: 9,
 };
@@ -592,15 +596,15 @@ export const WAVES = {
   minSteps: 9,
   maxSteps: 26,
   /* Never more hunters than this at once on the first floor, and on every floor after it. */
-  maxHunters: 10,
+  maxHunters: 6,
   extraHuntersPerFloor: 1,
   maxFirewalls: 4,
-  fuseSize: 5,
+  fuseSize: 3,
   extraPerFloor: 1,
-  firstPatrol: 32,
-  patrolPause: 34,
+  firstPatrol: 50,
+  patrolPause: 46,
   shorterPerFloor: 1,
-  patrolSize: 3,
+  patrolSize: 2,
 };
 
 /* The bottomless part of a floor. */
@@ -609,7 +613,7 @@ export const VOID = {
   floor: -40,
   ceiling: 7,
   /* Falling this far is the end. From panicHeight on there's just enough time for the hook. */
-  deathHeight: -9,
+  deathHeight: -13,
   panicHeight: -0.8,
   pillars: 3,
   updrafts: 1,
@@ -914,7 +918,7 @@ export const NIGHT_SHIFT = {
   watchRangeInLight: 12,
   watchRangeInDark: 3.5,
   touchRange: 0.75,
-  damage: 35,
+  damage: 30,
   damagePerFloor: 4,
   /* Seconds before it comes back after touching the player, or after sudo. */
   backAfterTouch: 25,

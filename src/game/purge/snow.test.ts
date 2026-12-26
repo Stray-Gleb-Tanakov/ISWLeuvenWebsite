@@ -241,6 +241,23 @@ describe("finding the way in", () => {
     expect(voice.react(game, engine)).toMatch(/^\.\.\.hello/);
   });
 
+  it("lets people slide off the stands of the pipe", () => {
+    const game = enterEmptySnow();
+    const post = game.level.posts[Math.floor(game.level.posts.length / 2)];
+    for (let angle = 0; angle < 6.2; angle += 0.7) {
+      placePlayer(game, { x: post.x - Math.cos(angle) * 1.2, y: post.y - Math.sin(angle) * 1.2 });
+      game.player.angle = angle;
+      let closest = Infinity;
+      for (let time = 0; time < 1.4; time += FRAME) {
+        press(game, { forward: 1 });
+        closest = Math.min(closest, distanceBetween(game.player, post));
+      }
+      expect(closest).toBeGreaterThan(PLAYER.body.radius);
+      const along = (game.player.x - post.x) * Math.cos(angle) + (game.player.y - post.y) * Math.sin(angle);
+      expect(along, `stuck at ${angle}`).toBeGreaterThan(0.2);
+    }
+  });
+
   it("can be done by the test player", () => {
     const game = enterSnow(3);
     const testPlayer = new TestPlayer();

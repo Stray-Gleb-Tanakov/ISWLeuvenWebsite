@@ -13,6 +13,8 @@ interface PurgeIntroProps {
   /* The text has just been cut: the scene behind it can start moving. */
   onCut: () => void;
   onDone: () => void;
+  /* True if the key is part of a secret word. Then it doesn't skip anything. */
+  onKey?: (key: string) => boolean;
 }
 
 /* Seconds since the intro began, updated every frame. */
@@ -40,7 +42,7 @@ function useMoment(hasCome: boolean, action: () => void) {
   }, [hasCome]);
 }
 
-const PurgeIntro = ({ isCalm, onCut, onDone }: PurgeIntroProps) => {
+const PurgeIntro = ({ isCalm, onCut, onDone, onKey }: PurgeIntroProps) => {
   const seconds = useSeconds();
   const sinceCut = seconds - CUT_AT;
   const isCut = sinceCut >= 0;
@@ -63,10 +65,16 @@ const PurgeIntro = ({ isCalm, onCut, onDone }: PurgeIntroProps) => {
 
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
+  const onKeyRef = useRef(onKey);
+  onKeyRef.current = onKey;
   useEffect(() => {
     const skip = () => onDoneRef.current();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat || onKeyRef.current?.(event.key)) return;
+      skip();
+    };
     const removal = new AbortController();
-    window.addEventListener("keydown", skip, { signal: removal.signal });
+    window.addEventListener("keydown", onKeyDown, { signal: removal.signal });
     window.addEventListener("pointerdown", skip, { signal: removal.signal });
     return () => removal.abort();
   }, []);

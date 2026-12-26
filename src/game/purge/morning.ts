@@ -93,7 +93,8 @@ function placeProps(): Prop[] {
 }
 
 /* NEXUS is dead, the Intern is dead, and its badge is still lying where it died. */
-export function hasNobodyLeft({ sparedNexus, hasMetIntern, intern, wayUp }: Game): boolean {
+export function hasNobodyLeft({ iveMode, sparedNexus, hasMetIntern, intern, wayUp }: Game): boolean {
+  if (iveMode?.everybodyDies) return true;
   const hasIntern = intern !== null || wayUp?.hasBadge === true;
   return !sparedNexus && hasMetIntern && !hasIntern;
 }

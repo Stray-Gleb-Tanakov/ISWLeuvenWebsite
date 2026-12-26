@@ -5,6 +5,7 @@ import { killPlayer, destroyRobot } from "./damage";
 import { YARD_HEIGHT, YARD_WIDTH } from "./courtyard";
 import { distanceBetween } from "./geometry";
 import { isOutside } from "./indoors";
+import { catchPlayer } from "./iveMode";
 import { floorAt } from "./level";
 import {
   across,
@@ -138,6 +139,7 @@ function isHit({ level }: Game, car: Car, body: Point3): boolean {
 
 function runOver(game: Game, car: Car) {
   const { player } = game;
+  if (catchPlayer(game)) return;
   killPlayer(game, car, "a car that didn't brake");
   const speed = pointOnStreet(streetOf(car), car.direction * CAR.throwSpeed, (game.random() - 0.5) * 4);
   Object.assign(player, { speedX: speed.x, speedY: speed.y, speedZ: CAR.throwsUp });

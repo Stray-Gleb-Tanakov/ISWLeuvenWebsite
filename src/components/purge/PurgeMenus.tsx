@@ -66,10 +66,49 @@ function nameOf({ floor, special }: Place): string {
   return special ? PLACE_NAMES[special] : `floor ${floor + 1}`;
 }
 
+export interface IveChoice {
+  everybodyDies: boolean;
+}
+
+const CHOICES = [
+  { everybodyDies: false, label: "everybody lives" },
+  { everybodyDies: true, label: "everybody dies" },
+];
+
+/* Easy Mode. Only shows up for whoever knows the word. */
+const IveModePanel = ({ everybodyDies, onChange }: IveChoice & { onChange: (dies: boolean) => void }) => (
+  <div className="border-2 border-pink-400 bg-pink-950/40 px-4 py-3">
+    <p className="text-xl font-bold text-pink-300">IVE MODE</p>
+    <p className="text-sm text-pink-200">
+      Almost nobody came to work today. If you fall, somebody puts you back.
+    </p>
+    <div className="mt-2 flex gap-3" role="radiogroup" aria-label="Who survives">
+      {CHOICES.map((choice) => {
+        const isChosen = choice.everybodyDies === everybodyDies;
+        const color = isChosen ? "border-pink-300 bg-pink-300 text-black" : "border-pink-800 text-pink-300";
+        return (
+          <button
+            key={choice.label}
+            role="radio"
+            aria-checked={isChosen}
+            onClick={() => onChange(choice.everybodyDies)}
+            className={`border px-3 py-1 text-sm ${color}`}
+          >
+            {choice.label}
+          </button>
+        );
+      })}
+    </div>
+  </div>
+);
+
 interface TitleMenuProps {
   best: BestRun | null;
   /* Where the last run was left. */
   saved: Place | null;
+  /* Null as long as nobody has typed the secret word. */
+  ive: IveChoice | null;
+  onIveChange: (everybodyDies: boolean) => void;
   found: Story[];
   keyLabel: (code: string) => string;
   settings: ReactNode;
@@ -81,6 +120,7 @@ interface TitleMenuProps {
 
 export const TitleMenu = (props: TitleMenuProps) => {
   const { best, saved, found, keyLabel, settings, onStart, onCarryOn, onIntro, onExit } = props;
+  const { ive, onIveChange } = props;
   const walkKeys = [KEYS.forward, KEYS.left, KEYS.back, KEYS.right].map(keyLabel).join("");
   const controls = [
     [walkKeys, "run"],
@@ -119,6 +159,7 @@ export const TitleMenu = (props: TitleMenuProps) => {
           </p>
         </div>
         <PhotosensitivityWarning />
+        {ive && <IveModePanel {...ive} onChange={onIveChange} />}
         <div className="flex flex-wrap gap-3">
           {saved && (
             <button autoFocus onClick={onCarryOn} className={PRIMARY_BUTTON}>

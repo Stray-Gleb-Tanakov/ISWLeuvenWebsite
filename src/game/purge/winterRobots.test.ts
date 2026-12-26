@@ -199,8 +199,9 @@ describe("a Snowplow", () => {
   it("hits whoever stays where they are", () => {
     const game = createColdRoom();
     addRobot(game, "plow", 14, 5.5, { ...awake, facing: Math.PI });
+    const { health } = game.player;
     hold(game, {}, 2.5);
-    expect(game.player.health).toBeLessThan(975);
+    expect(game.player.health).toBeLessThan(health - 12);
   });
 
   it("can drive through the courtyard", () => {

@@ -962,8 +962,17 @@ export type SpecialFloor =
 export type ChanMood = "cold" | "curious" | "attached";
 export type GameStatus = "playing" | "choosingUpgrade" | "dead" | "won";
 
+/* Easy Mode, see iveMode.ts. */
+export interface IveMode {
+  everybodyDies: boolean;
+  /* Nothing hurts the player until this game time. */
+  safeUntil: number;
+}
+
 export interface Game {
   seed: number;
+  /* Null in the normal game. */
+  iveMode: IveMode | null;
   random: () => number;
   status: GameStatus;
   time: number;

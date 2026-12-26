@@ -2,6 +2,7 @@
 
 import { makeNoise, startHunting } from "./awareness";
 import {
+  damageMultiplier,
   ARENA_CENTRE,
   BLADE,
   LOUDNESS,
@@ -17,6 +18,7 @@ import { angleTo, distanceBetween, hasLineOfSight, normalizeAngle } from "./geom
 import { isSolid, isVoid, setTile, tileAt } from "./level";
 import { startDying } from "./dying";
 import { hurtInternNear } from "./intern";
+import { damageInIveMode } from "./iveMode";
 import { heapDamageMultiplier } from "./heap";
 import { hurtTorch } from "./lessons";
 import { noteKill } from "./notes";
@@ -234,6 +236,8 @@ function knockDownNexus(game: Game, nexus: Robot) {
 
 const EXPLOSION_TO_ROBOTS = 1.6;
 
+const TO_EACH_OTHER = 1.2;
+
 export function explode(
   game: Game,
   centre: Point3,
@@ -253,10 +257,12 @@ export function explode(
     return distance < reach && hasLineOfSight(game.level, centre, target);
   };
   breakCamerasNear(game, centre, reach, "explosion");
+  /* They are only gentle with the player on the first floors, not with each other. */
+  const toRobots = hurtsPlayer ? (damage / damageMultiplier(game.floor)) * TO_EACH_OTHER : damage;
 
   for (const robot of [...game.robots]) {
     if (robot.health > 0 && isInBlast(robotCentre(robot))) {
-      damageRobot(game, robot, damage * EXPLOSION_TO_ROBOTS, "explosion", centre, 5);
+      damageRobot(game, robot, toRobots * EXPLOSION_TO_ROBOTS, "explosion", centre, 5);
     }
   }
   if (hurtsPlayer && isInBlast(chestOf(game.player))) {
@@ -296,7 +302,8 @@ export function damagePlayer(game: Game, baseDamage: number, source: Point, kill
   if (isDashing || game.status !== "playing") return;
 
   const hasVest = player.upgrades.includes("vest");
-  const damage = hasVest ? Math.ceil(baseDamage * 0.8) : baseDamage;
+  const damage = damageInIveMode(game, hasVest ? Math.ceil(baseDamage * 0.8) : baseDamage);
+  if (damage <= 0) return;
   const absorbed = Math.min(player.plate, Math.ceil(damage * PLATE_ABSORBS));
   player.plate -= absorbed;
   player.health -= damage - absorbed;
