@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { closeIntercom, LONGEST_NUMBER, ringFlat } from "@/game/purge/intercom";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { LONGEST_NUMBER, ringFlat } from "@/game/purge/intercom";
 import type { Game } from "@/game/purge/types";
 
-/* The intercom next to a front door, up close. The game goes on behind it. */
+/* The intercom next to a front door, up close. The game goes on behind it. The way out is in typingKeys.ts. */
 const Intercom = ({ game }: { game: Game }) => {
   const [number, setNumber] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -17,13 +17,6 @@ const Intercom = ({ game }: { game: Game }) => {
     setNumber("");
   };
 
-  /* Escape is taken: it gives the mouse back to the browser, which pauses the game. */
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Tab") return;
-    event.preventDefault();
-    closeIntercom(game);
-  };
-
   return (
     <form
       onSubmit={ring}
@@ -36,7 +29,7 @@ const Intercom = ({ game }: { game: Game }) => {
           ref={inputRef}
           value={isRinging ? "ringing..." : number}
           onChange={(event) => setNumber(event.target.value.replace(/\D/g, "").slice(0, LONGEST_NUMBER))}
-          onKeyDown={onKeyDown}
+          data-typing
           readOnly={isRinging}
           inputMode="numeric"
           autoComplete="off"

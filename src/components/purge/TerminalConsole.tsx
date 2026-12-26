@@ -1,12 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { closeTerminal, runCommand } from "@/game/purge/commands";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { runCommand } from "@/game/purge/commands";
 import { dealText } from "@/game/purge/deals";
 import type { Game } from "@/game/purge/types";
 
 const VISIBLE_LINES = 11;
 const WELCOME = ["ISW basement terminal. type help. they can hear you type."];
 
-/* The screen of a terminal in the game. The game goes on behind it. */
+/* The screen of a terminal in the game. The game goes on behind it. The way out is in typingKeys.ts. */
 const TerminalConsole = ({ game }: { game: Game }) => {
   const [lines, setLines] = useState(() => {
     return game.deal ? [...WELCOME, dealText(game.deal)] : WELCOME;
@@ -21,13 +21,6 @@ const TerminalConsole = ({ game }: { game: Game }) => {
     const answer = runCommand(game, text);
     setLines((previous) => [...previous, `$ ${text}`, ...answer]);
     setText("");
-  };
-
-  /* Escape is taken: it gives the mouse back to the browser, which pauses the game. */
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== "Tab") return;
-    event.preventDefault();
-    closeTerminal(game);
   };
 
   return (
@@ -49,7 +42,7 @@ const TerminalConsole = ({ game }: { game: Game }) => {
           ref={inputRef}
           value={text}
           onChange={(event) => setText(event.target.value)}
-          onKeyDown={onKeyDown}
+          data-typing
           maxLength={40}
           spellCheck={false}
           autoComplete="off"

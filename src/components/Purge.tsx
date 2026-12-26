@@ -32,6 +32,7 @@ import {
   saveRun,
   saveYesterday,
 } from "@/components/purge/storage";
+import { handleTypingKey, isTyping } from "@/components/purge/typingKeys";
 import { useKeyLabels } from "@/components/purge/useKeyLabels";
 import { FLOOR_NAMES } from "@/game/data";
 import { moodOf } from "@/game/iswchan";
@@ -462,8 +463,7 @@ function useKeyboardAndMouse(
   useEffect(() => {
     const isPlaying = () => phaseRef.current === "playing";
     /* While the player types on a terminal or an intercom, the keys belong to that. */
-    const isTyping = () => gameRef.current.openTerminal || gameRef.current.panelki?.intercom;
-    const isInControl = () => isPlaying() && !isTyping();
+    const isInControl = () => isPlaying() && !isTyping(gameRef.current);
     const controls = new Controls(canvasRef.current!, isInControl);
     controls.mouseSpeed = loadMouseSpeed();
     controls.attach();
@@ -479,7 +479,13 @@ function useKeyboardAndMouse(
       hadMouse = hasMouse;
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.code === "Escape") pause();
+      if (event.code === "Escape") {
+        pause();
+        return;
+      }
+      if (!isPlaying() || !isTyping(gameRef.current)) return;
+      const field = document.querySelector<HTMLInputElement>("[data-typing]");
+      handleTypingKey(event, gameRef.current, field);
     };
 
     const removal = new AbortController();
