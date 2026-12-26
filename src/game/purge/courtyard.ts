@@ -12,8 +12,8 @@ import { createTerrain, type Terrain } from "./terrain";
 import type { House, Point, Prop } from "./types";
 import { FLATS, SNOW_FLOOR } from "./specialConfig";
 
-export const YARD_WIDTH = 112;
-export const YARD_HEIGHT = 78;
+export const YARD_WIDTH = 124;
+export const YARD_HEIGHT = 84;
 const ROAD_HEIGHT = 4;
 /* Where the pipe comes out of the storm, and where it crosses the street in the west. */
 const PIPE_ROW = 38;
@@ -54,20 +54,20 @@ const PIPE_OUT: PipePoint[] = [
   { x: 18, y: 31 },
   { x: 18, y: 27 },
   { x: 27, y: 27 },
-  { x: 27, y: 36 },
-  { x: 23, y: 36 },
+  { x: 27, y: 38 },
+  { x: 23, y: 38 },
 ];
-const PLAYGROUND: Point = { x: 56.5, y: 41.5 };
+const PLAYGROUND: Point = { x: 62.5, y: 44.5 };
 
 /* Two in the north, two in the south, and one at each short end. The long rows can be up to two tiles
    further along the yard. */
 const HOUSES: HousePlan[] = [
   { number: 0, left: 30, top: 19, front: "south" },
-  { number: 1, left: 59, top: 19, front: "south" },
-  { number: 2, left: 31, top: 55, front: "north" },
-  { number: 3, left: 60, top: 55, front: "north" },
+  { number: 1, left: 65, top: 19, front: "south" },
+  { number: 2, left: 31, top: 61, front: "north" },
+  { number: 3, left: 66, top: 61, front: "north" },
   { number: 4, left: 19, top: 29, front: "east" },
-  { number: 5, left: 89, top: 29, front: "west" },
+  { number: 5, left: 101, top: 29, front: "west" },
 ];
 const MOST_SHIFT = 2;
 
@@ -75,26 +75,27 @@ const MOST_SHIFT = 2;
 const FAR_HOUSES = [
   { left: 16, top: 2, width: 22, depth: 4 },
   { left: 43, top: 1, width: 18, depth: 4 },
-  { left: 66, top: 2, width: 26, depth: 4 },
-  { left: 17, top: 72, width: 20, depth: 4 },
-  { left: 62, top: 73, width: 30, depth: 4 },
+  { left: 68, top: 2, width: 34, depth: 4 },
+  { left: 17, top: 78, width: 26, depth: 4 },
+  { left: 69, top: 79, width: 34, depth: 4 },
   { left: 2, top: 17, width: 4, depth: 18 },
-  { left: 1, top: 40, width: 4, depth: 20 },
-  { left: 106, top: 18, width: 4, depth: 22 },
-  { left: 107, top: 45, width: 4, depth: 16 },
+  { left: 1, top: 40, width: 4, depth: 26 },
+  { left: 118, top: 18, width: 4, depth: 24 },
+  { left: 119, top: 47, width: 4, depth: 20 },
 ];
 const POLES: Point[] = [
-  { x: 34.5, y: 31.5 },
-  { x: 46.5, y: 29.5 },
-  { x: 66.5, y: 30.5 },
-  { x: 78.5, y: 32.5 },
-  { x: 38.5, y: 48.5 },
-  { x: 51.5, y: 50.5 },
-  { x: 72.5, y: 48.5 },
+  { x: 35.5, y: 31.5 },
+  { x: 49.5, y: 29.5 },
+  { x: 72.5, y: 30.5 },
+  { x: 88.5, y: 32.5 },
+  { x: 38.5, y: 54.5 },
+  { x: 55.5, y: 56.5 },
+  { x: 80.5, y: 54.5 },
+  { x: 93.5, y: 47.5 },
 ];
 /* Between two lamps along a street. */
 const STREET_LAMP_DISTANCE = 18;
-const BIRCHES = 15;
+const BIRCHES = 18;
 /* A full yard gets fewer birches. */
 const MOST_ATTEMPTS = 600;
 /* No birches on the first and last tiles, that's where the streets are. */
@@ -180,7 +181,7 @@ function createYardGround(random: () => number): Terrain {
 const VERGE = 4;
 /* From the playground to the road somebody has shovelled a path, between the two houses in the south. That
    way the light of the kiosk can be seen from the yard. */
-const PATH = { left: 53, right: 60, top: 45 };
+const PATH = { left: 59, right: 66, top: 49 };
 
 function distanceToPath({ x, y }: Point): number {
   const beside = Math.max(0, PATH.left - x, x - PATH.right);

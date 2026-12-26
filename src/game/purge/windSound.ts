@@ -2,6 +2,7 @@
    are very narrow filters that slide up and down, like wind around the corner of a building. */
 
 import { getAudio } from "./audio";
+import { draughtAround, windOfDraught } from "./draught";
 import { normalizeAngle } from "./geometry";
 import { isFreeFalling } from "./shaft";
 import type { Game } from "./types";
@@ -25,16 +26,19 @@ export interface WindAround {
   pan: number;
   /* 0 in the open, 1 out of the wind. */
   shelter: number;
+  /* 0 to 1. Outside the wind is everywhere, but indoors it comes from somewhere. */
+  loudness?: number;
 }
 
 /* Null where there is no wind. */
 export function windAround(game: Game): WindAround | null {
   if (isFreeFalling(game)) return { strength: FALLING_STRENGTH, pan: 0, shelter: 0 };
   if (game.special === "morning") return { strength: MORNING_STRENGTH, pan: 0.2, shelter: 0 };
+  const comesFrom = (windAngle: number) => normalizeAngle(windAngle + Math.PI - game.player.angle);
+  if (game.draught > 0) return draughtAround(game, comesFrom(windOfDraught(game).angle));
   if (!game.snow) return null;
   const { wind, shelter } = game.snow;
-  const comesFrom = normalizeAngle(wind.angle + Math.PI - game.player.angle);
-  return { strength: wind.strength, pan: Math.sin(comesFrom) * 0.65, shelter };
+  return { strength: wind.strength, pan: Math.sin(comesFrom(wind.angle)) * 0.65, shelter };
 }
 
 export interface WindTones {
@@ -139,7 +143,8 @@ export function adjustWind(nodes: WindNodes, wind: WindAround | null, now: numbe
   moveTo(nodes.highHowl.filter.frequency, tones.highHowlPitch);
   moveTo(nodes.shelter.frequency, OPEN_AIR + (SHELTERED - OPEN_AIR) * wind.shelter);
   moveTo(nodes.panner.pan, wind.pan);
-  moveTo(nodes.volume.gain, VOLUME * (1 - wind.shelter * 0.35));
+  const { loudness = 1 } = wind;
+  moveTo(nodes.volume.gain, VOLUME * loudness * (1 - wind.shelter * 0.35));
 }
 
 export class WindSound {

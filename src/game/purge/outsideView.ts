@@ -5,7 +5,7 @@
 import { FRONT_ANGLES } from "./blocks";
 import type { Camera } from "./camera";
 import { entranceOf, houseOf } from "./flats";
-import { tileIndex } from "./level";
+import { tileIndex, type Level } from "./level";
 import { COLUMNS, packColor, Screen, unpackColor } from "./screen";
 import {
   FRONT_DOOR_INSIDE,
@@ -40,12 +40,19 @@ export interface Pane {
 }
 
 const KITCHEN_DEPTH = 3;
-/* The kitchens on the left and on the right look at the neighbours, if you ask an architect. Nobody does. */
-const KITCHEN_OFFSETS = [-2, 0, 2];
+/* The kitchens on the far left and right look at the neighbours, if you ask an architect. Nobody does. */
+const KITCHEN_OFFSETS = [-3, -2, 2, 3];
 const FRONT_DOOR_WALL = Math.ceil(FRONT_DOOR_INSIDE.x);
 
-/* The window in this wall. openX and openY are the tile in front of it. */
-function windowIn(tileX: number, tileY: number, openX: number, openY: number): HouseWindow {
+/* The tile with the window, and the open tile in front of it. */
+interface WindowWall {
+  tileX: number;
+  tileY: number;
+  openX: number;
+  openY: number;
+}
+
+function windowIn(level: Level, { tileX, tileY, openX, openY }: WindowWall): HouseWindow {
   /* Of the room, because a wall in the south can already be on the next layer. */
   const storey = storeyOfRow(openY);
   if (isFrontDoorTile(tileX, tileY)) {
@@ -56,7 +63,7 @@ function windowIn(tileX: number, tileY: number, openX: number, openY: number): H
     const inside = { x: tileX, y: tileY + 0.5 };
     return { storey, inside, insideAngle: 0, besideDoor: 0 };
   }
-  const side = kitchenSideAt(openX, openY) ?? 1;
+  const side = kitchenSideAt(level, openX, openY)!;
   const door = { storey, side };
   const into = intoFlat(door);
   return {
@@ -72,16 +79,13 @@ export class Panes {
   readonly all: Pane[] = [];
   private readonly byWall = new Map<number, Pane>();
 
-  add(
-    wall: { tileX: number; tileY: number; openX: number; openY: number },
-    origin: Point,
-    cell: number,
-    distance: number,
-  ) {
+  constructor(private readonly level: Level) {}
+
+  add(wall: WindowWall, origin: Point, cell: number, distance: number) {
     const key = wall.tileY * 1000 + wall.tileX;
     let pane = this.byWall.get(key);
     if (!pane) {
-      const window = windowIn(wall.tileX, wall.tileY, wall.openX, wall.openY);
+      const window = windowIn(this.level, wall);
       pane = { window, origin, cells: [], distances: new Float32Array(COLUMNS).fill(Infinity) };
       this.byWall.set(key, pane);
       this.all.push(pane);

@@ -6,7 +6,7 @@ import type { House, Point } from "./types";
 import { FLATS, PANELKI } from "./specialConfig";
 
 /* One entrance with the apartments around it. */
-export const SECTION_WIDTH = 7;
+export const SECTION_WIDTH = 9;
 export const HOUSE_LENGTH = SECTION_WIDTH * PANELKI.entrances;
 export const HOUSE_DEPTH = 4;
 

@@ -16,7 +16,7 @@ import { angleDifference, angleTo, canReach, createRandom, distanceBetween } fro
 import { isInBasement, isInHouse, isInYard } from "./indoors";
 import { updateIntercom } from "./intercom";
 import { floorAt } from "./level";
-import { updateKnocking } from "./knocking";
+import { flatInReach, updateKnocking } from "./knocking";
 import { createSnow } from "./snowLevel";
 import { updateSnowman } from "./snowman";
 import { noticePlaces } from "./snowPlaces";
@@ -165,9 +165,18 @@ export function frontDoorOf({ panelki }: Game, stairwell: number): Point {
   return { x: x - Math.cos(angle) * 0.36, y: y - Math.sin(angle) * 0.36 };
 }
 
-export function canGoOutside({ panelki, player }: Game): boolean {
+export function canGoOutside(game: Game): boolean {
+  const { panelki, player } = game;
   if (!panelki || panelki.stairwell === null) return false;
-  return distanceBetween(FRONT_DOOR_INSIDE, player) < PANELKI.entranceReach;
+  return canReach(player, FRONT_DOOR_INSIDE, PANELKI.entranceReach) && !looksAtFlatInsteadOf(game, FRONT_DOOR_INSIDE);
+}
+
+/* On the ground floor somebody lives right next to the other two doors. The one the player looks at counts. */
+function looksAtFlatInsteadOf(game: Game, door: Point): boolean {
+  const { player } = game;
+  const flat = flatInReach(game);
+  const offAngle = (place: Point) => angleDifference(angleTo(player, place), player.angle);
+  return flat !== null && offAngle(doorFront(flat)) < offAngle(door);
 }
 
 function rememberPlace(game: Game): PlaceMemory {
@@ -222,9 +231,10 @@ export function goOutside(game: Game) {
 /* ---------- the basement ---------- */
 
 /* The steel door in the hall. */
-export function canGoDownstairs({ panelki, player }: Game): boolean {
+export function canGoDownstairs(game: Game): boolean {
+  const { panelki, player } = game;
   if (!panelki || panelki.stairwell === null) return false;
-  return canReach(player, BASEMENT_DOOR, BASEMENT_DOOR_REACH);
+  return canReach(player, BASEMENT_DOOR, BASEMENT_DOOR_REACH) && !looksAtFlatInsteadOf(game, BASEMENT_DOOR);
 }
 
 /* Null if it's locked. All the others are open, because nobody has anything worth stealing. */
@@ -375,7 +385,7 @@ function letTelevisionTalk(game: Game, seconds: number) {
   const { panelki, player, time } = game;
   const isTime = Math.floor(time / TELEVISION_PAUSE) !== Math.floor((time - seconds) / TELEVISION_PAUSE);
   if (!isTime) return;
-  const flat = panelki!.flats.find((candidate) => candidate?.neighbour === "television");
+  const flat = panelki!.flats.find((candidate) => candidate.neighbour === "television");
   if (!flat || stairwellOf(flat) !== panelki!.stairwell || !flat.isLit) return;
   const door = doorFront(flat);
   if (distanceBetween(door, player) > TELEVISION_RANGE) return;

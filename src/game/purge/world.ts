@@ -64,10 +64,15 @@ export interface WorldView {
   metalDoors: Map<number, MetalDoor>;
   /* The player asked for less movement and flashing. */
   isCalm: boolean;
+  /* For somebody who looks in through a window or a doorway: how far away that is in every column, Infinity where
+     there is none. Nothing in front of it is drawn. */
+  glass?: Float32Array;
 }
 
 export function drawWorld(view: WorldView) {
-  for (let column = 0; column < COLUMNS; column++) drawColumn(view, column);
+  for (let column = 0; column < COLUMNS; column++) {
+    if (view.glass?.[column] !== Infinity) drawColumn(view, column);
+  }
 }
 
 /* Where a ray is: which tile, how far it has come, and which side of the tile it entered through. */
@@ -114,6 +119,7 @@ function drawColumn(view: WorldView, column: number) {
   let nextY =
     (directionY < 0 ? camera.y - ray.tileY : ray.tileY + 1 - camera.y) * distancePerTileY;
   const rows: EmptyRows = { top: 0, bottom: ROWS };
+  const startsAt = view.glass?.[column] ?? 0;
 
   for (let count = 0; count < MAX_TILES && rows.top < rows.bottom; count++) {
     const leaving = Math.max(0.02, Math.min(nextX, nextY));
@@ -122,8 +128,11 @@ function drawColumn(view: WorldView, column: number) {
     const ceiling = level.ceilings[index];
     ray.lastTile = index;
     ray.roomLight = lightOfTile(game, index);
-    drawFloor(view, column, ray, rows, floor, leaving);
-    drawCeiling(view, column, ray, rows, ceiling, leaving);
+    const isBehindGlass = leaving > startsAt;
+    if (isBehindGlass) {
+      drawFloor(view, column, ray, rows, floor, leaving);
+      drawCeiling(view, column, ray, rows, ceiling, leaving);
+    }
 
     ray.distance = leaving;
     ray.isVerticalSide = nextY <= nextX;
@@ -134,6 +143,7 @@ function drawColumn(view: WorldView, column: number) {
       nextX += distancePerTileX;
       ray.tileX += stepX;
     }
+    if (!isBehindGlass) continue;
     if (isSolid(level, ray.tileX, ray.tileY)) {
       drawWall(view, column, ray, rows, rows.top, rows.bottom);
       return;

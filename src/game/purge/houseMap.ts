@@ -21,9 +21,9 @@ const TRIED: Color = [168, 72, 64];
 const OWN_DOOR: Color = [255, 110, 190];
 
 const STOREY_ROWS = 12;
-const DOOR = { width: 17, height: 8, distance: 25 };
+const DOOR = { width: 17, height: 8, distance: 23 };
 const DIGIT = { width: 8, height: 7 };
-const PANEL = { width: 98, margin: 5, roof: 3 };
+const PANEL = { width: 112, margin: 5, roof: 3 };
 const FRAME = 2;
 
 export function drawHouseMap(screen: Screen, game: Game) {
@@ -42,7 +42,7 @@ export function drawHouseMap(screen: Screen, game: Game) {
     for (let side = 0; side < DOORS_PER_STOREY; side++) {
       const flat = flatAt(panelki, stairwell, storey, side);
       const doorLeft = left + PANEL.margin + DIGIT.width + 8 + side * DOOR.distance;
-      if (flat) drawDoor(screen, doorLeft, row + 2, flat, isHere ? HERE : BACKGROUND, isOwn(game, flat));
+      drawDoor(screen, doorLeft, row + 2, flat, isHere ? HERE : BACKGROUND, isOwn(game, flat));
     }
   }
 }

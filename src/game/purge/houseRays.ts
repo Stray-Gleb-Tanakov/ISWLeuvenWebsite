@@ -94,7 +94,7 @@ export interface Panel {
 
 /* Returns the glass in the picture. What's behind it still has to be drawn. */
 export function drawHouse(view: WorldView): Panes {
-  const house: HouseView = { ...view, panes: new Panes() };
+  const house: HouseView = { ...view, panes: new Panes(view.game.level) };
   const panels = findPanels(view.game);
   for (let column = 0; column < COLUMNS; column++) drawColumn(house, column, panels);
   return house.panes;

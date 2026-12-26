@@ -1,6 +1,7 @@
 /* Plays the game by itself, for the tests. It collects fuses, opens lockers on the way, fights
    what has noticed it and stabs what hasn't. About as good as someone playing for the first time. */
 
+import { entranceAt, stairDoor } from "./basement";
 import { FAN } from "./config";
 import { runCommand, terminalInReach } from "./commands";
 import { chooseUpgrade, NO_INPUT } from "./game";
@@ -22,7 +23,14 @@ import { canKnock } from "./knocking";
 import { closedDoors } from "./metalDoors";
 import { canGoHome, HOME } from "./morning";
 import { closeIntercom } from "./intercom";
-import { canGoDownstairs, canGoOutside, canTakeKey, frontDoorOf, stairwellInReach } from "./panelki";
+import {
+  canGoDownstairs,
+  canGoOutside,
+  canTakeKey,
+  entranceUpstairs,
+  frontDoorOf,
+  stairwellInReach,
+} from "./panelki";
 import { eyesOf, lockerInReach } from "./player";
 import { robotCentre } from "./robotBody";
 import { findGenerator, isAtGenerator, isPlaceFound } from "./snowPlaces";
@@ -227,7 +235,7 @@ export class TestPlayer {
     this.goalId = goal.id;
     const walkAngle = this.walkTo(game, goal);
     if (walkAngle === null && goal.id.startsWith("item")) this.outOfReach.add(goal.id);
-    const isFurniture = /^(locker|terminal|generator|house|flat|front|key|basement)/.test(goal.id);
+    const isFurniture = /^(locker|terminal|generator|house|flat|front|key|basement|upstairs)/.test(goal.id);
     const isThere = isFurniture && distanceBetween(goal, player) < 1.3;
     if (!isThere) return { walkAngle, lookAngle: walkAngle };
     const canUseIt =
@@ -284,6 +292,9 @@ export class TestPlayer {
       if (goals.length === 0) continue;
       return goals.sort((first, second) => stepsTo(game, first) - stepsTo(game, second))[0];
     }
+    /* The wrong basement. It happens. */
+    const isBelowWrongHouse = game.panelki !== null && stepsTo(game, lift) === Infinity;
+    if (isBelowWrongHouse) return { ...stairDoor(entranceAt(game.player.x)), id: "upstairs" };
     if (!game.liftPowered && game.special !== "quiet") return null;
     /* Into the storm, along the pipe. */
     if (game.special === "snow") return { x: game.exit.x + 9.5, y: game.exit.y + 1.5, id: "lift" };
@@ -342,7 +353,7 @@ function avoidRoad(game: Game, angle: number): number {
   return angle + (turn ?? 0);
 }
 
-const MIDDLE_OF_THE_YARD: Point = { x: 56, y: 40 };
+const MIDDLE_OF_THE_YARD: Point = { x: 62, y: 43 };
 
 /* It was told to never cross the road. */
 const isAcrossTheRoad = (game: Game, item: Item) => isInYard(game) && distanceToRoad(item) < 6;
@@ -393,6 +404,7 @@ function canUseInPanelki(game: Game, goalId: string): boolean {
   if (goalId.startsWith("flat")) return canKnock(game);
   if (goalId.startsWith("front")) return canGoOutside(game);
   if (goalId.startsWith("basement")) return canGoDownstairs(game);
+  if (goalId === "upstairs") return entranceUpstairs(game) !== null;
   return canTakeKey(game);
 }
 

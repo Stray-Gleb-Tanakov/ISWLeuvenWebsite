@@ -4,7 +4,7 @@
 import { CABLE, FAN, VOID } from "./config";
 import { damagePlayer, damageRobot, destroyRobot, pushPlayer, removeNightShift } from "./damage";
 import { angleTo, distanceBetween, moveAtAngle } from "./geometry";
-import { catchPlayer } from "./iveMode";
+import { catchPlayer } from "./dayOff";
 import { floorAt, isVoid, type Fan, type SideFan, type UpFan } from "./level";
 import { bodyOf } from "./player";
 import { moveRobot } from "./robotBody";

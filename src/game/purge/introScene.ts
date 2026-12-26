@@ -5,6 +5,7 @@ import { NO_INPUT } from "./game";
 import { countStepsTo } from "./geometry";
 import { createLevel, setTile } from "./level";
 import { createRobot } from "./spawn";
+import { clearStage } from "./stage";
 import type { Game, Input } from "./types";
 
 interface ScriptLine {
@@ -77,23 +78,7 @@ export function setUpIntroScene(game: Game) {
   for (let y = 1; y < height - 1; y++) {
     for (let x = 1; x < width - 1; x++) setTile(level, x, y, ".");
   }
-  Object.assign(game, {
-    level,
-    robots: [],
-    items: [],
-    lockers: [],
-    cameras: [],
-    vents: [],
-    cables: [],
-    fans: [],
-    terminals: [],
-    phones: [],
-    events: [],
-    exit: { x: 1, y: 1 },
-    nextPatrolAt: Infinity,
-    nextAmbushAt: Infinity,
-    nextCallAt: Infinity,
-  });
+  clearStage(game, level);
   Object.assign(game.player, { x: 2.5, y: 4.5, z: 0, angle: 0, pitch: 0.02 });
   game.stepsToPlayer = countStepsTo(level, game.player);
 

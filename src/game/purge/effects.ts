@@ -7,7 +7,8 @@ import { isBlowing } from "./hazards";
 import { isOutside } from "./indoors";
 import { dyingView } from "./dying";
 import { isFreeFalling } from "./shaft";
-import { breathInTheCold, driftingSnow } from "./snowParticles";
+import { liftOf, SEES_BREATH, windOfDraught } from "./draught";
+import { breathInTheCold, driftingSnow, flakesFrom } from "./snowParticles";
 import { footprintKey } from "./snowView";
 import { SNOW } from "./walls";
 import { ceilingAt, floorAt, isSolid } from "./level";
@@ -468,6 +469,7 @@ export class Effects {
     const { player } = game;
     if (isOutside(game) && player.isOnGround) this.trackPlayer(player);
     if (game.snow) this.addWeather(game, game.snow, seconds);
+    if (game.draught > 0) this.addDraught(game, seconds);
     const speed = player.isOnGround ? Math.hypot(player.speedX, player.speedY) : 0;
     this.walkCycle += speed * seconds * 1.5;
     this.updateShownWeapon(game, seconds);
@@ -486,6 +488,14 @@ export class Effects {
     if (isOutside(game)) this.particles.push(...driftingSnow(game, wind, seconds * share));
     this.particles.push(...breathInTheCold(game, wind, this.eyeHeight, seconds));
     if (wind.strength > 0.6) this.wipeFootprints(WIPED_FOOTPRINTS * seconds);
+  }
+
+  private addDraught(game: Game, seconds: number) {
+    const wind = windOfDraught(game);
+    const share = this.reducedMotion ? 0.3 : 1;
+    this.particles.push(...flakesFrom(liftOf(game), game, wind, seconds * share));
+    if (game.draught < SEES_BREATH) return;
+    this.particles.push(...breathInTheCold(game, wind, this.eyeHeight, seconds));
   }
 
   /* The oldest ones first. In a storm there is no walking back along your own trail. */

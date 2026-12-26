@@ -2,16 +2,14 @@
    Numbers that don't exist also get an answer. */
 
 import { FRONT_ANGLES } from "./blocks";
-import { entranceOf, flatAt, houseOf } from "./flats";
+import { DOORS_PER_STAIRWELL, DOORS_PER_STOREY, entranceOf, flatAt, houseOf } from "./flats";
 import { angleDifference, angleTo, distanceBetween } from "./geometry";
 import { ORDINALS } from "./neighbours";
 import { stairwellInReach } from "./panelki";
 import type { Flat, Game, Point } from "./types";
 import { PANELKI } from "./specialConfig";
 
-const DOORS_PER_STOREY = 3;
-const FLATS_PER_ENTRANCE = PANELKI.storeys * DOORS_PER_STOREY;
-const LAST_FLAT = FLATS_PER_ENTRANCE * PANELKI.entrances;
+const LAST_FLAT = DOORS_PER_STAIRWELL * PANELKI.entrances;
 /* From the middle of the door to the middle of the intercom, in tiles. */
 export const BESIDE_THE_DOOR = 0.62;
 const STEPS_AWAY = 2.3;
@@ -38,6 +36,12 @@ const ANSWERS_OF: Record<string, string> = {
   pizza: "PIZZA? ...no. okay.",
   post: "is it the post? put it through the slot. i'll wait here.",
   party: "the party's upstairs. everybody's upstairs. i'm not.",
+  crossword: "six letters! 'rings, but isn't a phone.' ...oh. OH. thank you.",
+  phoneCall: "yes. hello. this is VERY important. go on, say something. anything.",
+  dog: "woof. ...that was me. he's asleep.",
+  lap: "can't. cat.",
+  lockedIn: "can you pull the door? from there? no. okay.",
+  window: "look up! i'm waving.",
 };
 const ROBOTS = "kssshhhhkkk. bee-doo. kssshhh.";
 const CARETAKER = "nobody's home.";
@@ -46,7 +50,6 @@ const OWN_FLAT = [
   "you have a key.",
   "...it's on the stove. i can hear you breathing. come up when you're done.",
 ];
-const MAILBOXES = "that's the mailboxes. they don't talk.";
 
 /* Somebody picks up, wherever that is. The first time, the second time, and so on. */
 const NO_SUCH_FLAT = [
@@ -56,6 +59,7 @@ const NO_SUCH_FLAT = [
   "...it's very quiet here when it doesn't.",
 ];
 const SPECIAL_NUMBERS: Record<number, string> = {
+  0: "that's the mailboxes. they don't talk.",
   404: "not found. ha.",
   413: "not here. further down.",
   666: "wrong house.",
@@ -133,15 +137,15 @@ export function findAnswer(game: Game, stairwell: number, number: number): strin
   const isRealNumber = number >= 1 && number <= LAST_FLAT;
   if (!isRealNumber) return answerFromNowhere(game, number);
 
-  const entrance = Math.floor((number - 1) / FLATS_PER_ENTRANCE);
+  const entrance = Math.floor((number - 1) / DOORS_PER_STAIRWELL);
   const own = entranceOf(stairwell);
   if (entrance !== own) {
-    const first = own * FLATS_PER_ENTRANCE + 1;
-    return `that's on the other stairs. here it's ${first} to ${first + FLATS_PER_ENTRANCE - 1}.`;
+    const first = own * DOORS_PER_STAIRWELL + 1;
+    return `that's on the other stairs. here it's ${first} to ${first + DOORS_PER_STAIRWELL - 1}.`;
   }
-  const door = (number - 1) % FLATS_PER_ENTRANCE;
-  const flat = flatAt(panelki, stairwell, Math.floor(door / DOORS_PER_STOREY), door % DOORS_PER_STOREY);
-  return flat ? answerOf(game, flat) : MAILBOXES;
+  const door = (number - 1) % DOORS_PER_STAIRWELL;
+  const storey = Math.floor(door / DOORS_PER_STOREY);
+  return answerOf(game, flatAt(panelki, stairwell, storey, door % DOORS_PER_STOREY));
 }
 
 function answerFromNowhere({ panelki }: Game, number: number): string {

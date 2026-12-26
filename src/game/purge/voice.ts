@@ -94,6 +94,8 @@ const LINES = {
   roofGone: ["he let go. ...he's still falling. i can hear it."],
   brakesOff: ["hold on. HOLD ON TO THE-"],
   liftArrives: ["ding. ...we never talk about this."],
+  coldInHere: ["is it cold in here? i wouldn't know. i'm a server. i LIKE it cold."],
+  dust: ["that's dust. the white stuff, by the lift. it's just dust. ...stop looking at it."],
   bridge: ["that's the old loading bridge. the lift's on the other side. see it? just walk. it's fine."],
   plateFalls: ["...did you hear that?", "keep walking. DON'T look back."],
   bridgeBreaks: ["oh. OH. okay that wasn't me.", "that bridge was load-bearing. for you."],
@@ -344,6 +346,8 @@ export class Voice {
       case "brakesOff":
       case "liftArrives":
         return this.say(game, event.type);
+      case "draughtFelt":
+        return this.sayOnce(game, event.isNextToLift ? "dust" : "coldInHere");
       case "roofListens":
       case "liftStrains":
       case "liftSlips":

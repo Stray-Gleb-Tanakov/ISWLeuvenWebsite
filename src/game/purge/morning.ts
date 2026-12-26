@@ -14,7 +14,8 @@ import type { Ending, Estate, Game, Morning, Point, Prop } from "./types";
 import { MORNING, PANELKI } from "./specialConfig";
 
 const WIDTH = 112;
-const HEIGHT = 44;
+/* The house where somebody else lives is further to the south. */
+const HEIGHT = 50;
 const DOOR: Point = { x: 9.5, y: 22.5 };
 const BUS_STOP: Point = { x: 54.5, y: 22.5 };
 export const HOME: Point = { x: 91.5, y: 22.5 };
@@ -54,8 +55,8 @@ function createEstate(game: Game): Estate {
   const doorOffset = (entrance + 0.5) * SECTION_WIDTH;
   const plans: HousePlan[] = [
     { number: house, left: 93, top: HOME.y - doorOffset, front: "west" },
-    { number: (house + 1) % PANELKI.houses, left: 62, top: 4, front: "south" },
-    { number: (house + 2) % PANELKI.houses, left: 66, top: 37, front: "north" },
+    { number: (house + 1) % PANELKI.houses, left: 57, top: 4, front: "south" },
+    { number: (house + 2) % PANELKI.houses, left: 60, top: 37, front: "north" },
   ];
   return { houses: plans.map(createHouse), flats: createSleepingFlats(home, !hasNobodyLeft(game)) };
 }
@@ -93,8 +94,8 @@ function placeProps(): Prop[] {
 }
 
 /* NEXUS is dead, the Intern is dead, and its badge is still lying where it died. */
-export function hasNobodyLeft({ iveMode, sparedNexus, hasMetIntern, intern, wayUp }: Game): boolean {
-  if (iveMode?.everybodyDies) return true;
+export function hasNobodyLeft({ dayOff, sparedNexus, hasMetIntern, intern, wayUp }: Game): boolean {
+  if (dayOff?.everybodyDies) return true;
   const hasIntern = intern !== null || wayUp?.hasBadge === true;
   return !sparedNexus && hasMetIntern && !hasIntern;
 }

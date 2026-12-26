@@ -10,7 +10,7 @@ import {
   healthMultiplier,
 } from "./config";
 import { isInHouse } from "./indoors";
-import { BOSS_HEALTH, NEEDED_ROBOTS } from "./iveMode";
+import { BOSS_HEALTH, NEEDED_ROBOTS } from "./dayOff";
 import { floorAt, isVoid } from "./level";
 import type { Awareness, Game, ItemKind, Point, Robot, RobotKind } from "./types";
 import { HOUSE_SCALE } from "./specialConfig";
@@ -50,7 +50,7 @@ export function createRobot(
     canBeOverclocked && game.random() < game.floor * OVERCLOCKED.chancePerFloor;
   let toughness = FIXED_HEALTH.includes(kind) ? 1 : healthMultiplier(game.floor);
   if (isOverclocked) toughness *= OVERCLOCKED.health;
-  if (game.iveMode && NEEDED_ROBOTS.includes(kind)) toughness *= BOSS_HEALTH;
+  if (game.dayOff && NEEDED_ROBOTS.includes(kind)) toughness *= BOSS_HEALTH;
   const health = Math.round(ROBOTS[kind].health * toughness);
   const size = isInHouse(game) ? HOUSE_SCALE : 1;
   return {

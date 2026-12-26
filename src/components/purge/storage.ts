@@ -17,6 +17,7 @@ const BEST_RUN_KEY = "purge_best";
 const MOUSE_SPEED_KEY = "purge_look";
 const YESTERDAY_KEY = "purge_yesterday";
 const INTRO_KEY = "purge_intro";
+const OPENING_KEY = "purge_opening";
 const ENDING_KEY = "purge_ending";
 const FOUND_KEY = "purge_found";
 const RUN_KEY = "purge_run";
@@ -65,6 +66,15 @@ export function rememberIntro() {
   write(INTRO_KEY, "yes");
 }
 
+/* The long one, before the first run. Also only once. */
+export function hasSeenOpening(): boolean {
+  return read(OPENING_KEY) !== null;
+}
+
+export function rememberOpening() {
+  write(OPENING_KEY, "yes");
+}
+
 export function loadBestRun(): BestRun | null {
   try {
     const run = JSON.parse(read(BEST_RUN_KEY) ?? "null") as BestRun | null;
@@ -77,7 +87,7 @@ export function loadBestRun(): BestRun | null {
 /* Returns true if this run is the new best one. */
 export function saveIfBest(game: Game): boolean {
   const bestScore = loadBestRun()?.score ?? 0;
-  if (game.iveMode || game.score <= bestScore) return false;
+  if (game.dayOff || game.score <= bestScore) return false;
   const run: BestRun = {
     score: game.score,
     floor: game.floor,

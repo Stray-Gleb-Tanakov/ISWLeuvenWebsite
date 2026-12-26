@@ -52,6 +52,39 @@ export const TALKERS: Record<string, string[]> = {
   stairs: ["did you walk up all those stairs? for ME?", "nobody does that since the lift broke."],
   hum: ["do you hear that humming? every night. it sounds like servers."],
   pizza: ["is that the pizza? finally. i ordered it in 2019."],
+  wardrobe: [
+    "is it too loud? sorry. i'm moving the wardrobe.",
+    "it looked better where it was. it always does.",
+  ],
+  below: [
+    "somebody upstairs moves a wardrobe. every night, back and forth.",
+    "don't tell them to stop. when they stop i can't sleep.",
+  ],
+  lockedIn: ["did you lock yourself out? i locked myself IN. on tuesday.", "it's fine. i have books."],
+  crossword: [
+    "five letters. 'comes when you don't expect it.' ends with a t.",
+    "...guest! thank you. nobody ever knocks when i need a word.",
+  ],
+  tree: [
+    "is it new year already? the tree's still up from the last one.",
+    "or the one before that. don't look at me like that.",
+  ],
+  dog: ["sorry, was that the dog? he never barks.", "he's just surprised that it's for us."],
+  knitting: ["wait. how big are your hands?", "...i'll guess. come back in march."],
+  phoneCall: [
+    "don't go! i've been on the phone for two hours and i want to hang up.",
+    "'sorry, there's somebody at the door.' ...thank you. THANK you.",
+  ],
+  lap: ["i'd open, but the cat's asleep on me.", "it's been four hours. i can't feel my legs. it's nice."],
+  birthday: [
+    "it's somebody's birthday today. the whole house says so.",
+    "nobody remembers whose. so we made a cake, just in case.",
+  ],
+  bus: ["did you see a bus out there? line 2?", "it's a bit late. only since 2019."],
+  window: [
+    "i saw you from the window. you were standing in the snow for ages.",
+    "were you counting the lights? i do that too.",
+  ],
 };
 
 /* Only for somebody who has lived here for a while. {home} is where that is. */

@@ -25,9 +25,9 @@ export function isOutside({ level }: Pick<Game, "level">): boolean {
 }
 
 /* The kitchen the player is standing in. */
-export function visitedFlat({ panelki, player }: Game): Flat | null {
+export function visitedFlat({ level, panelki, player }: Game): Flat | null {
   if (!panelki || panelki.stairwell === null) return null;
-  const flat = kitchenAt(panelki.flats, panelki.stairwell, player);
+  const flat = kitchenAt(level, panelki.flats, panelki.stairwell, player);
   return flat?.door === "open" ? flat : null;
 }
 

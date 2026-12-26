@@ -1,24 +1,38 @@
-/* Snow on the floors right under the courtyard. It came in with the player, and through every gap. */
+/* Snow where it doesn't belong. On the floors right under the courtyard it came in with the player, and through
+   every gap. On the second floor it's already there, around the lift. */
 
-import { distanceBetween, stepsAt, wallBeside } from "./geometry";
-import { floorAt, surfaceAt, tileIndex } from "./level";
+import { liftOf } from "./draught";
+import { countStepsTo, createRandom, distanceBetween, stepsAt, wallBeside } from "./geometry";
+import { floorAt, surfaceAt, tileIndex, type Level } from "./level";
 import type { Game, Point } from "./types";
 
 /* For floors 1 to 5. */
-const DRIFTS_PER_FLOOR = [0, 0, 7, 3, 0];
+const DRIFTS_PER_FLOOR = [0, 6, 7, 3, 0];
 const DRIFT_SIZE = 1.9;
-/* The first one lies where the player comes in. */
-const ENTRANCE_STEPS = 5;
+const FLOOR_ABOVE_THE_SNOW = 1;
+/* The first one lies where the snow comes in. */
+const CLOSE_BY = 5;
+/* Up there it hasn't come far yet. In steps. */
+const HIGHEST_REACH = 17;
 
 export function addSnowDrifts(game: Game) {
   const count = DRIFTS_PER_FLOOR[game.floor] ?? 0;
   if (count === 0) return;
-  const spots = findSpots(game);
-  const nearEntrance = spots.filter((spot) => isNearEntrance(game, spot));
+  const isAboveTheSnow = game.floor === FLOOR_ABOVE_THE_SNOW;
+  const steps = isAboveTheSnow ? countStepsTo(game.level, liftOf(game)) : game.stepsToPlayer;
+  const isWithin = (reach: number) => (spot: Point) => {
+    const distance = stepsAt(game.level, steps, spot);
+    return distance >= 0 && distance <= reach;
+  };
+  const everywhere = findSpots(game);
+  const spots = isAboveTheSnow ? everywhere.filter(isWithin(HIGHEST_REACH)) : everywhere;
+  const closeBy = spots.filter(isWithin(CLOSE_BY));
+  /* Its own random numbers, so that everything else on the floor stays the way it is. */
+  const random = createRandom(game.levelSeed * 13 + game.floor);
   for (let drift = 0; drift < count; drift++) {
-    const choices = drift === 0 && nearEntrance.length > 0 ? nearEntrance : spots;
+    const choices = drift === 0 && closeBy.length > 0 ? closeBy : spots;
     if (choices.length === 0) return;
-    pileUp(game, choices[Math.floor(game.random() * choices.length)]);
+    pileUp(game.level, choices[Math.floor(random() * choices.length)], random);
   }
 }
 
@@ -34,12 +48,7 @@ function findSpots({ level }: Game): Point[] {
   return spots;
 }
 
-function isNearEntrance({ level, stepsToPlayer }: Game, spot: Point): boolean {
-  const steps = stepsAt(level, stepsToPlayer, spot);
-  return steps >= 0 && steps <= ENTRANCE_STEPS;
-}
-
-function pileUp({ level, random }: Game, middle: Point) {
+function pileUp(level: Level, middle: Point, random: () => number) {
   const height = floorAt(level, middle.x, middle.y);
   const reach = Math.ceil(DRIFT_SIZE);
   for (let offsetY = -reach; offsetY <= reach; offsetY++) {

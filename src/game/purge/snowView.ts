@@ -31,9 +31,6 @@ const HEATER_LIGHT: Color = [255, 176, 104];
 export interface SnowView extends WorldView {
   /* Places somebody has stepped on, by footprintKey(). */
   footprints: ReadonlySet<number>;
-  /* For somebody who looks out of a window: how far away the glass is in every column, Infinity where there
-     is none. Nothing in front of it is drawn. */
-  glass?: Float32Array;
 }
 
 /* ---------- fog ---------- */

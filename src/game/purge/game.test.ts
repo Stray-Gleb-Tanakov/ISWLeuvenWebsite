@@ -560,7 +560,7 @@ describe("a whole run, played by the test player", () => {
     console.log(games.map((game, index) => `${placeOf(game)}: ${results[index]}`).join(", "));
     const pastFirstFloor = games.filter((game) => game.floor > 0);
     const wins = games.filter((game) => game.status === "won");
-    expect(pastFirstFloor.length).toBeGreaterThanOrEqual(6);
+    expect(pastFirstFloor.length).toBeGreaterThanOrEqual(9);
     expect(wins.length).toBeLessThanOrEqual(3);
   }, 120_000);
 });

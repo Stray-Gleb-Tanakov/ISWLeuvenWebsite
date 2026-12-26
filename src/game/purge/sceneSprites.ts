@@ -1,6 +1,7 @@
 /* Which picture belongs to something in the level right now: how it stands, and which lamps are on. */
 
 import { mirrored, walkingBus } from "./busSprite";
+import { clockRows } from "./clockSprite";
 import { CAMERA, INTERN, ROBOTS } from "./config";
 import { angleDifference, angleTo, normalizeAngle } from "./geometry";
 import { isBlowing } from "./hazards";
@@ -118,6 +119,7 @@ function hasMovedInBasement({ kind }: Prop, time: number): boolean {
 /* Everything except for the height of the floor under it. */
 export function propSprite(game: Game, prop: Prop): SpriteOptions {
   const sprite = PROP_SPRITES[prop.kind];
+  if (prop.kind === "clock") return { ...sprite, rows: clockRows(prop.text ?? "00:00"), lamps: 1, bottom: 0 };
   const hasPower = game.snow === null || game.snow.poweredAt !== null;
   const isOff = prop.kind === "pole" && !isLampLit(game, prop);
   const isRunning = prop.kind === "generator" && hasPower;

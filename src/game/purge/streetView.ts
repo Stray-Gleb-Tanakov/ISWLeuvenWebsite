@@ -51,7 +51,7 @@ export function paintFarHouse(across: number, belowTop: number): Paint {
   return isWindow ? plain("█", DARK_WINDOW, 0.7) : plain("█", PANEL, 0.6);
 }
 
-export const KIOSK = { left: 55, top: 70, width: 3, depth: 2, height: 1.3 };
+export const KIOSK = { left: 61, top: 76, width: 3, depth: 2, height: 1.3 };
 const KIOSK_GREEN: Color = [66, 122, 92];
 const KIOSK_LIGHT: Color = [255, 224, 150];
 const AWNING: Color = [206, 50, 44];

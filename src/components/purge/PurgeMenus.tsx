@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import PhotosensitivityWarning from "@/components/PhotosensitivityWarning";
 import { UPGRADES } from "@/game/purge/config";
 import { KEYS } from "@/game/purge/controls";
+import type { DayOffChoice } from "@/game/purge/dayOff";
 import { houseOf } from "@/game/purge/flats";
 import { visitedFlat } from "@/game/purge/indoors";
 import { HELPLINES, STORIES, STORY_TITLES, type Story } from "@/game/purge/novella";
@@ -66,19 +67,19 @@ function nameOf({ floor, special }: Place): string {
   return special ? PLACE_NAMES[special] : `floor ${floor + 1}`;
 }
 
-export interface IveChoice {
-  everybodyDies: boolean;
-}
-
 const CHOICES = [
   { everybodyDies: false, label: "everybody lives" },
   { everybodyDies: true, label: "everybody dies" },
 ];
 
-/* Easy Mode. Only shows up for whoever knows the word. */
-const IveModePanel = ({ everybodyDies, onChange }: IveChoice & { onChange: (dies: boolean) => void }) => (
+interface DayOffPanelProps extends DayOffChoice {
+  onChange: (everybodyDies: boolean) => void;
+}
+
+/* Only shows up for whoever knows the word, and that word is also its title. */
+const DayOffPanel = ({ word, everybodyDies, onChange }: DayOffPanelProps) => (
   <div className="border-2 border-pink-400 bg-pink-950/40 px-4 py-3">
-    <p className="text-xl font-bold text-pink-300">IVE MODE</p>
+    <p className="text-xl font-bold uppercase text-pink-300">{word}</p>
     <p className="text-sm text-pink-200">
       Almost nobody came to work today. If you fall, somebody puts you back.
     </p>
@@ -107,8 +108,8 @@ interface TitleMenuProps {
   /* Where the last run was left. */
   saved: Place | null;
   /* Null as long as nobody has typed the secret word. */
-  ive: IveChoice | null;
-  onIveChange: (everybodyDies: boolean) => void;
+  dayOff: DayOffChoice | null;
+  onDayOffChange: (everybodyDies: boolean) => void;
   found: Story[];
   keyLabel: (code: string) => string;
   settings: ReactNode;
@@ -120,7 +121,7 @@ interface TitleMenuProps {
 
 export const TitleMenu = (props: TitleMenuProps) => {
   const { best, saved, found, keyLabel, settings, onStart, onCarryOn, onIntro, onExit } = props;
-  const { ive, onIveChange } = props;
+  const { dayOff, onDayOffChange } = props;
   const walkKeys = [KEYS.forward, KEYS.left, KEYS.back, KEYS.right].map(keyLabel).join("");
   const controls = [
     [walkKeys, "run"],
@@ -159,7 +160,7 @@ export const TitleMenu = (props: TitleMenuProps) => {
           </p>
         </div>
         <PhotosensitivityWarning />
-        {ive && <IveModePanel {...ive} onChange={onIveChange} />}
+        {dayOff && <DayOffPanel {...dayOff} onChange={onDayOffChange} />}
         <div className="flex flex-wrap gap-3">
           {saved && (
             <button autoFocus onClick={onCarryOn} className={PRIMARY_BUTTON}>

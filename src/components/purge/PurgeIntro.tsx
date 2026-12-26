@@ -13,8 +13,8 @@ interface PurgeIntroProps {
   /* The text has just been cut: the scene behind it can start moving. */
   onCut: () => void;
   onDone: () => void;
-  /* True if the key is part of a secret word. Then it doesn't skip anything. */
-  onKey?: (key: string) => boolean;
+  /* Every key skips the intro, but some people type something. */
+  onKey?: (key: string) => void;
 }
 
 /* Seconds since the intro began, updated every frame. */
@@ -70,7 +70,8 @@ const PurgeIntro = ({ isCalm, onCut, onDone, onKey }: PurgeIntroProps) => {
   useEffect(() => {
     const skip = () => onDoneRef.current();
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.repeat || onKeyRef.current?.(event.key)) return;
+      if (event.repeat) return;
+      onKeyRef.current?.(event.key);
       skip();
     };
     const removal = new AbortController();

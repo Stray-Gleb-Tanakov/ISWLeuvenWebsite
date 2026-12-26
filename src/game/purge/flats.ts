@@ -1,5 +1,5 @@
-/* Who lives where in the courtyard. Three doors on every floor: left, middle and right, in the same order
-   as the windows outside. A light in the window means that somebody answers. */
+/* Who lives where in the courtyard. Four doors on every floor, from left to right in the same order as the windows
+   outside. A light in the window means that somebody answers. */
 
 import { shuffle } from "./geometry";
 import {
@@ -18,14 +18,12 @@ import {
 import type { Flat, FlatKind, Game, Panelki } from "./types";
 import { PANELKI } from "./specialConfig";
 
-export const DOORS_PER_STOREY = 3;
+export const DOORS_PER_STOREY = 4;
 export const DOORS_PER_STAIRWELL = PANELKI.storeys * DOORS_PER_STOREY;
 const STAIRWELLS = PANELKI.houses * PANELKI.entrances;
-/* Where the front door is, there is no apartment. */
-export const FRONT_DOOR = { storey: 0, side: 1 };
 export type Address = Pick<Flat, "house" | "entrance" | "storey" | "side">;
 /* The player lives here, in every run. */
-export const HOME: Address = { house: 2, entrance: 1, storey: 2, side: 2 };
+export const HOME: Address = { house: 2, entrance: 1, storey: 2, side: 3 };
 /* And whoever comes after them lives here. */
 export const NEXT_HOME: Address = { house: 4, entrance: 0, storey: 2, side: 0 };
 const SOUP_STOREY = 1;
@@ -48,27 +46,31 @@ export function flatAt(
   stairwell: number,
   storey: number,
   side: number,
-): Flat | null {
-  return flats[stairwell * DOORS_PER_STAIRWELL + storey * DOORS_PER_STOREY + side] ?? null;
+): Flat {
+  return flats[stairwell * DOORS_PER_STAIRWELL + storey * DOORS_PER_STOREY + side];
+}
+
+/* The number on the door. They are counted through all the entrances of a house. */
+export function numberOf({ entrance, storey, side }: Omit<Address, "house">): number {
+  return entrance * DOORS_PER_STAIRWELL + storey * DOORS_PER_STOREY + side + 1;
 }
 
 export function flatsOfStairwell({ flats }: Pick<Panelki, "flats">, stairwell: number): Flat[] {
   const start = stairwell * DOORS_PER_STAIRWELL;
-  return flats.slice(start, start + DOORS_PER_STAIRWELL).filter((flat) => flat !== null);
+  return flats.slice(start, start + DOORS_PER_STAIRWELL);
 }
 
 export function findFlat({ flats }: Pick<Panelki, "flats">, kind: FlatKind): Flat {
-  return flats.find((flat) => flat?.kind === kind)!;
+  return flats.find((flat) => flat.kind === kind)!;
 }
 
 /* Nobody has moved in yet. */
-function createEmptyFlats(): (Flat | null)[] {
-  return Array.from({ length: STAIRWELLS * DOORS_PER_STAIRWELL }, (_, index) => {
+function createEmptyFlats(): Flat[] {
+  return Array.from({ length: STAIRWELLS * DOORS_PER_STAIRWELL }, (_, index): Flat => {
     const stairwell = Math.floor(index / DOORS_PER_STAIRWELL);
     const door = index % DOORS_PER_STAIRWELL;
     const storey = Math.floor(door / DOORS_PER_STOREY);
     const side = door % DOORS_PER_STOREY;
-    if (storey === FRONT_DOOR.storey && side === FRONT_DOOR.side) return null;
     return {
       house: houseOf(stairwell),
       entrance: entranceOf(stairwell),
@@ -115,7 +117,7 @@ export function createFlats(random: () => number, { isNewHere }: Pick<Game, "isN
   const top = PANELKI.storeys - 1;
 
   const homeScript = isNewHere ? NOBODY_SCRIPT : HOME_SCRIPT;
-  moveIn(flatAt(panelki, homeStairwell, HOME.storey, HOME.side)!, "home", homeScript);
+  moveIn(flatAt(panelki, homeStairwell, HOME.storey, HOME.side), "home", homeScript);
   moveIn(pick(homeStairwell, true, SOUP_STOREY, SOUP_STOREY), "kitchen", hostScript(SOUP), "soup");
   moveIn(pick(caretakerStairwell, true, CARETAKER_FROM, top), "caretaker", CARETAKER_SCRIPT);
 
@@ -149,11 +151,11 @@ export function createFlats(random: () => number, { isNewHere }: Pick<Game, "isN
 }
 
 /* The morning after. Everybody is asleep, except for whoever makes soup, and one light on the third floor. */
-export function createSleepingFlats(home: Address, isLightOn: boolean): (Flat | null)[] {
+export function createSleepingFlats(home: Address, isLightOn: boolean): Flat[] {
   const flats = createEmptyFlats();
   const stairwell = stairwellOf(home);
-  const own = flatAt({ flats }, stairwell, home.storey, home.side)!;
+  const own = flatAt({ flats }, stairwell, home.storey, home.side);
   Object.assign(own, { kind: "home", isLit: isLightOn });
-  Object.assign(flatAt({ flats }, stairwell, SOUP_STOREY, 0)!, { kind: "kitchen", isLit: true });
+  Object.assign(flatAt({ flats }, stairwell, SOUP_STOREY, 0), { kind: "kitchen", isLit: true });
   return flats;
 }

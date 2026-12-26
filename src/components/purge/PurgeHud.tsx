@@ -149,7 +149,7 @@ const Objective = ({ game }: { game: Game }) => {
   return (
     <div className="absolute top-[3%] right-[2%] text-right bg-black/50 px-2 py-0.5">
       <p className="text-[0.75em] text-muted-foreground">
-        {game.iveMode && "ive mode · "}
+        {game.dayOff && `${game.dayOff.word} · `}
         {placeName(game)} · {formatTime(game.time)}
       </p>
       {isSearching && (

@@ -1,5 +1,5 @@
-/* The apartment blocks from the outside. Every entrance has three columns of apartments around it, in the
-   same order as the doors on the stairs. Where the light is on, somebody answers. */
+/* The apartment blocks from the outside. Every entrance has four columns of apartments around it, in the same order
+   as the doors on the stairs. Where the light is on, somebody answers. */
 
 import { isLengthways, SECTION_WIDTH, sizeOfHouse } from "./blocks";
 import { flatAt, stairwellOf } from "./flats";
@@ -35,18 +35,21 @@ const CURTAINS: Color[] = [
   [150, 156, 84],
 ];
 
-/* Which apartment every column of windows belongs to, around one entrance. Null is a panel without
-   windows. */
+/* Which apartment every column of windows belongs to, around one entrance. Null is a panel without windows, and in
+   the middle are the stairs. */
 const COLUMNS = [
   { side: 0, isKitchen: false },
   { side: 0, isKitchen: true },
-  null,
   { side: 1, isKitchen: true },
   null,
+  null,
+  null,
   { side: 2, isKitchen: true },
-  { side: 2, isKitchen: false },
+  { side: 3, isKitchen: true },
+  { side: 3, isKitchen: false },
 ];
-const FRONT_DOOR_COLUMN = 3;
+/* The front door, and the windows of the stairs above it. */
+const STAIRS_COLUMN = 4;
 /* The number of the house is painted on the panels. */
 const NUMBER_STOREYS = [1, 7];
 
@@ -111,23 +114,33 @@ export function paintHouseFront(
   const entrance = Math.floor(face.column / SECTION_WIDTH);
   const column = face.column % SECTION_WIDTH;
   const isGroundFloor = storey === 0;
-  if (isGroundFloor && column === FRONT_DOOR_COLUMN) return paintFrontDoor(across, down);
+  if (isGroundFloor && column === STAIRS_COLUMN) return paintFrontDoor(across, down);
   /* Where two parts of the house meet, there is a gap. */
   const isGap = column === 0 && entrance > 0 && across < 0.09;
   if (isGap) return plain("█", PANEL, 0.25);
   const isJoint = across < 0.03 || down < 0.03;
   if (isJoint) return plain("█", PANEL, 0.42);
 
+  if (column === STAIRS_COLUMN) return paintStairWindow(across, down);
   const window = COLUMNS[column];
   if (!window && isGroundFloor) {
-    const isRightOfDoor = column === FRONT_DOOR_COLUMN + 1;
+    const isRightOfDoor = column === STAIRS_COLUMN + 1;
     const intercom = isRightOfDoor ? paintIntercom(across, down, time) : null;
     return intercom ?? paintEntranceNumber(face.house, entrance, across, down);
   }
   if (!window) return paintStripes(face.house, across, down, storey);
   const flat = flatAt(estate, stairwellOf({ house: face.house, entrance }), storey, window.side);
-  if (!flat) return plain("█", PANEL, 0.7);
   return paintWindow(flat, window.isKitchen, across, down, time);
+}
+
+/* Between two floors, because that's where the stairs turn. There is never a light in it: only people have lights. */
+function paintStairWindow(across: number, down: number): Paint {
+  const isWindow = across > 0.16 && across < 0.84 && down > 0.58 && down < 0.98;
+  if (!isWindow) return plain("█", PANEL, 0.56);
+  const isEdge = across < 0.21 || across > 0.79 || down < 0.62 || down > 0.94;
+  if (isEdge || Math.abs(across - 0.5) < 0.02) return plain("█", FRAME, 0.7);
+  const isReflection = (across + down) % 0.5 < 0.08;
+  return plain("█", DARK_GLASS, isReflection ? 0.75 : 0.5);
 }
 
 /* The colour of the house, with its number. */
@@ -169,7 +182,7 @@ function paintEntranceNumber(house: number, entrance: number, across: number, do
 function paintBack({ house, column }: HouseFace, across: number, down: number, storey: number): Paint {
   if (across < 0.03 || down < 0.03 || storey < 0) return plain("█", PANEL, 0.38);
   const position = column % SECTION_WIDTH;
-  if (position === FRONT_DOOR_COLUMN) return paintStripes(house, across, down, storey);
+  if (position === STAIRS_COLUMN) return paintStripes(house, across, down, storey);
   const { left, right, top, bottom } = WINDOW;
   const isWindow = across > left && across < right && down > top && down < bottom;
   if (!isWindow) return plain("█", PANEL, 0.6);
@@ -206,7 +219,7 @@ interface OpenEntrance {
 export function openEntrance(game: Game, { house, column }: HouseFace): OpenEntrance | null {
   const angle = frontDoorAngle(game);
   const goal = game.passage?.goal;
-  const isDoor = column % SECTION_WIDTH === FRONT_DOOR_COLUMN;
+  const isDoor = column % SECTION_WIDTH === STAIRS_COLUMN;
   if (angle === 0 || goal?.type !== "stairwell" || !isDoor) return null;
   const entrance = Math.floor(column / SECTION_WIDTH);
   return stairwellOf({ house, entrance }) === goal.stairwell ? { house, angle } : null;

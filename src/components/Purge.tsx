@@ -6,17 +6,18 @@ import Novella from "@/components/purge/Novella";
 import { preloadPictures } from "@/components/purge/novellaPictures";
 import PurgeHud, { type Announcement } from "@/components/purge/PurgeHud";
 import PurgeIntro from "@/components/purge/PurgeIntro";
+import PurgeOpening from "@/components/purge/PurgeOpening";
 import {
   GameOverMenu,
   PauseMenu,
   Settings,
   TitleMenu,
   UpgradeMenu,
-  type IveChoice,
 } from "@/components/purge/PurgeMenus";
 import {
   forgetRun,
   hasSeenIntro,
+  hasSeenOpening,
   loadBestRun,
   loadClosedTab,
   loadFoundEndings,
@@ -26,6 +27,7 @@ import {
   loadYesterday,
   rememberFound,
   rememberIntro,
+  rememberOpening,
   saveClosedTab,
   saveIfBest,
   saveLastEnding,
@@ -44,7 +46,8 @@ import { welcomeBack } from "@/game/purge/closedTab";
 import { DYING_TIME } from "@/game/purge/dying";
 import { chooseUpgrade, createGame } from "@/game/purge/game";
 import { INTRO_SPEED, introInput, setUpIntroScene } from "@/game/purge/introScene";
-import { greetIve, isSecretWord, startIveMode, typeSecretWord } from "@/game/purge/iveMode";
+import { dayOffGreeting, takeDayOff, type DayOffChoice } from "@/game/purge/dayOff";
+import { isSecretWord, rememberTyping } from "@/game/purge/secretWord";
 import { playTone } from "@/game/purge/audio";
 import { drawMap } from "@/game/purge/mapView";
 import { Music } from "@/game/purge/music";
@@ -55,6 +58,8 @@ import {
   type NovellaFacts,
   type Story,
 } from "@/game/purge/novella";
+import { Opening } from "@/game/purge/opening";
+import { arriveThrough } from "@/game/purge/passage";
 import { isPeaceful } from "@/game/purge/peace";
 import { secondsToRead } from "@/game/purge/quietFloor";
 import { carryOn, placeInSave } from "@/game/purge/savedRun";
@@ -86,8 +91,9 @@ const ANNOUNCEMENT_DURATION = 3000;
 /* Seconds that ISW-Chan gets to say hello to somebody who comes back. */
 const GREETING_TIME = 5.5;
 
-/* novella is the slideshow at the end. */
-type Phase = "intro" | "title" | "playing" | "paused" | "upgrade" | "novella" | "over";
+/* intro is the text that gets cut in half, opening is the fall before the first run, and novella is the slideshow at the
+   end. */
+type Phase = "intro" | "title" | "opening" | "playing" | "paused" | "upgrade" | "novella" | "over";
 
 interface PurgeProps {
   onExit: () => void;
@@ -132,6 +138,10 @@ const Purge = ({ onExit }: PurgeProps) => {
   const phaseRef = useRef<Phase>(firstPhase);
   /* Whether the text of the intro has been cut, so the room behind it can move. */
   const isCutRef = useRef(false);
+  /* The opening, and what happens when it's over. */
+  const openingRef = useRef<{ show: Opening; then: () => void } | null>(null);
+  /* Whoever asks for the intro on the title screen gets both. */
+  const isRewatchingRef = useRef(false);
   const [, refreshHud] = useState(0);
   const [line, setLine] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState<Announcement | null>(null);
@@ -142,7 +152,7 @@ const Purge = ({ onExit }: PurgeProps) => {
   const [mouseSpeed, setMouseSpeed] = useState(loadMouseSpeed);
   const [muted, setMutedState] = useState(isMuted);
   /* Easy Mode, for whoever has typed the word. */
-  const [ive, setIve] = useState<IveChoice | null>(null);
+  const [dayOff, setDayOff] = useState<DayOffChoice | null>(null);
   const typedRef = useRef("");
   const keyLabel = useKeyLabels();
   const { game } = session;
@@ -167,7 +177,16 @@ const Purge = ({ onExit }: PurgeProps) => {
   /* The current game, for the same listeners. */
   const gameRef = useRef(game);
   gameRef.current = game;
-  useKeyboardAndMouse(gameRef, canvasRef, controlsRef, phaseRef, goTo);
+  const endOpening = useCallback(() => {
+    if (phaseRef.current !== "opening" || !openingRef.current) return;
+    const { show, then } = openingRef.current;
+    openingRef.current = null;
+    show.stop();
+    rememberOpening();
+    then();
+  }, []);
+  useEffect(() => () => openingRef.current?.show.stop(), []);
+  useKeyboardAndMouse(gameRef, canvasRef, controlsRef, phaseRef, goTo, endOpening);
 
   useEffect(() => {
     if (controlsRef.current) controlsRef.current.mouseSpeed = mouseSpeed;
@@ -196,6 +215,17 @@ const Purge = ({ onExit }: PurgeProps) => {
 
       if (phaseRef.current === "intro" && isCutRef.current) {
         session.update(seconds * INTRO_SPEED, () => introInput(session.game));
+      }
+      const opening = openingRef.current?.show;
+      if (opening) {
+        opening.advance(seconds);
+        if (time - hudUpdatedAt > HUD_INTERVAL) {
+          hudUpdatedAt = time;
+          refreshHud((count) => count + 1);
+        }
+        /* On the way back to the title screen nobody needs to wait for the doors. */
+        const isDone = isRewatchingRef.current ? opening.isAtTheTop : opening.isOver;
+        if (isDone) endOpening();
       }
       if (phaseRef.current === "playing") {
         const update = session.update(seconds, (stepSeconds) =>
@@ -238,7 +268,8 @@ const Purge = ({ onExit }: PurgeProps) => {
         }
       }
 
-      drawScene(screen, session.game, session.effects);
+      if (opening && !opening.isAtTheTop) opening.draw(screen);
+      else drawScene(screen, session.game, session.effects);
       if (phaseRef.current === "playing" && controls.isHeld("Tab")) {
         drawMap(screen, session.game);
       }
@@ -249,7 +280,7 @@ const Purge = ({ onExit }: PurgeProps) => {
     frameRequest = requestAnimationFrame(drawFrame);
     if (import.meta.env.DEV) Object.assign(window, { purgeSession: session });
     return () => cancelAnimationFrame(frameRequest);
-  }, [session, goTo, say, showAnnouncements]);
+  }, [session, goTo, say, showAnnouncements, endOpening]);
 
   useEffect(() => {
     if (phase !== "playing" || muted) return;
@@ -311,7 +342,7 @@ const Purge = ({ onExit }: PurgeProps) => {
       start();
       return;
     }
-    if (ive) startIveMode(saved.game, ive.everybodyDies);
+    if (dayOff) takeDayOff(saved.game, dayOff);
     const greeting = welcomeBack(saved.game, loadClosedTab(), Date.now());
     setSession(saved);
     if (greeting) {
@@ -327,13 +358,30 @@ const Purge = ({ onExit }: PurgeProps) => {
     const next = isFirstRun ? session : createSession();
     next.effects.reducedMotion = prefersCalm(); /* the title screen has the switch */
     setSession(next);
-    if (ive) startIveMode(next.game, ive.everybodyDies);
-    say(ive ? greetIve(ive) : next.voice.greet(next.lastEnding));
-    play();
+    if (dayOff) takeDayOff(next.game, dayOff);
+    const begin = () => {
+      say(dayOff ? dayOffGreeting(dayOff) : next.voice.greet(next.lastEnding));
+      play();
+    };
+    if (hasSeenOpening() || findShortcut(window.location)) {
+      begin();
+      return;
+    }
+    /* The same doors that shut at the end of the opening. */
+    arriveThrough(next.game, "lift");
+    /* Later there is no click any more, and browsers want one for this. */
+    void controlsRef.current?.captureMouse();
+    playOpening(begin);
+  };
+
+  const playOpening = (then: () => void) => {
+    openingRef.current = { show: new Opening(prefersCalm()), then };
+    goTo("opening");
   };
 
   const watchIntro = () => {
     isCutRef.current = false;
+    isRewatchingRef.current = true;
     setSession(createIntroSession());
     goTo("intro");
   };
@@ -342,23 +390,21 @@ const Purge = ({ onExit }: PurgeProps) => {
     if (phaseRef.current !== "intro") return;
     rememberIntro();
     setSession(createSession());
-    goTo("title");
+    if (isRewatchingRef.current) playOpening(() => goTo("title"));
+    else goTo("title");
   };
 
-  /* Returns true as long as it could still become the word. */
-  const typeSecret = (key: string): boolean => {
-    typedRef.current = typeSecretWord(typedRef.current, key);
-    if (!isSecretWord(typedRef.current)) return typedRef.current !== "";
-    typedRef.current = "";
-    setIve({ everybodyDies: false });
+  /* The first letter already ends the intro, like every other key. The rest is typed on the title screen. */
+  const typeSecret = (key: string) => {
+    typedRef.current = rememberTyping(typedRef.current, key);
+    if (!isSecretWord(typedRef.current)) return;
+    setDayOff({ word: typedRef.current, everybodyDies: false });
     playSecret();
-    endIntro();
-    return true;
   };
   const typeSecretRef = useRef(typeSecret);
   typeSecretRef.current = typeSecret;
   useEffect(() => {
-    if (phase !== "title") return;
+    if (phase !== "title" && phase !== "opening") return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (!event.repeat) typeSecretRef.current(event.key);
     };
@@ -432,8 +478,8 @@ const Purge = ({ onExit }: PurgeProps) => {
           <TitleMenu
             best={loadBestRun()}
             saved={placeInSave(loadRun())}
-            ive={ive}
-            onIveChange={(everybodyDies) => setIve({ everybodyDies })}
+            dayOff={dayOff}
+            onDayOffChange={(everybodyDies) => dayOff && setDayOff({ ...dayOff, everybodyDies })}
             found={loadFoundEndings()}
             keyLabel={keyLabel}
             settings={settings}
@@ -452,6 +498,9 @@ const Purge = ({ onExit }: PurgeProps) => {
             onDone={endIntro}
             onKey={typeSecret}
           />
+        )}
+        {phase === "opening" && (
+          <PurgeOpening line={openingRef.current?.show.line ?? null} onSkip={endOpening} />
         )}
         {phase === "novella" && novella && (
           <Novella {...novella} isCalm={prefersCalm()} onDone={endNovella} />
@@ -498,6 +547,7 @@ function useKeyboardAndMouse(
   controlsRef: React.MutableRefObject<Controls | null>,
   phaseRef: React.MutableRefObject<Phase>,
   goTo: (phase: Phase) => void,
+  endOpening: () => void,
 ) {
   useEffect(() => {
     const isPlaying = () => phaseRef.current === "playing";
@@ -514,7 +564,11 @@ function useKeyboardAndMouse(
     };
     const onMouseCaptureChange = () => {
       const hasMouse = controls.hasMouse();
-      if (hadMouse && !hasMouse) pause();
+      if (hadMouse && !hasMouse) {
+        /* Escape gives the mouse back before anything else hears of it. */
+        endOpening();
+        pause();
+      }
       hadMouse = hasMouse;
     };
     const onKeyDown = (event: KeyboardEvent) => {
@@ -536,7 +590,7 @@ function useKeyboardAndMouse(
       removal.abort();
       controls.detach();
     };
-  }, [gameRef, canvasRef, controlsRef, phaseRef, goTo]);
+  }, [gameRef, canvasRef, controlsRef, phaseRef, goTo, endOpening]);
 }
 
 function announcementFor(event: GameEvent, day: number): Omit<Announcement, "id"> | null {

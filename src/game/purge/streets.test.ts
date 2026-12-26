@@ -1,6 +1,7 @@
 /* The streets around the courtyard, falling over, the way home, and the shortcut. */
 
 import { describe, expect, it } from "vitest";
+import { sizeOfHouse } from "./blocks";
 import { createCourtyard } from "./courtyard";
 import { damagePlayer } from "./damage";
 import { DYING_TIME, dyingView } from "./dying";
@@ -237,13 +238,32 @@ describe("the way home", () => {
 
     /* The window of the kitchen: right of the door, third floor. */
     const { y } = house.entrances[HOME_ADDRESS.entrance];
-    const tile = { x: house.left, y: Math.floor(y) + 2 };
+    const tile = { x: house.left, y: Math.floor(y) + 3 };
     const face = faceOf(estate, tile, { x: 1, y: 0 }, false);
     expect(face.isFront).toBe(true);
     const belowTop = (FLATS.floors - 1 - HOME_ADDRESS.storey + 0.4) * FLATS.floorHeight;
     expect(paintHouseFront(estate, face, 0.52, belowTop, 20).glows).toBe(true);
-    const lit = estate.flats.filter((flat) => flat?.isLit);
+    const lit = estate.flats.filter((flat) => flat.isLit);
     expect(lit).toHaveLength(2);
+  });
+
+  it("has houses that stand on the map and next to each other, and a way to the front door", () => {
+    for (const isNewHere of [false, true]) {
+      const { level, morning, player } = enterMorning(isNewHere);
+      const { houses } = morning!.estate;
+      const taken = new Set<string>();
+      for (const house of houses) {
+        const { width, depth } = sizeOfHouse(house);
+        expect(house.left + width).toBeLessThan(level.width);
+        expect(house.top + depth).toBeLessThan(level.height);
+        for (let index = 0; index < width * depth; index++) {
+          const tile = `${house.left + (index % width)},${house.top + Math.floor(index / width)}`;
+          expect(taken.has(tile)).toBe(false);
+          taken.add(tile);
+        }
+      }
+      expect(stepsAt(level, countStepsTo(level, HOME), player)).toBeGreaterThan(20);
+    }
   });
 
   it("leads somewhere else for whoever comes after", () => {

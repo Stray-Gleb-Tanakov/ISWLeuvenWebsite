@@ -122,6 +122,7 @@ export function clearFloor(game: Game, floor: number) {
     isRepeatedLevel: false,
     isFalling: false,
     floorStartedAt: game.time,
+    draught: 0,
   });
   game.style.boredSince = game.time;
 

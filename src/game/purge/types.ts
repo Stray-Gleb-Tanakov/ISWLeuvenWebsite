@@ -368,7 +368,7 @@ export interface Flat {
   /* Every house has a few front doors next to each other, each with its own stairs. */
   entrance: number;
   storey: number;
-  /* 0 is the left door, 1 the middle one and 2 the right one. The windows outside are in the same order. */
+  /* Four doors on every floor, from 0 on the left to 3 on the right. The windows outside are in the same order. */
   side: number;
   kind: FlatKind;
   /* Null if there is nothing special about them. */
@@ -397,8 +397,8 @@ export interface House {
 /* Apartment blocks and everybody who lives in them. */
 export interface Estate {
   houses: House[];
-  /* One for every door, or null where there is no door. See flatAt(). */
-  flats: (Flat | null)[];
+  /* One for every door. See flatAt(). */
+  flats: Flat[];
 }
 
 /* Nobody drives it. */
@@ -678,7 +678,12 @@ export interface Prop extends Point {
     | "shelf"
     | "boxes"
     | "bicycle"
+    | "clock"
     | BasementThing;
+  /* How high above the floor it hangs. */
+  above?: number;
+  /* What it says on a clock. */
+  text?: string;
 }
 
 /* The end of the ethernet cable, while it is stuck in something. */
@@ -860,6 +865,7 @@ export type GameEvent =
   | { type: "roofGone" }
   | { type: "brakesOff" }
   | { type: "liftArrives" }
+  | { type: "draughtFelt"; isNextToLift: boolean }
   | { type: "moonOpens" }
   /* isNewHere: the last player died at home, and this one has never lived there. */
   | { type: "houseEntered"; isHome: boolean; isNewHere: boolean }
@@ -962,8 +968,10 @@ export type SpecialFloor =
 export type ChanMood = "cold" | "curious" | "attached";
 export type GameStatus = "playing" | "choosingUpgrade" | "dead" | "won";
 
-/* Easy Mode, see iveMode.ts. */
-export interface IveMode {
+/* The easy version of the game, see dayOff.ts. */
+export interface DayOff {
+  /* What the player typed to get it. */
+  word: string;
   everybodyDies: boolean;
   /* Nothing hurts the player until this game time. */
   safeUntil: number;
@@ -972,7 +980,7 @@ export interface IveMode {
 export interface Game {
   seed: number;
   /* Null in the normal game. */
-  iveMode: IveMode | null;
+  dayOff: DayOff | null;
   random: () => number;
   status: GameStatus;
   time: number;
@@ -1017,6 +1025,8 @@ export interface Game {
   liftPowered: boolean;
   upgradeChoices: UpgradeId[];
 
+  /* How cold the air from the lift feels, 0 to 1. Only on the second floor, see draught.ts. */
+  draught: number;
   /* Steps from every tile to the player, -1 where there is no route. */
   stepsToPlayer: Int16Array;
   stepsUpdatedAt: number;

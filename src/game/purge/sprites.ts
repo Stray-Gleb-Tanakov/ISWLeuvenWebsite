@@ -5,6 +5,7 @@
      r a g c p e  lamps: red, amber, green, cyan, pink, white */
 
 import * as basementDrawings from "./basementDrawings";
+import { clockRows } from "./clockSprite";
 import * as houseDrawings from "./houseDrawings";
 import * as drawings from "./propDrawings";
 import * as winter from "./winterDrawings";
@@ -1039,6 +1040,7 @@ export const PROP_SPRITES: Record<Prop["kind"], Sprite> = {
   piano: createSprite([112, 70, 50], 0.95, 0.56, basementDrawings.PIANO),
   cats: createSprite([150, 150, 152], 1.3, 0.56, basementDrawings.CATS, basementDrawings.CATS_ASLEEP),
   suitcase: createSprite([140, 96, 64], 1.05, 0.5, basementDrawings.SUITCASE),
+  clock: createSprite([62, 66, 74], 1.5, 0.6, clockRows("00:00")),
 };
 export const STAIRS_SPRITE = createSprite([120, 128, 138], 1.05, 1.36, drawings.STAIRS);
 /* NEXUS is smaller when he isn't angry. */

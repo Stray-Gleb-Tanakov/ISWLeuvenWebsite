@@ -3,15 +3,17 @@
 import { describe, expect, it } from "vitest";
 import { cageMiddle, footOfStairs, stairDoor } from "./basement";
 import { placeOfThing, thingIn } from "./basementThings";
-import { FRONT_ANGLES, isLengthways } from "./blocks";
+import { FRONT_ANGLES, isLengthways, SECTION_WIDTH } from "./blocks";
 import { createCourtyard } from "./courtyard";
 import { createFlats, findFlat, flatAt, flatsOfStairwell, hasRoom, HOME, stairwellOf } from "./flats";
 import { createGame, updateGame } from "./game";
 import { castRay, countStepsTo, createRandom, hasLineOfSight, stepsAt } from "./geometry";
 import { faceOf, paintHouseFront } from "./houseFront";
+import { flatInReach } from "./knocking";
 import { floorAt, isSolid } from "./level";
 import {
   basementBelow,
+  canGoDownstairs,
   canGoOutside,
   goDownstairs,
   goInside,
@@ -82,7 +84,7 @@ function knockAt(game: Game, flat: Flat, seconds: number) {
 
 const STAIRWELLS = PANELKI.houses * PANELKI.entrances;
 const flatsWith = (game: Game, kind: FlatKind) =>
-  game.panelki!.flats.filter((flat): flat is Flat => flat?.kind === kind);
+  game.panelki!.flats.filter((flat) => flat.kind === kind);
 
 describe("the courtyard", () => {
   it("has a way to every front door", () => {
@@ -103,18 +105,17 @@ describe("the courtyard", () => {
       const direction = { x: -Math.round(Math.cos(out)), y: -Math.round(Math.sin(out)) };
       const right = { x: -direction.y, y: direction.x };
       house.entrances.forEach((place, entrance) => {
-        /* The kitchens of the left, the middle and the right apartment. */
-        [-2, 0, 2].forEach((fromDoor, side) => {
+        /* The four kitchens, from left to right. */
+        [-3, -2, 2, 3].forEach((fromDoor, side) => {
           const tile = {
             x: Math.floor(place.x + direction.x + right.x * fromDoor),
             y: Math.floor(place.y + direction.y + right.y * fromDoor),
           };
           const face = faceOf(panelki!, tile, direction, isNorthOrSouth);
-          const column = entrance * 7 + 3 + fromDoor;
+          const column = entrance * SECTION_WIDTH + 4 + fromDoor;
           expect(face).toEqual({ house: index, isFront: true, isBack: false, column });
           for (let storey = 0; storey < PANELKI.storeys; storey++) {
             const flat = flatAt(panelki!, stairwellOf({ house: index, entrance }), storey, side);
-            if (!flat) continue;
             const belowTop = (FLATS.floors - 1 - storey + 0.4) * FLATS.floorHeight;
             const paint = paintHouseFront(panelki!, face, 0.52, belowTop, 20);
             expect(paint.glows).toBe(flat.isLit);
@@ -141,14 +142,14 @@ describe("the neighbours", () => {
       const home = findFlat({ flats }, "home");
       expect(home.storey).toBe(2);
       expect(caretaker.house).not.toBe(home.house);
-      const soup = flats.find((flat) => flat?.neighbour === "soup")!;
+      const soup = flats.find((flat) => flat.neighbour === "soup")!;
       expect([stairwellOf(soup), soup.storey]).toEqual([stairwellOf(home), 1]);
-      const wrongDoor = flats.find((flat) => flat?.neighbour === "wrongDoor")!;
+      const wrongDoor = flats.find((flat) => flat.neighbour === "wrongDoor")!;
       expect(wrongDoor.house).not.toBe(home.house);
       expect(wrongDoor.script.join()).toContain(`house ${home.house + 1}`);
 
       for (let house = 0; house < PANELKI.houses; house++) {
-        const kitchens = flats.filter((flat) => flat?.house === house && flat.kind === "kitchen");
+        const kitchens = flats.filter((flat) => flat.house === house && flat.kind === "kitchen");
         expect(kitchens).toHaveLength(1);
       }
       for (let stairwell = 0; stairwell < STAIRWELLS; stairwell++) {
@@ -164,7 +165,7 @@ describe("the neighbours", () => {
 
   it("never say anything too long for the screen", () => {
     const flats = createFlats(createRandom(3), { isNewHere: false });
-    for (const line of flats.flatMap((flat) => flat?.script ?? [])) {
+    for (const line of flats.flatMap((flat) => flat.script)) {
       expect(line.length).toBeLessThan(90);
     }
   });
@@ -411,7 +412,8 @@ describe("the houses", () => {
 
   it("send somebody to look when there is too much noise", () => {
     const game = enterCourtyard();
-    const empty = flatsWith(game, "nobody").filter((flat) => stairwellOf(flat) === 0);
+    /* High enough up that they are still on the stairs when they are counted. */
+    const empty = flatsWith(game, "nobody").filter((flat) => stairwellOf(flat) === 0 && flat.storey > 2);
     for (let knock = 0; knock < PANELKI.knocksPerVisit; knock++) knockAt(game, empty[knock], 3);
     game.player.health = 1000;
     hold(game, {}, PANELKI.visitorsAfter);
@@ -525,6 +527,22 @@ describe("the key", () => {
     hold(game, {}, THROUGH_THE_DOOR);
     expect(game.special).toBeNull();
     expect(game.floor).toBe(2);
+  });
+
+  it("isn't in the way of the neighbour next to the basement, and neither is the front door", () => {
+    const game = enterCourtyard();
+    goInside(game, 0);
+    game.robots = [];
+    const neighbour = flatAt(game.panelki!, 0, 0, 3);
+    for (const x of [8.8, 9.2, 9.5]) {
+      const place = { x, y: 5.7 };
+      const lookAt = (target: Point) => Math.atan2(target.y - place.y, target.x - place.x);
+      placePlayer(game, place, lookAt(doorFront(neighbour)));
+      expect(canGoDownstairs(game) || canGoOutside(game), `at ${x}`).toBe(false);
+      expect(flatInReach(game)).toBe(neighbour);
+      placePlayer(game, place, lookAt(BASEMENT_DOOR));
+      expect(canGoDownstairs(game), `at ${x}`).toBe(true);
+    }
   });
 
   it("is needed for one basement only", () => {

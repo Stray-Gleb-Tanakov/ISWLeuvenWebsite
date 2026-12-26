@@ -2,7 +2,7 @@
    with wallpaper. All heights here are drawn for somebody whose eyes are at 0.62, like everywhere else in the
    game. houseRays.ts makes them HOUSE_SCALE times as big. */
 
-import { DOORS_PER_STAIRWELL, DOORS_PER_STOREY, flatAt, houseOf } from "./flats";
+import { flatAt, houseOf, numberOf } from "./flats";
 import { HOUSE_COLORS } from "./houseFront";
 import { tileIndex, type Level } from "./level";
 import { isOnDigit } from "./pixelDigits";
@@ -70,12 +70,12 @@ export interface HouseWallSpot {
   isNorthOrSouth: boolean;
 }
 
-/* On both sides of the door in the middle. */
+/* Between the two doors in the west wall. */
 const NUMBER_COLUMN = 6;
 
 export function paintHouseWall(game: Game, spot: HouseWallSpot, aboveFloor: number): Paint {
   const { tileX, tileY, openX, openY, across, isNorthOrSouth } = spot;
-  const isInFlat = kitchenSideAt(openX, openY) !== null || doorAtTile(openX, openY) !== null;
+  const isInFlat = kitchenSideAt(game.level, openX, openY) !== null || doorAtTile(openX, openY) !== null;
   if (isInFlat) return paintKitchenWall(game, spot, aboveFloor);
 
   const house = houseOf(game.panelki!.stairwell!);
@@ -88,8 +88,7 @@ export function paintHouseWall(game: Game, spot: HouseWallSpot, aboveFloor: numb
   const isFromLanding = openX < tileX;
   if (isLiftTile(tileX, tileY) && isFromLanding) return paintBlockLift(across, aboveFloor);
   if (tileX === NUMBER_COLUMN) {
-    const isMiddle = doorAtTile(tileX, tileY) !== null;
-    if (isMiddle) return paintMailboxes(across, aboveFloor);
+    if (storey === 0) return paintMailboxes(across, aboveFloor);
     const isNumber = isOnDigit(storey + 1, (across - 0.24) / 0.52, (1.14 - aboveFloor) / 0.44);
     if (isNumber) return plain("█", HOUSE_COLORS[house], 1);
   }
@@ -157,12 +156,12 @@ function paintBlockLift(across: number, aboveFloor: number): Paint {
   return isGap ? plain("█", BLACK, 1) : plain("█", METAL, 0.62 + across * 0.12);
 }
 
-/* Four rows of six, some of them open. */
+/* One for every apartment, some of them open. */
 function paintMailboxes(across: number, aboveFloor: number): Paint {
   const isBoxes = across > 0.06 && across < 0.94 && aboveFloor > 0.34 && aboveFloor < 0.86;
   if (!isBoxes) return plain("█", WHITEWASH, 0.55);
   const column = ((across - 0.06) / 0.88) * 6;
-  const row = ((aboveFloor - 0.34) / 0.52) * 4;
+  const row = ((aboveFloor - 0.34) / 0.52) * 6;
   const isGap = column % 1 < 0.1 || row % 1 < 0.1;
   if (isGap) return plain("█", BLACK, 1);
   const hash = hashTile(Math.floor(column), Math.floor(row) + 40);
@@ -225,7 +224,7 @@ export function paintClosedDoor(game: Game, spot: HouseWallSpot, aboveFloor: num
     return isFrame ? paintDoorFrame() : paintStairWall(houseOf(panelki!.stairwell!), spot, aboveFloor);
   }
   const { storey, side } = doorAtTile(tileX, tileY)!;
-  const flat = flatAt(panelki!, panelki!.stairwell!, storey, side)!;
+  const flat = flatAt(panelki!, panelki!.stairwell!, storey, side);
   return paintLeaf(flat, (across - JAMB_WIDTH) / DOOR_LEAF, aboveFloor, isNewHere);
 }
 
@@ -286,16 +285,20 @@ function paintPadding(color: Color, across: number, aboveFloor: number): Paint {
   return plain("█", color, isSeam ? 0.42 : 0.95 - (fromRising + fromFalling) * 0.4);
 }
 
-/* The apartments are counted through all the entrances of a house. */
+const PLATE_DIGIT = { width: 0.11, distance: 0.145 };
+
+/* Up to three digits, in the middle of a black plate. */
 function paintDoorNumber(flat: Flat, across: number, aboveFloor: number): Paint | null {
-  const { entrance, storey, side } = flat;
-  const number = entrance * DOORS_PER_STAIRWELL + storey * DOORS_PER_STOREY + side + 1;
-  const isPlate = across > 0.3 && across < 0.7 && aboveFloor > 0.7 && aboveFloor < 0.82;
+  const isPlate = across > 0.26 && across < 0.74 && aboveFloor > 0.7 && aboveFloor < 0.82;
   if (!isPlate) return null;
   const down = (0.805 - aboveFloor) / 0.09;
-  const isTens = number >= 10 && isOnDigit(Math.floor(number / 10), (across - 0.35) / 0.13, down);
-  const isOnes = isOnDigit(number, (across - (number >= 10 ? 0.52 : 0.435)) / 0.13, down);
-  return plain("█", isTens || isOnes ? WHITE : BLACK, isTens || isOnes ? 1 : 0.9);
+  const digits = [...String(numberOf(flat))].map(Number);
+  const { width, distance } = PLATE_DIGIT;
+  const left = 0.5 - (distance * (digits.length - 1) + width) / 2;
+  const isInk = digits.some((digit, index) => {
+    return isOnDigit(digit, (across - left - index * distance) / width, down);
+  });
+  return plain("█", isInk ? WHITE : BLACK, isInk ? 1 : 0.9);
 }
 
 /* The player's name, and under it one that has been worn off. */
@@ -339,7 +342,7 @@ function paintKitchenWall(game: Game, spot: HouseWallSpot, aboveFloor: number): 
   const { level, panelki } = game;
   const isLit = level.light[tileIndex(level, openX, openY)] > 0.3;
   const storey = storeyOfRow(openY);
-  const side = kitchenSideAt(openX, openY) ?? doorAtTile(openX, openY)!.side;
+  const side = kitchenSideAt(level, openX, openY) ?? doorAtTile(openX, openY)!.side;
   const { x: depth, y: beside } = placeOfTile({ storey, side }, openX, openY);
   const wall = placeOfTile({ storey, side }, tileX, tileY);
   const isBack = wall.x > depth && depth > 0;
@@ -414,7 +417,7 @@ export function paintHouseCeiling(level: Level, x: number, y: number): Paint {
   const index = tileIndex(level, x, y);
   const isLit = level.light[index] >= PANELKI.stairLight;
   const storey = storeyOfRow(Math.floor(y));
-  const side = kitchenSideAt(Math.floor(x), Math.floor(y));
+  const side = kitchenSideAt(level, Math.floor(x), Math.floor(y));
   const lamp = side === null ? landingMiddle(storey) : kitchenMiddle({ storey, side });
   const fromLamp = Math.hypot(x - lamp.x, y - lamp.y);
   if (fromLamp < LAMP_SIZE) {

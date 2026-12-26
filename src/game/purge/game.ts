@@ -77,7 +77,8 @@ import { dropItem, isArena } from "./spawn";
 import { isRoomLit, isTorchWorking, toggleTorch, updateBattery } from "./torch";
 import { isAtGenerator, pullCord } from "./snowPlaces";
 import { goDown, updateSpecialFloor } from "./specialFloors";
-import { sendRobotsHome } from "./iveMode";
+import { sendRobotsHome } from "./dayOff";
+import { updateDraught } from "./draught";
 import { intercomInReach, openIntercom } from "./intercom";
 import { FRONT_DOOR_INSIDE } from "./stairwell";
 import { thingNearby, useThing } from "./basementThings";
@@ -141,7 +142,7 @@ export function createGame(
   const isNewHere = isSomebodyElse(lastEnding);
   const game: Game = {
     seed,
-    iveMode: null,
+    dayOff: null,
     random: createRandom(seed),
     status: "playing",
     time: 0,
@@ -197,6 +198,7 @@ export function createGame(
     style: createStyle(),
     levelSeed: seed,
     floorStartedAt: 0,
+    draught: 0,
     yesterday: isNewHere ? null : yesterday,
     recording: null,
     isRepeatedLevel: false,
@@ -282,6 +284,7 @@ export function updateGame(game: Game, playerInput: Input, seconds: number) {
   updateYesterday(game);
   updateStyle(game, seconds);
   updateSpecialFloor(game, seconds);
+  updateDraught(game);
   updateWayUp(game);
   updateDog(game, seconds);
   if (game.special === "morning" && updateMorning(game)) finishGame(game);
@@ -412,7 +415,7 @@ export function canDecideAboutNexus(game: Game, nexus: Robot): boolean {
 
 /* It isn't over yet: the player still has to get out. */
 function decideAboutNexus(game: Game, nexus: Robot, wantsToSpare: boolean) {
-  const spared = wantsToSpare && !game.iveMode?.everybodyDies;
+  const spared = wantsToSpare && !game.dayOff?.everybodyDies;
   game.sparedNexus = spared;
   game.score += ROBOTS.nexus.score;
   if (spared) game.score += NEXUS.spareBonus;

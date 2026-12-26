@@ -18,7 +18,7 @@ import { angleTo, distanceBetween, hasLineOfSight, normalizeAngle } from "./geom
 import { isSolid, isVoid, setTile, tileAt } from "./level";
 import { startDying } from "./dying";
 import { hurtInternNear } from "./intern";
-import { damageInIveMode } from "./iveMode";
+import { catchPlayer, damageOnDayOff } from "./dayOff";
 import { heapDamageMultiplier } from "./heap";
 import { hurtTorch } from "./lessons";
 import { noteKill } from "./notes";
@@ -302,7 +302,7 @@ export function damagePlayer(game: Game, baseDamage: number, source: Point, kill
   if (isDashing || game.status !== "playing") return;
 
   const hasVest = player.upgrades.includes("vest");
-  const damage = damageInIveMode(game, hasVest ? Math.ceil(baseDamage * 0.8) : baseDamage);
+  const damage = damageOnDayOff(game, hasVest ? Math.ceil(baseDamage * 0.8) : baseDamage);
   if (damage <= 0) return;
   const absorbed = Math.min(player.plate, Math.ceil(damage * PLATE_ABSORBS));
   player.plate -= absorbed;
@@ -322,6 +322,7 @@ export function damagePlayer(game: Game, baseDamage: number, source: Point, kill
 
 /* Whatever the player's health was. */
 export function killPlayer(game: Game, source: Point, killer: string) {
+  if (catchPlayer(game)) return;
   game.player.health = 0;
   game.status = "dead";
   game.killer = killer;

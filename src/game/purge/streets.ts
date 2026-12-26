@@ -13,9 +13,9 @@ export interface Street {
 export const ROAD_WIDTH = 5;
 export const STREETS: Street[] = [
   { isHorizontal: true, start: 10 },
-  { isHorizontal: true, start: 63 },
+  { isHorizontal: true, start: 69 },
   { isHorizontal: false, start: 10 },
-  { isHorizontal: false, start: 97 },
+  { isHorizontal: false, start: 109 },
 ];
 export const LANES = [0, 1];
 

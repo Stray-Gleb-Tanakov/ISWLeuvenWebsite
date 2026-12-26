@@ -14,6 +14,7 @@ import {
   rowAtHeight,
   scaleAt,
   straightenPicture,
+  type Camera,
 } from "./camera";
 import { PHONE } from "./config";
 import type { Effects, Particle } from "./effects";
@@ -92,6 +93,38 @@ const DEPTH_TOLERANCE = 0.06;
 interface View extends WorldView {
   effects: Effects;
   isThroughGlass?: boolean;
+  /* Things closer than this aren't drawn. */
+  nearLimit?: number;
+}
+
+/* Something in a doorway still counts as being in front of it. */
+const DOORSTEP = 0.1;
+
+/* A place without the player: no hands, no crosshair and no flashlight. glass is for somebody who looks in from
+   outside, see WorldView. The picture still has to be straightened. */
+export function drawPlace(
+  screen: Screen,
+  game: Game,
+  camera: Camera,
+  effects: Effects,
+  glass?: Float32Array,
+) {
+  const view: View = {
+    game,
+    effects,
+    screen,
+    camera,
+    light: new Light(effects, camera),
+    watchedTiles: new Map(),
+    vents: findVentSides(game),
+    metalDoors: findMetalDoors(game),
+    isCalm: effects.reducedMotion,
+    glass,
+    nearLimit: glass && Math.min(...glass) + DOORSTEP,
+  };
+  if (game.level.terrain) drawSnowfield({ ...view, footprints: effects.footprints });
+  else drawWorld(view);
+  drawObjects(view);
 }
 
 export function drawScene(screen: Screen, game: Game, effects: Effects) {
@@ -179,6 +212,7 @@ const DEBRIS_SPRITES: Record<Debris["kind"], Sprite> = {
 function drawObjects(view: View) {
   const { game, effects } = view;
   const objects: SceneObject[] = [];
+  const nearLimit = view.nearLimit ?? NEAR_LIMIT;
   const isInStairwell = isInHouse(game);
   /* Things on another storey are somewhere else on the map, but right above or below the player. */
   const placeOf = (point: Point): Point => {
@@ -188,7 +222,7 @@ function drawObjects(view: View) {
   const addSprite = (position: Point, options: SpriteOptions) => {
     const { depth, side } = project(view.camera, placeOf(position));
     const farLimit = game.level.terrain ? FAR_LIMIT_OUTSIDE : FAR_LIMIT;
-    if (depth < NEAR_LIMIT || depth > farLimit) return;
+    if (depth < nearLimit || depth > farLimit) return;
     const roomLight = roomLightAt(game, position);
     objects.push({ depth, draw: () => drawSprite(view, side, depth, { ...options, roomLight }) });
   };
@@ -238,7 +272,8 @@ function drawObjects(view: View) {
   }
   for (const prop of game.props) {
     if (isInStairwell && prop.kind === "radiator") continue;
-    addSprite(prop, inRoomSize({ ...propSprite(game, prop), bottom: onFloor(prop) }));
+    const bottom = onFloor(prop) + (prop.above ?? 0);
+    addSprite(prop, inRoomSize({ ...propSprite(game, prop), bottom }));
   }
   if (game.stuckLift?.technician?.hasTorn) {
     const technician = game.robots.find((robot) => robot.kind === "roof" && robot.z > 0);

@@ -5,7 +5,7 @@ import { killPlayer, destroyRobot } from "./damage";
 import { YARD_HEIGHT, YARD_WIDTH } from "./courtyard";
 import { distanceBetween } from "./geometry";
 import { isOutside } from "./indoors";
-import { catchPlayer } from "./iveMode";
+import { catchPlayer } from "./dayOff";
 import { floorAt } from "./level";
 import {
   across,

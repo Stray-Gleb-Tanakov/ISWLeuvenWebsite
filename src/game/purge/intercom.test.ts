@@ -5,16 +5,13 @@ import { faceOf, paintHouseFront } from "./houseFront";
 import { createGame } from "./game";
 import { angleTo } from "./geometry";
 import { BESIDE_THE_DOOR, findAnswer, intercomInReach, intercomPlace, ringFlat } from "./intercom";
-import { entranceOf, findFlat, HOME, stairwellOf } from "./flats";
+import { entranceOf, findFlat, HOME, numberOf, stairwellOf } from "./flats";
 import { floorAt } from "./level";
 import { enterSpecialFloor } from "./specialFloors";
 import { hold, press, THROUGH_THE_DOOR } from "./testRoom";
-import type { Flat, Game, GameEvent } from "./types";
+import type { Game, GameEvent } from "./types";
 import { PANELKI } from "./specialConfig";
 
-const PER_ENTRANCE = PANELKI.storeys * 3;
-const numberOf = ({ entrance, storey, side }: Pick<Flat, "entrance" | "storey" | "side">) =>
-  entrance * PER_ENTRANCE + storey * 3 + side + 1;
 const happened = (game: Game, type: GameEvent["type"]) => game.events.some((event) => event.type === type);
 
 function standAt(stairwell: number): Game {
@@ -79,7 +76,7 @@ describe("the intercom", () => {
   it("answers for exactly the flats where the light is on, and for the ones with a robot in it", () => {
     const game = standAt(0);
     for (const flat of game.panelki!.flats) {
-      if (!flat || flat.kind === "home") continue;
+      if (flat.kind === "home") continue;
       const line = findAnswer(game, stairwellOf(flat), numberOf(flat));
       expect(line !== null).toBe(flat.isLit || flat.kind === "robots");
     }
@@ -100,10 +97,11 @@ describe("the intercom", () => {
   it("sends people to the right stairs, and always picks up when there is nobody", () => {
     const game = standAt(1);
     expect(entranceOf(1)).toBe(1);
-    expect(findAnswer(game, 1, 3)).toContain("28 to 54");
-    const lines = [82, 500, 7000, 0, 0].map((number) => findAnswer(game, 1, number));
-    expect(lines[0]).toContain("82");
+    expect(findAnswer(game, 1, 3)).toContain("37 to 72");
+    const lines = [118, 500, 7000, 9000, 9001].map((number) => findAnswer(game, 1, number));
+    expect(lines[0]).toContain("118");
     expect(new Set(lines).size).toBe(4);
+    expect(findAnswer(game, 1, 0)).toContain("mailboxes");
     expect(findAnswer(game, 1, 1337)).toBe("you remembered.");
   });
 });

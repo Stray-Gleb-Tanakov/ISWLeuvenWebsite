@@ -3,19 +3,19 @@
 
    Every storey is a layer of twelve rows, see seam.ts:
 
-       row 1-3         kitchen on the right
-       row 4           its door
-       row 5   landing   stairs from below   corner
-       row 6   landing   the lift            corner, with the window
-       row 7   landing   stairs to the next  corner
-       row 8           the door of the kitchen on the left
-       row 9-11        kitchen on the left
+       row 1-3         kitchen on the far right
+       row 4                   its door
+       row 5   door    landing   stairs from below   corner
+       row 6           landing   the lift            corner, with the window
+       row 7   door    landing   stairs to the next  corner
+       row 8                   the door of the kitchen on the far left
+       row 9-11        kitchen on the far left
 
-   The door in the middle is in the west wall of the landing. The seam is between row 5 and 6 of the corner:
-   row 5 still belongs to the storey below. */
+   The two doors in the west wall lead to kitchens that would overlap, but there is never more than one kitchen per
+   storey. The seam is between row 5 and 6 of the corner: row 5 still belongs to the storey below. */
 
 import { flatsOfStairwell, hasRoom } from "./flats";
-import { createLevel, setTile, STAIR_RISE, tileIndex, type Level, type Surface } from "./level";
+import { createLevel, isSolid, setTile, STAIR_RISE, tileIndex, type Level, type Surface } from "./level";
 import type { Flat, Point, Prop } from "./types";
 import { boxAround, STOVE } from "./wallFurniture";
 import { HOUSE_SCALE, PANELKI } from "./specialConfig";
@@ -70,13 +70,18 @@ export const liftFront = (storey: number): Point => {
 
 type Door = Pick<Flat, "storey" | "side">;
 
-/* For the doors on the left, in the middle and on the right: where the tile is in its layer, and the way
-   somebody walks who goes in. */
+/* From left to right, for somebody who comes up the stairs: where the tile is in its layer, and the way somebody
+   walks who goes in. The two in the middle are next to each other in the west wall. */
 const DOORS = [
-  { x: LANDING.left, row: SOUTH_ROW + 1, into: { x: 0, y: 1 } },
-  { x: LANDING.left - 1, row: MIDDLE_ROW, into: { x: -1, y: 0 } },
-  { x: LANDING.left, row: NORTH_ROW - 1, into: { x: 0, y: -1 } },
+  { x: LANDING.right, row: SOUTH_ROW + 1, into: { x: 0, y: 1 } },
+  { x: LANDING.left - 1, row: SOUTH_ROW, into: { x: -1, y: 0 } },
+  { x: LANDING.left - 1, row: NORTH_ROW, into: { x: -1, y: 0 } },
+  { x: LANDING.right, row: NORTH_ROW - 1, into: { x: 0, y: -1 } },
 ];
+const FAR_LEFT = 0;
+const LEFT = 1;
+const RIGHT = 2;
+const FAR_RIGHT = 3;
 
 export function doorTile({ storey, side }: Door): Point {
   const { x, row } = DOORS[side];
@@ -126,12 +131,15 @@ export function doorFront(door: Door): Point {
 
 export const kitchenMiddle = (door: Door): Point => placeInKitchen(door, KITCHEN_SIZE / 2, 0);
 
-/* Which of the three kitchens this tile is in, or null. */
-export function kitchenSideAt(tileX: number, tileY: number): number | null {
+/* The door of the kitchen this tile is in, or null. */
+export function kitchenSideAt(level: Level, tileX: number, tileY: number): number | null {
   const row = rowInLayer(tileY);
-  if (tileX < LANDING.left - 1 && row >= NORTH_ROW && row <= SOUTH_ROW) return 1;
-  if (row >= 1 && row < NORTH_ROW - 1) return 2;
-  return row > SOUTH_ROW + 1 ? 0 : null;
+  if (row >= 1 && row < NORTH_ROW - 1) return FAR_RIGHT;
+  if (row > SOUTH_ROW + 1) return FAR_LEFT;
+  if (tileX >= LANDING.left - 1) return null;
+  /* Both kitchens in the west have the middle row, but only the left one goes further south. */
+  const isLeftBuilt = !isSolid(level, tileX, tileY - row + SOUTH_ROW + 1);
+  return isLeftBuilt ? LEFT : RIGHT;
 }
 
 /* ---------- building ---------- */
@@ -158,7 +166,7 @@ function openTile(level: Level, x: number, y: number, look: TileLook) {
 }
 
 export function createStairwell(
-  flats: (Flat | null)[],
+  flats: Flat[],
   stairwellIndex: number,
   random: () => number,
 ): Stairwell {
@@ -280,8 +288,8 @@ function addKitchen({ level, props }: Stairwell, flat: Flat) {
 }
 
 /* The apartment whose kitchen this point is in. */
-export function kitchenAt(flats: (Flat | null)[], stairwellIndex: number, { x, y }: Point): Flat | null {
-  const side = kitchenSideAt(Math.floor(x), Math.floor(y));
+export function kitchenAt(level: Level, flats: Flat[], stairwellIndex: number, { x, y }: Point): Flat | null {
+  const side = kitchenSideAt(level, Math.floor(x), Math.floor(y));
   if (side === null) return null;
   const storey = storeyOfRow(Math.floor(y));
   const flat = flatsOfStairwell({ flats }, stairwellIndex).find((candidate) => {

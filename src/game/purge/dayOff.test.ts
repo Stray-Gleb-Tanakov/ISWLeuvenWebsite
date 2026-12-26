@@ -1,9 +1,9 @@
-/* Easy Mode, for whoever knows the word. */
+/* The easy version of the game. */
 
 import { describe, expect, it } from "vitest";
 import { createGame, updateGame } from "./game";
 import { goHome, hasNobodyLeft } from "./morning";
-import { isSecretWord, startIveMode, typeSecretWord } from "./iveMode";
+import { takeDayOff } from "./dayOff";
 import { carryOn, packRun } from "./savedRun";
 import { enterSpecialFloor } from "./specialFloors";
 import { FRAME, hold, press } from "./testRoom";
@@ -11,27 +11,15 @@ import { TestPlayer } from "./testPlayer";
 import type { Game } from "./types";
 import { sendWave } from "./waves";
 import { VOID } from "./config";
-
-const type = (text: string) => [...text].reduce(typeSecretWord, "");
+import { damagePlayer, killPlayer } from "./damage";
 
 function createEasyGame(seed: number, everybodyDies = false, floor = 0): Game {
   const game = createGame(seed, floor);
-  startIveMode(game, everybodyDies);
+  takeDayOff(game, { word: "holiday", everybodyDies });
   return game;
 }
 
-describe("the word", () => {
-  it("has to be typed completely, but can start after something else", () => {
-    expect(isSecretWord(type("ivemode"))).toBe(true);
-    expect(isSecretWord(type("IveMode"))).toBe(true);
-    expect(isSecretWord(type("wasd ivemode"))).toBe(true);
-    expect(isSecretWord(type("iivemode"))).toBe(true);
-    expect(isSecretWord(type("ivemod"))).toBe(false);
-    expect(isSecretWord(type("ive mode"))).toBe(false);
-  });
-});
-
-describe("Ive Mode", () => {
+describe("the day off", () => {
   it("has almost no enemies, wherever they come from", () => {
     for (const floor of [0, 2, 4]) {
       const before = createGame(5, floor).robots.length;
@@ -71,10 +59,39 @@ describe("Ive Mode", () => {
     expect(fall(createGame(5)).game.status).toBe("dead");
   });
 
+  it("can't be lost, whatever happens", () => {
+    const ways: ((game: Game) => void)[] = [
+      (game) => damagePlayer(game, 100_000, { x: 1, y: 1 }, "everything at once"),
+      (game) => killPlayer(game, { x: 1, y: 1 }, "a car that didn't brake"),
+    ];
+    for (const happens of ways) {
+      const easy = createEasyGame(5);
+      press(easy, {});
+      for (let time = 0; time < 5; time++) {
+        happens(easy);
+        hold(easy, {}, 3.1);
+      }
+      expect(easy.status).toBe("playing");
+      expect(easy.player.health).toBeGreaterThan(20);
+      const normal = createGame(5);
+      happens(normal);
+      expect(normal.status).toBe("dead");
+    }
+  });
+
+  it("can't be lost to the cold either", () => {
+    const game = createEasyGame(5, false, 1);
+    enterSpecialFloor(game, "snow");
+    game.snow!.cold = 100;
+    game.player.health = 2;
+    hold(game, {}, 25);
+    expect(game.status).toBe("playing");
+  });
+
   it("survives being saved between two floors", () => {
     const game = createEasyGame(5, true);
     const later = carryOn(packRun(game, { floor: 0, special: "lift" }), null)!;
-    expect(later.iveMode?.everybodyDies).toBe(true);
+    expect(later.dayOff?.everybodyDies).toBe(true);
   });
 
   it("leaves nobody, for whoever wants that", () => {
@@ -102,7 +119,7 @@ describe("Ive Mode", () => {
         if (step % 4000 === 0) await new Promise((resolve) => setTimeout(resolve));
         if (game.time - game.floorStartedAt > 600) throw new Error(`stuck in ${game.floor} ${game.special}`);
       }
-      console.log(`ive ${seed}: a ${game.status} on floor ${game.floor + 1} ${game.special}, ${game.killer}`);
+      console.log(`day off ${seed}: a ${game.status} on floor ${game.floor + 1} ${game.special}, ${game.killer}`);
       if (game.status === "won") wins++;
     }
     expect(wins).toBeGreaterThan(0);

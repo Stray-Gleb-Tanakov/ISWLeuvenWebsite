@@ -34,7 +34,7 @@ export function drawMap(screen: Screen, game: Game) {
   }
   const { level } = game;
   const { width, height } = level;
-  const cellsPerTile = Math.max(1, Math.floor(COLUMNS / (width * 1.25)));
+  const cellsPerTile = Math.max(1, Math.floor(COLUMNS / (width * 1.2)));
   const left = Math.floor((COLUMNS - width * cellsPerTile) / 2);
   const rowsPerTile = Math.max(1, Math.floor(ROWS / (height * 1.1)));
   const top = Math.floor((ROWS - height * rowsPerTile) / 2);

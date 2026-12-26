@@ -436,18 +436,21 @@ export const FLOORS: FloorConfig[] = [
     fuses: 2,
     lockers: 7,
     cameras: 2,
-    vents: 3,
-    cables: 3,
+    vents: 7,
+    cables: 6,
     terminals: 3,
     voidWidth: 2,
-    /* Only the simple ones. The rest can wait until people know how to hold a paper cutter. */
+    /* About two in twelve should die here, and the test player does: 11 of 60. It's the crowd and the holes that
+       do it, not how hard the robots hit. */
     robots: {
-      sweeper: 5,
-      drone: 5,
+      sweeper: 9,
+      drone: 9,
       printer: 2,
-      walker: 1,
+      walker: 2,
       mouse: 1,
       vending: 1,
+      firewall: 1,
+      projector: 1,
       courier: 3,
     },
   },
@@ -455,18 +458,18 @@ export const FLOORS: FloorConfig[] = [
     fuses: 2,
     lockers: 7,
     cameras: 3,
-    vents: 5,
-    cables: 5,
+    vents: 7,
+    cables: 7,
     terminals: 3,
     voidWidth: 2,
     robots: {
-      sweeper: 6,
-      drone: 7,
+      sweeper: 9,
+      drone: 9,
       printer: 3,
       walker: 2,
       mouse: 1,
-      vending: 1,
-      firewall: 1,
+      vending: 2,
+      firewall: 2,
       projector: 1,
       courier: 2,
     },
@@ -549,14 +552,10 @@ export const LOOSE_ITEMS: ItemKind[] = [
 ];
 export const LOCKED_ROOM_ITEMS: ItemKind[] = ["plate", "toner", "heal"];
 
-/* On the first two floors, and on the way from one to the other, people are still learning how it works. */
-const LEARNING = { damage: [0.65, 0.85], delay: [1.3, 1.1] };
 /* Robots get tougher, hit harder and act faster on deeper floors. */
 export const healthMultiplier = (floor: number) => 1 + Math.min(floor, FLOOR_COUNT) * 0.06;
-export const damageMultiplier = (floor: number) =>
-  LEARNING.damage[floor] ?? 0.96 + Math.min(floor, FLOOR_COUNT) * 0.07;
-export const delayMultiplier = (floor: number) =>
-  LEARNING.delay[floor] ?? 0.96 - Math.min(floor, FLOOR_COUNT) * 0.03;
+export const damageMultiplier = (floor: number) => 0.96 + Math.min(floor, FLOOR_COUNT) * 0.07;
+export const delayMultiplier = (floor: number) => 0.96 - Math.min(floor, FLOOR_COUNT) * 0.03;
 
 export const AWARENESS = {
   /* How far away a robot can see the player. */
@@ -596,10 +595,10 @@ export const WAVES = {
   minSteps: 9,
   maxSteps: 26,
   /* Never more hunters than this at once on the first floor, and on every floor after it. */
-  maxHunters: 6,
+  maxHunters: 9,
   extraHuntersPerFloor: 1,
   maxFirewalls: 4,
-  fuseSize: 3,
+  fuseSize: 4,
   extraPerFloor: 1,
   firstPatrol: 50,
   patrolPause: 46,
