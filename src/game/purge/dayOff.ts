@@ -7,7 +7,7 @@ import type { DayOff, Game, Robot, RobotKind } from "./types";
 /* The story needs these. All they lose is some of their health. */
 export const NEEDED_ROBOTS: RobotKind[] = ["nexus", "off", "roof", "heap", "echo"];
 /* These can stay at home. */
-const TOO_SCARY: RobotKind[] = ["night", "dialup", "crawler"];
+const TOO_SCARY: RobotKind[] = ["night", "ice", "dialup", "crawler"];
 const ONE_IN = 7;
 export const BOSS_HEALTH = 0.4;
 const DAMAGE = 0.35;
@@ -44,12 +44,13 @@ export const dayOffGreeting = ({ everybodyDies }: DayOffChoice) =>
     : "oh, it's YOU. i told most of them to take the day off. don't tell the others.";
 
 /* Which ones stay depends on their number, so it's the same ones every time somebody looks. */
-function hasToWork({ kind, id }: Robot): boolean {
-  if (NEEDED_ROBOTS.includes(kind)) return true;
+function hasToWork({ kind, id, belly }: Robot): boolean {
+  /* Without the fuse in there nobody gets any further. */
+  if (NEEDED_ROBOTS.includes(kind) || belly === "fuse") return true;
   return !TOO_SCARY.includes(kind) && id % ONE_IN === 0;
 }
 
-/* Called every step, because they come from everywhere: waves, vents, doors, and out of the snow. */
+/* Called every step, because they come from everywhere: vents, doors, and out of the snow. */
 export function sendRobotsHome(game: Game) {
   if (game.dayOff) game.robots = game.robots.filter(hasToWork);
 }
@@ -63,7 +64,7 @@ export function damageOnDayOff({ dayOff, time }: Game, damage: number): number {
 export function catchPlayer(game: Game): boolean {
   const { dayOff, player, lastSafePlace, time } = game;
   if (!dayOff) return false;
-  Object.assign(player, lastSafePlace, { speedX: 0, speedY: 0, speedZ: 0, dashTime: 0, hook: null });
+  Object.assign(player, lastSafePlace, { speedX: 0, speedY: 0, speedZ: 0 });
   const left = player.health - FALL_DAMAGE;
   player.health = left > 0 ? left : Math.min(SECOND_WIND, player.maxHealth);
   if (game.snow) game.snow.cold = Math.min(game.snow.cold, HALF_COLD);

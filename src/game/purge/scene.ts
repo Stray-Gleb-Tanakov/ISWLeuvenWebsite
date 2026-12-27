@@ -1,12 +1,10 @@
 /* Draws what the player sees: the level, everything standing in it, and the weapon in their hand. */
 
-import { mirrored } from "./busSprite";
 import { drawHyperBeam } from "./beamView";
-import { drawHookCable, drawLooseCable } from "./cableView";
+import { drawLooseCable } from "./cableView";
 import {
   columnAtSide,
   createCamera,
-  heightAtRow,
   leanSideways,
   Light,
   MOONLIGHT,
@@ -16,15 +14,18 @@ import {
   straightenPicture,
   type Camera,
 } from "./camera";
-import { PHONE } from "./config";
+import { seenFromStorey } from "./storeys";
 import type { Effects, Particle } from "./effects";
 import { castRay } from "./geometry";
-import { canHook } from "./hook";
+import { drawDressing } from "./dressingView";
 import { dyingView } from "./dying";
+import { drawHiding } from "./hidingView";
+import { drawWrap } from "./wrapView";
 import { drawHouse } from "./houseRays";
+import { modelsIn, type PlacedModel } from "./modelOf";
+import { drawModel } from "./modelView";
 import { drawPipes } from "./pipeView";
-import { isInHouse, isOutside } from "./indoors";
-import { floorAt } from "./level";
+import { isInHouse } from "./indoors";
 import {
   cameraOutside,
   copyThroughGlass,
@@ -35,54 +36,38 @@ import {
 import { drawPassage } from "./passageView";
 import { isPeaceful } from "./peace";
 import { robotCentre } from "./robotBody";
-import {
-  busSprite,
-  cameraSprite,
-  dogSprite,
-  exitSprite,
-  internSprite,
-  propSprite,
-  robotSprite,
-  ventilatorSprite,
-  type SpriteOptions,
-} from "./sceneSprites";
 import { CELL_HEIGHT, CELL_WIDTH, COLUMNS, ROWS, type Color, type Screen } from "./screen";
 import { closeEyes, rollScreen } from "./screenRoll";
 import { tiltScreen } from "./screenTilt";
 import { drawScreenTint } from "./screenTint";
-import { isPointingRight } from "./snowman";
+import { glareOf, type Glare } from "./dayShiftLook";
 import { paletteOf } from "./snowPalette";
 import { fogAt, mixWithFog, drawSnowfield } from "./snowView";
-import { isArena } from "./spawn";
 import { LAYER_DISTANCE, layersBetween } from "./stairwell";
-import { carSprite } from "./streetView";
-import {
-  BLADE_SPRITE,
-  ITEM_SPRITES,
-  LOCKER_OPEN_SPRITE,
-  LOCKER_SHUT_SPRITE,
-  PHONE_SPRITE,
-  PROP_SPRITES,
-  ROBOT_SPRITES,
-  ROOF_FACE_SPRITE,
-  SNOWMAN_SPRITE,
-  TERMINAL_SPRITE,
-  WRECK_ROWS,
-  type Sprite,
-} from "./sprites";
-import type { Debris, Game, Point, Robot, Shot, ShotKind } from "./types";
-import { drawWeapon } from "./weaponView";
-import { isLitByTorch, roomLightAt } from "./torch";
+import type { Game, Point, Robot, Shot, ShotKind } from "./types";
+import { ICE } from "./iceConfig";
+import { howFrozen } from "./iceWall";
+import { drawStuckHands } from "./stuckHands";
+import { brightnessOf, drawHeldWeapon } from "./heldWeapons";
+import { drawRope } from "./ropeView";
+import { areLampsOff, roomLightAt } from "./torch";
+import { cameraInYard, yardBelow } from "./windowBelowView";
 import {
   drawWorld,
   findMetalDoors,
   findVentSides,
   findWatchedTiles,
+  Glass,
   type WorldView,
 } from "./world";
-import { BUS, HOUSE_SCALE, STUCK_LIFT } from "./specialConfig";
+import { spreadOf } from "./guns";
+import { isReady } from "./handling";
+import { isGun } from "./handlingConfig";
+import { BUS, HOUSE_SCALE } from "./specialConfig";
 
 const NEAR_LIMIT = 0.25;
+/* Most things don't stick out further than this. Then they can still be in the picture when their middle isn't. */
+const MODEL_REACH = 1.7;
 const FAR_LIMIT = 34;
 /* Outside, masts and buses can be seen from far away. */
 const FAR_LIMIT_OUTSIDE = BUS.sight;
@@ -123,8 +108,13 @@ export function drawPlace(
     nearLimit: glass && Math.min(...glass) + DOORSTEP,
   };
   if (game.level.terrain) drawSnowfield({ ...view, footprints: effects.footprints });
-  else drawWorld(view);
+  else drawRooms(view);
   drawObjects(view);
+}
+
+function drawRooms(view: View) {
+  drawWorld(view);
+  drawPipes({ ...view, footprints: view.effects.footprints });
 }
 
 export function drawScene(screen: Screen, game: Game, effects: Effects) {
@@ -148,12 +138,15 @@ export function drawScene(screen: Screen, game: Game, effects: Effects) {
   else if (isInHouse(game)) {
     lookOutside(view, drawHouse(view));
     drawPipes({ ...view, footprints: effects.footprints });
-  } else drawWorld(view);
+  } else {
+    const window = new Glass();
+    drawRooms({ ...view, window });
+    if (window.cells.length > 0) lookIntoYard(view, window);
+  }
+  effects.frost.draw(screen, camera, game);
   drawObjects(view);
   straightenPicture(screen, camera);
-  const hookEnd = game.player.hook ?? effects.hookEnd;
-  if (hookEnd) drawHookCable(view, hookEnd);
-  drawDashLines(view);
+  drawRushingLines(view);
   if (effects.beam) {
     const { end, timeLeft } = effects.beam;
     drawHyperBeam(screen, camera, end, timeLeft, effects.reducedMotion);
@@ -161,12 +154,33 @@ export function drawScene(screen: Screen, game: Game, effects: Effects) {
   tiltScreen(screen, (leanSideways(game, effects) * CELL_WIDTH) / CELL_HEIGHT);
   const dying = dyingView(game, effects.reducedMotion);
   const hasPutWeaponAway = (isPeaceful(game) || dying !== null) && effects.weaponRaised === 0;
-  if (!hasPutWeaponAway) drawWeapon(screen, game, effects);
+  /* Pulling something out takes both hands. */
+  const areHandsBusy = game.pulledFor > 0;
+  const isOnIce = game.stuckToIce !== null && (!dying || game.bodyFall?.isFrozen === true);
+  if (isOnIce) drawOwnHands(view);
+  else if (game.rope.hanging && !dying) drawRope(screen, camera, game.rope.hanging, brightnessOf(effects));
+  else if (!hasPutWeaponAway && !areHandsBusy) drawHeldWeapon(screen, game, effects);
   if (dying) rollScreen(screen, dying.roll);
-  else drawCrosshair(view);
+  else if (!game.hiding && !game.stuckToIce) drawCrosshair(view);
   drawScreenTint(screen, game, effects);
   if (dying) closeEyes(screen, dying.eyelids);
+  drawHiding(screen, game);
+  drawWrap(screen, game, effects.reducedMotion);
+  drawDressing(screen, game, effects.reducedMotion);
   drawPassage(screen, game);
+}
+
+/* Flat on the ICE. It's so cold that it shines a bit. */
+const LIGHT_OF_ICE = 0.5;
+
+function drawOwnHands({ screen, game, light }: View) {
+  const middle = Math.floor(ROWS / 2) * COLUMNS + Math.floor(COLUMNS / 2);
+  drawStuckHands(screen, {
+    frozen: howFrozen(game),
+    pull: game.stuckToIce!.tornFor / ICE.tearTime,
+    time: game.time,
+    brightness: Math.max(LIGHT_OF_ICE, light.at(middle, 0.4, roomLightAt(game, game.player)) * 0.85),
+  });
 }
 
 /* Draws the courtyard behind every window in the picture. */
@@ -188,6 +202,22 @@ function lookOutside(view: View, panes: Panes) {
   }
 }
 
+/* The same for the only window under the ground. */
+function lookIntoYard(view: View, { cells, distances }: Glass) {
+  const camera = cameraInYard(view.game, view.camera);
+  const outside: View = {
+    ...view,
+    camera,
+    game: yardBelow(view.game, camera),
+    screen: screenOutside(),
+    light: MOONLIGHT,
+    isThroughGlass: true,
+  };
+  drawSnowfield({ ...outside, footprints: view.effects.footprints, glass: distances });
+  drawObjects(outside);
+  copyThroughGlass(outside.screen, view.screen, { cells });
+}
+
 /* True if nothing of the level is in front of something this far away. */
 function isVisible(screen: Screen, column: number, row: number, depth: number): boolean {
   if (column < 0 || row < 0 || column >= COLUMNS || row >= ROWS) return false;
@@ -201,133 +231,26 @@ interface SceneObject {
   draw: () => void;
 }
 
-const DEBRIS_SPRITES: Record<Debris["kind"], Sprite> = {
-  chair: PROP_SPRITES.chair,
-  laptop: PROP_SPRITES.laptop,
-  locker: LOCKER_SHUT_SPRITE,
-  terminal: TERMINAL_SPRITE,
-  phone: PHONE_SPRITE,
-};
 /* Draws the furthest objects first, so that closer ones end up in front. */
 function drawObjects(view: View) {
   const { game, effects } = view;
   const objects: SceneObject[] = [];
-  const nearLimit = view.nearLimit ?? NEAR_LIMIT;
   const isInStairwell = isInHouse(game);
   /* Things on another storey are somewhere else on the map, but right above or below the player. */
   const placeOf = (point: Point): Point => {
-    if (!isInStairwell) return point;
+    if (!isInStairwell) return seenFromStorey(game.level, view.camera, point);
     return { x: point.x, y: point.y + layersBetween(point, game.player) * LAYER_DISTANCE };
   };
-  const addSprite = (position: Point, options: SpriteOptions) => {
-    const { depth, side } = project(view.camera, placeOf(position));
-    const farLimit = game.level.terrain ? FAR_LIMIT_OUTSIDE : FAR_LIMIT;
-    if (depth < nearLimit || depth > farLimit) return;
-    const roomLight = roomLightAt(game, position);
-    objects.push({ depth, draw: () => drawSprite(view, side, depth, { ...options, roomLight }) });
-  };
-
-  /* For everything that doesn't know by itself how big it is in a stairwell. */
-  const inRoomSize = <Options extends SpriteOptions>(options: Options): Options => {
-    const scale = isInStairwell ? HOUSE_SCALE : 1;
-    return { ...options, width: options.width * scale, height: options.height * scale };
-  };
-  const onFloor = ({ x, y }: Point) => floorAt(game.level, x, y);
-
-  const hasExit = !isArena(game) || (game.wayUp !== null && game.liftPowered);
-  /* The way out of the snow is the pipe. */
-  if (hasExit && !game.stuckLift && game.special !== "snow") {
-    const sprite = exitSprite(game);
-    const position = { x: game.exit.x + 0.5, y: game.exit.y + 0.5 };
-    const bottom = onFloor(position);
-    addSprite(position, { ...sprite, rows: sprite.frames[0], lamps: 0.9, bottom });
-  }
-  for (const camera of game.cameras) addSprite(camera, cameraSprite(game, camera));
-  for (const locker of game.lockers) {
-    const sprite = locker.open ? LOCKER_OPEN_SPRITE : LOCKER_SHUT_SPRITE;
-    addSprite(locker, { ...sprite, rows: sprite.frames[0], bottom: onFloor(locker) });
-  }
-  for (const terminal of game.terminals) {
-    const frame = terminal.usesLeft > 0 ? 0 : 1;
-    const rows = TERMINAL_SPRITE.frames[frame];
-    addSprite(terminal, { ...TERMINAL_SPRITE, rows, lamps: 0.8, bottom: onFloor(terminal) });
-  }
-  for (const phone of game.phones) {
-    const isRinging = phone.ringsFor > 0;
-    /* The light goes on and off with the bell. */
-    const isLightOn = isRinging && phone.ringsFor % PHONE.ringPause > PHONE.ringPause / 2;
-    addSprite(phone, {
-      ...PHONE_SPRITE,
-      rows: PHONE_SPRITE.frames[phone.isDead ? 1 : 0],
-      lamps: isLightOn ? 1.4 : 0.1,
-      lampsGlow: isRinging,
-      bottom: onFloor(phone),
-    });
-  }
-  if (game.intern) addSprite(game.intern, inRoomSize(internSprite(game, game.intern)));
-  if (game.wayUp?.dog) addSprite(game.wayUp.dog, dogSprite(game, game.wayUp.dog));
-  for (const debris of game.shaft?.debris ?? []) {
-    const sprite = DEBRIS_SPRITES[debris.kind];
-    addSprite(debris, { ...sprite, rows: sprite.frames[0], lampsGlow: false, bottom: debris.z });
-  }
-  for (const prop of game.props) {
-    if (isInStairwell && prop.kind === "radiator") continue;
-    const bottom = onFloor(prop) + (prop.above ?? 0);
-    addSprite(prop, inRoomSize({ ...propSprite(game, prop), bottom }));
-  }
-  if (game.stuckLift?.technician?.hasTorn) {
-    const technician = game.robots.find((robot) => robot.kind === "roof" && robot.z > 0);
-    const [rows] = ROOF_FACE_SPRITE.frames;
-    const height = STUCK_LIFT.ceiling + 0.35;
-    if (technician) addSprite(technician, { ...ROOF_FACE_SPRITE, rows, bottom: height, lamps: 1 });
-  }
-  if (game.snow?.snowman.isPlaced) {
-    const { snowman } = game.snow;
-    const [rows] = SNOWMAN_SPRITE.frames;
-    const shownRows = isPointingRight(game) ? rows : mirrored(rows);
-    addSprite(snowman, { ...SNOWMAN_SPRITE, rows: shownRows, bottom: onFloor(snowman) });
-  }
-  if (game.snow?.bus.isHere) addSprite(game.snow.bus, busSprite(game, game.snow));
-  if (game.panelki && isOutside(game)) {
-    for (const car of game.panelki.cars) addSprite(car, carSprite(game, car));
-  }
-  for (const fan of game.fans) {
-    if (fan.kind === "side") addSprite(fan.machine, ventilatorSprite(game, fan));
-  }
+  drawModels(view, placeOf);
   for (const cable of game.cables) {
     const { depth } = project(view.camera, cable);
     if (depth < NEAR_LIMIT || depth > FAR_LIMIT) continue;
     const draw = () => drawLooseCable(view, cable, depth, effects.reducedMotion);
     objects.push({ depth, draw });
   }
-  for (const wreck of game.wrecks) {
-    const { color, width } = ROBOT_SPRITES[wreck.kind];
-    const size = { width: width * 0.8, height: 0.16 };
-    addSprite(wreck, inRoomSize({ rows: WRECK_ROWS, color, ...size, bottom: onFloor(wreck) }));
-  }
-  for (const item of game.items) {
-    const sprite = ITEM_SPRITES[item.kind];
-    const bottom = onFloor(item) + 0.08 + Math.sin(game.time * 3 + item.id) * 0.04;
-    const isFuse = item.kind === "fuse";
-    const minLight = isFuse ? 0.5 : 0.18;
-    addSprite(item, { ...sprite, rows: sprite.frames[0], bottom, minLight, lamps: 0.9 });
-  }
   for (const robot of game.robots) {
-    /* OFF isn't there when there is light on it. */
-    const isInLight = robot.kind === "off" && isLitByTorch(game, robotCentre(robot));
-    const isOnRoof = robot.kind === "roof" && robot.z > 0;
-    /* As long as it's asleep it hangs on the wall, see wallFurniture.ts. */
-    const isOnWall = isInStairwell && robot.kind === "radiator" && robot.awareness === "asleep";
-    const isGone = isInLight || isOnRoof || isOnWall;
-    if (!isGone) addSprite(robot, robotSprite(game, robot));
     if (robot.kind === "projector" && robot.windup > 0) addBeam(view, robot, objects);
   }
-  if (game.blade) {
-    const frame = Math.floor(game.time * 22) % BLADE_SPRITE.frames.length;
-    const rows = BLADE_SPRITE.frames[frame];
-    addSprite(game.blade, { ...BLADE_SPRITE, rows, bottom: game.blade.z - 0.2, minLight: 0.4 });
-  }
-
   for (const shot of game.shots) {
     const { depth, column } = project(view.camera, placeOf(shot));
     if (depth < NEAR_LIMIT) continue;
@@ -343,96 +266,91 @@ function drawObjects(view: View) {
 
   objects.sort((first, second) => second.depth - first.depth);
   for (const object of objects) object.draw();
+  for (const robot of game.robots) {
+    const glare = glareOf(game, robot);
+    if (glare) drawGlare(view, glare);
+  }
 }
 
-/* ---------- sprites ---------- */
+/* ---------- 3D models ---------- */
 
-interface Material {
-  glyph: string;
-  /* Null uses the sprite's own colour. */
-  color: Color | null;
-  brightness: number;
-  isLamp: boolean;
+/* They know how far away every spot of them is, so it doesn't matter what is drawn first. But the closest one hides
+   the most, and what is hidden costs nothing. */
+function drawModels(view: View, placeOf: (point: Point) => Point) {
+  const { game, camera, screen } = view;
+  const isInRooms = !game.level.terrain;
+  const farLimit = isInRooms ? FAR_LIMIT : FAR_LIMIT_OUTSIDE;
+  const roomScale = isInHouse(game) ? HOUSE_SCALE : 1;
+  const areLampsOut = areLampsOff(game);
+  const air = isInRooms ? null : paletteOf(game).fog;
+
+  const canBeInPicture = ({ placed, depth, side }: { placed: PlacedModel; depth: number; side: number }): boolean => {
+    const { reach = MODEL_REACH, seenWithin = farLimit } = placed;
+    const isBeside = Math.abs(side) - reach > Math.max(0, depth + reach) * camera.sideEdges[COLUMNS];
+    return depth >= (view.nearLimit ?? -reach) && depth <= Math.min(farLimit, seenWithin) && !isBeside;
+  };
+  const visible = modelsIn(game)
+    .map((placed) => {
+      const place = placeOf({ x: placed.x, y: placed.y });
+      return { placed, place, ...project(camera, place) };
+    })
+    .filter(canBeInPicture)
+    .sort((first, second) => first.depth - second.depth);
+
+  for (const { placed, place } of visible) {
+    const { model, x, y, bottom, angle, hasOwnSize, minLight = 0, mostFog = 1, isFlashing, hasBattery } = placed;
+    const roomLight = roomLightAt(game, { x, y });
+    drawModel(screen, camera, model(), { ...place, z: bottom, angle, scale: hasOwnSize ? 1 : roomScale }, {
+      areLampsOut: areLampsOut && !hasBattery,
+      at: (cell, distance) => Math.max(minLight, view.light.at(cell, distance, roomLight)),
+      finish: (color, brightness, distance, isLamp) => {
+        const lit: Color = [color[0] * brightness, color[1] * brightness, color[2] * brightness];
+        if (isFlashing) return mixColors(lit, FLASH);
+        if (!air) return lit;
+        const fog = Math.min(mostFog, fogAt(distance, game));
+        return mixWithFog(color, brightness, isLamp ? fog * LAMP_FOG : fog, air);
+      },
+    });
+  }
 }
 
-const lamp = (color: Color): Material => ({ glyph: "■", color, brightness: 1, isLamp: true });
-const surface = (glyph: string, brightness: number, color: Color | null = null): Material => ({
-  glyph,
-  color,
-  brightness,
-  isLamp: false,
-});
+/* ---------- desk lamps ---------- */
 
-/* The letters used in sprites.ts. */
-const MATERIALS: Record<string, Material> = {
-  "#": surface("▓", 0.85),
-  "%": surface("█", 1.25),
-  "@": surface("▒", 0.5),
-  k: surface("█", 1, [30, 30, 34]),
-  w: surface("█", 1.05, [206, 214, 222]),
-  r: lamp([255, 58, 48]),
-  a: lamp([255, 186, 66]),
-  g: lamp([96, 240, 130]),
-  c: lamp([90, 226, 240]),
-  p: lamp([255, 130, 200]),
-  e: lamp([232, 236, 244]),
-};
-const FLASH: Color = [255, 210, 180];
+const LAMP_LIGHT: Color = [255, 214, 140];
+/* How far the light reaches in the picture, in rows: a part that gets smaller with the distance, and one that
+   doesn't. */
+const GLARE = { size: 30, always: 7, strength: 0.75 };
 
-/* Lamps shine through the fog. */
-const LAMP_FOG = 0.4;
-
-/* side is how far its middle is to the right. */
-function drawSprite(view: View, side: number, depth: number, options: SpriteOptions) {
-  const { screen, camera } = view;
-  const { rows, color, bottom, width, height } = options;
-  const left = side - width / 2;
-  const top = bottom + height;
-  const fogHere = view.game.level.terrain ? fogAt(depth, view.game) : 0;
-  const fog = Math.min(fogHere, options.mostFog ?? 1);
-  const air = paletteOf(view.game).fog;
-
-  const firstColumn = Math.max(0, Math.ceil(columnAtSide(camera, left, depth) - 0.5));
-  const lastEdge = columnAtSide(camera, left + width, depth);
-  const lastColumn = Math.min(COLUMNS - 1, Math.ceil(lastEdge - 0.5) - 1);
-  const firstRow = Math.max(0, Math.ceil(rowAtHeight(camera, top, depth) - 0.5));
-  const lastRow = Math.min(ROWS - 1, Math.ceil(rowAtHeight(camera, bottom, depth) - 0.5) - 1);
-
-  for (let column = firstColumn; column <= lastColumn; column++) {
-    const fromLeft = camera.sides[column] * depth - left;
-    const spriteColumn = Math.floor((fromLeft / width) * rows[0].length);
-    for (let row = firstRow; row <= lastRow; row++) {
-      if (!isVisible(screen, column, row, depth)) continue;
-      const belowTop = top - heightAtRow(camera, row, depth);
-      const spriteRow = Math.floor((belowTop / height) * rows.length);
-      const material = MATERIALS[rows[spriteRow]?.[spriteColumn]];
-      if (!material) continue;
-      const light = view.light.at(row * COLUMNS + column, depth, options.roomLight ?? 0);
-      const brightness = materialBrightness(material, light, options);
-      const baseColor = material.color ?? color;
-      const isFlashing = options.isFlashing && !material.isLamp;
-      const shownColor = isFlashing ? mixColors(baseColor, FLASH) : baseColor;
-      if (fog > 0) {
-        const share = material.isLamp ? fog * LAMP_FOG : fog;
-        const paper = 0.62 + 0.38 * fog;
-        const mixed = mixWithFog(shownColor, brightness, share, air);
-        screen.draw(column, row, material.glyph, mixed, 1, paper);
-        continue;
-      }
-      screen.draw(column, row, material.glyph, shownColor, brightness, 0.62);
+/* Somebody shines a lamp right into the player's eyes. */
+function drawGlare(view: View, { x, y, z, angle, strength }: Glare) {
+  const { camera, screen } = view;
+  const { depth, side } = project(camera, { x, y });
+  if (depth < NEAR_LIMIT || depth > FAR_LIMIT) return;
+  const towards = Math.cos(angle - Math.atan2(camera.y - y, camera.x - x));
+  if (towards <= 0) return;
+  const middleColumn = columnAtSide(camera, side, depth);
+  const middleRow = rowAtHeight(camera, z, depth);
+  if (!isVisible(screen, Math.round(middleColumn), Math.round(middleRow), depth - 0.15)) return;
+  const radius = GLARE.size / Math.max(0.8, depth) + GLARE.always;
+  const wide = (radius * CELL_HEIGHT) / CELL_WIDTH;
+  for (let row = Math.max(0, Math.floor(middleRow - radius)); row <= Math.min(ROWS - 1, middleRow + radius); row++) {
+    const left = Math.max(0, Math.floor(middleColumn - wide));
+    for (let column = left; column <= Math.min(COLUMNS - 1, middleColumn + wide); column++) {
+      const fromMiddle = Math.hypot((column - middleColumn) / wide, (row - middleRow) / radius);
+      if (fromMiddle >= 1) continue;
+      const share = (1 - fromMiddle) ** 2 * towards * strength * GLARE.strength;
+      screen.lighten(row * COLUMNS + column, LAMP_LIGHT, share);
     }
   }
 }
 
-function materialBrightness(material: Material, light: number, options: SpriteOptions): number {
-  if (material.isLamp) {
-    const lamps = options.lamps ?? 0.6;
-    const isGlowing = options.lampsGlow ?? true;
-    return isGlowing ? Math.max(lamps, light * 0.3) : lamps * light;
-  }
-  const flash = options.isFlashing ? 0.3 : 0;
-  return material.brightness * Math.max(light, options.minLight ?? 0) + flash;
-}
+/* ---------- colours ---------- */
+
+/* What everything looks like for a moment after a hit. */
+const FLASH: Color = [255, 210, 180];
+
+/* Lamps shine through the fog. */
+const LAMP_FOG = 0.4;
 
 function mixColors(first: Color, second: Color): Color {
   return [
@@ -530,45 +448,47 @@ function drawParticle(view: View, exactColumn: number, depth: number, particle: 
 
 /* ---------- on top of everything ---------- */
 
-const DASH_LINE: Color = [200, 225, 235];
-const DASH_LINES = 70;
+const RUSHING_LINE: Color = [200, 225, 235];
+const RUSHING_LINES = 70;
 
-/* Lines from the middle to the edges during a dash. */
-function drawDashLines({ screen, effects }: View) {
-  if (effects.dashBlur < 0.15 || effects.reducedMotion) return;
-  for (let line = 0; line < DASH_LINES; line++) {
+/* Lines from the middle to the edges during a fall. */
+function drawRushingLines({ screen, effects }: View) {
+  if (effects.rush < 0.15 || effects.reducedMotion) return;
+  for (let line = 0; line < RUSHING_LINES; line++) {
     const angle = Math.random() * Math.PI * 2;
     const start = 0.55 + Math.random() * 0.3;
-    const length = 0.08 + effects.dashBlur * 0.14;
+    const length = 0.08 + effects.rush * 0.14;
     for (let part = 0; part < 1; part += 0.1) {
       const distance = start + part * length;
       const column = Math.round(COLUMNS / 2 + Math.cos(angle) * distance * COLUMNS * 0.6);
       const row = Math.round(ROWS / 2 + Math.sin(angle) * distance * ROWS * 0.6);
-      screen.drawOver(column, row, "·", DASH_LINE);
+      screen.drawOver(column, row, "·", RUSHING_LINE);
     }
   }
 }
 
 const CROSSHAIR: Color = [225, 240, 230];
 const CROSSHAIR_HIT: Color = [255, 120, 90];
-const HOOK_READY: Color = [130, 200, 255];
-const HOOK_MARK_DISTANCE = 5;
-
-/* The two blue marks appear when the hook has something to grab. */
-function drawCrosshair(view: View) {
-  const { game, screen, effects } = view;
+const CROSSHAIR_STILL: Color = [255, 236, 170];
+/* Only a dot, for finding things. With a gun up there are four marks, and they come closer together the longer
+   it's held still: everything the gun can hit is between them. */
+function drawCrosshair({ game, screen, effects }: View) {
   const column = COLUMNS / 2;
   const row = ROWS / 2;
-  if (effects.hitMarker <= 0) {
-    screen.drawOver(column, row, "+", CROSSHAIR);
-    if (isPeaceful(game) || !canHook(game)) return;
-    for (const side of [-HOOK_MARK_DISTANCE, HOOK_MARK_DISTANCE]) {
-      screen.drawOver(column + side, row, "■", HOOK_READY);
-    }
-    return;
+  if (effects.hitMarker > 0) {
+    screen.drawOver(column - 3, row - 2, "╲", CROSSHAIR_HIT);
+    screen.drawOver(column + 3, row - 2, "╱", CROSSHAIR_HIT);
+    screen.drawOver(column - 3, row + 2, "╱", CROSSHAIR_HIT);
+    screen.drawOver(column + 3, row + 2, "╲", CROSSHAIR_HIT);
   }
-  screen.drawOver(column - 3, row - 2, "╲", CROSSHAIR_HIT);
-  screen.drawOver(column + 3, row - 2, "╱", CROSSHAIR_HIT);
-  screen.drawOver(column - 3, row + 2, "╱", CROSSHAIR_HIT);
-  screen.drawOver(column + 3, row + 2, "╲", CROSSHAIR_HIT);
+  const { weapon, hands } = game.player;
+  screen.drawOver(column, row, "·", CROSSHAIR);
+  if (isPeaceful(game) || !isGun(weapon) || !isReady(game.player) || hands.work !== null) return;
+  const apart = (spreadOf(game, weapon) / 2) * (COLUMNS / 1.9) + 2;
+  const rowsApart = (apart * CELL_WIDTH) / CELL_HEIGHT;
+  const color = hands.steady > 0.95 ? CROSSHAIR_STILL : CROSSHAIR;
+  for (const side of [-1, 1]) {
+    screen.drawOver(Math.round(column + side * apart), row, "─", color);
+    screen.drawOver(column, Math.round(row + side * rowsApart), "│", color);
+  }
 }

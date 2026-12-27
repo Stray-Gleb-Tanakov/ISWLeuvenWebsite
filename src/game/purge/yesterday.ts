@@ -39,9 +39,8 @@ function isWatching({ level, player }: Game, place: RecordedStep): boolean {
 
 /* What ISW-Chan told the robots about the player. */
 function describeHabit(habits: Habits): string {
-  const side = habits.dashSide === 1 ? "right" : "left";
   if (habits.sneaking > 0.4) return "remember the last run? it does. it sneaks around, just like you.";
-  if (habits.dashes >= 3) return `you always dash ${side}. i told them that.`;
+  if (habits.running > 0.3) return "it runs, like you. listen for the boots.";
   if (habits.jumps >= 10) return "it jumps for no reason. wonder where it learned that.";
   if (habits.accuracy > 0 && habits.accuracy < ACCURACY_IS_BAD) {
     return "it has your aim. so you'll probably live.";
@@ -99,14 +98,8 @@ function canSeePlayer(game: Game, robot: Robot): boolean {
 
 export function huntAsYesterday(game: Game, robot: Robot, view: View, seconds: number) {
   const habits = game.yesterday?.habits;
-  const dashSide = habits?.dashSide ?? 1;
   const usesBlade = !habits || habits.favouriteWeapon === "cutter";
 
-  robot.actionTime -= seconds;
-  if (robot.actionTime <= 0 && view.canSee) {
-    dash(game, robot, view.angle + (dashSide * Math.PI) / 2);
-    return;
-  }
   if (robot.windup > 0) {
     robot.windup -= seconds;
     if (robot.windup <= 0) attack(game, robot, view, usesBlade);
@@ -118,13 +111,6 @@ export function huntAsYesterday(game: Game, robot: Robot, view: View, seconds: n
     return;
   }
   walk(game, robot, walkingAngle(game, robot, view, usesBlade), seconds);
-}
-
-function dash(game: Game, robot: Robot, angle: number) {
-  robot.actionTime = YESTERDAY.dashPause + game.random() * YESTERDAY.dashPause;
-  robot.pushX = Math.cos(angle) * YESTERDAY.dashSpeed;
-  robot.pushY = Math.sin(angle) * YESTERDAY.dashSpeed;
-  game.events.push({ type: "robotShoots", kind: "echo", x: robot.x, y: robot.y });
 }
 
 function attack(game: Game, robot: Robot, view: View, usesBlade: boolean) {

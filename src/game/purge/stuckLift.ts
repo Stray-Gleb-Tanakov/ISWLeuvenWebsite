@@ -3,6 +3,7 @@
    He can't be seen, only heard. He walks to where he last felt a noise, and stabs his leg through the
    ceiling. Sneaking and standing still make no noise. The rest is in makeNoise() in awareness.ts. The lift leans to the side where he stands: when the player stands there too, it slips. */
 
+import { INTERN } from "./config";
 import { damagePlayer } from "./damage";
 import { distanceBetween } from "./geometry";
 import { hurtInternNear } from "./intern";
@@ -228,7 +229,7 @@ function stab(game: Game, robot: Robot, technician: Technician) {
   robot.z = 0;
   const point = { x: robot.x, y: robot.y, z: 0.4 };
   game.events.push({ type: "roofStabs", x: robot.x, y: robot.y });
-  hurtInternNear(game, point, LIFT.legReach);
+  hurtInternNear(game, point, LIFT.legReach, INTERN.hurtByBlast);
   if (distanceBetween(robot, game.player) > LIFT.legReach) return;
   damagePlayer(game, scaleDamage(game, LIFT.legDamage), robot, "the technician. very thorough");
 }

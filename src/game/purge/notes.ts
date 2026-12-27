@@ -8,22 +8,19 @@ import {
   angleTo,
   distanceBetween,
   hasLineOfSight,
-  normalizeAngle,
   wallBeside,
 } from "./geometry";
 import { floorAt, isSolid, surfaceAt } from "./level";
 import { eyesOf } from "./player";
 import type { Game, GameEvent, Point, Prop } from "./types";
 
-export type LessonId = "blade" | "sneak" | "guns" | "dash" | "jump" | "hook" | "light" | "doors";
+export type LessonId = "blade" | "sneak" | "guns" | "run" | "jump" | "light" | "doors";
 
 /* What the player did, in numbers. Old habits fade with every floor. */
 export type Habits = Record<LessonId, number>;
 
 export interface Notes {
   habits: Habits;
-  dashesLeft: number;
-  dashesRight: number;
   /* From the most important lesson to the least. */
   learned: LessonId[];
   /* What they knew on the last floor, and don't believe any more. */
@@ -38,9 +35,8 @@ const NO_HABITS: Habits = {
   blade: 0,
   sneak: 0,
   guns: 0,
-  dash: 0,
+  run: 0,
   jump: 0,
-  hook: 0,
   light: 0,
   doors: 0,
 };
@@ -48,8 +44,6 @@ const NO_HABITS: Habits = {
 export function createNotes(): Notes {
   return {
     habits: { ...NO_HABITS },
-    dashesLeft: 0,
-    dashesRight: 0,
     learned: [],
     crossedOut: [],
     board: [],
@@ -70,18 +64,8 @@ export function watchPlayer(game: Game, newEvents: GameEvent[], seconds: number)
     if (event.type === "swing") habits.blade++;
     if (event.type === "shoot") habits.guns++;
     if (event.type === "jump") habits.jump++;
-    if (event.type === "hookAttaches" || event.type === "hookYanks") habits.hook++;
-    if (event.type === "dash") countDash(game);
+    if (event.type === "footstep" && event.isRunning) habits.run++;
   }
-}
-
-function countDash({ notes, player }: Game) {
-  notes.habits.dash++;
-  const side = normalizeAngle(Math.atan2(player.dashY, player.dashX) - player.angle);
-  const isSideways = Math.abs(side) > 0.6 && Math.abs(side) < 2.6;
-  if (!isSideways) return;
-  if (side < 0) notes.dashesLeft++;
-  else notes.dashesRight++;
 }
 
 /* Kills that say something about how the player works. */
@@ -105,38 +89,37 @@ const count = (value: number) => Math.round(value);
 
 const LESSONS: Record<LessonId, Lesson> = {
   blade: {
-    enough: 45,
+    enough: 14,
     describe: ({ notes }) => `swings first, thinks later. ${count(notes.habits.blade)} swings`,
     plan: "step back after the first one",
     short: "swinging",
   },
   sneak: {
-    enough: 4,
+    enough: 2,
     describe: ({ notes }) => `stabbed ${count(notes.habits.sneak)} of us in the back`,
     plan: "look behind you. often",
     short: "sneaking",
   },
   guns: {
-    enough: 40,
+    enough: 12,
     describe: ({ notes }) => `points at us and makes holes. ${count(notes.habits.guns)} shots`,
     plan: "don't stand where it points",
     short: "shooting",
   },
-  dash: { enough: 25, describe: describeDashes, plan: "aim where it will be", short: "dashing" },
+  run: {
+    enough: 60,
+    describe: ({ notes }) => `runs. ${count(notes.habits.run)} steps. we can hear every one`,
+    plan: "aim where it will be",
+    short: "running",
+  },
   jump: {
-    enough: 25,
+    enough: 12,
     describe: ({ notes }) => `jumps. ${count(notes.habits.jump)} times. nobody knows why`,
     plan: "shoot when it lands",
     short: "jumping",
   },
-  hook: {
-    enough: 8,
-    describe: ({ notes }) => `flies on a network cable. ${count(notes.habits.hook)} times`,
-    plan: "cut the cable",
-    short: "cable",
-  },
   light: {
-    enough: 150,
+    enough: 120,
     describe: ({ notes }) => `afraid of the dark. ${count(notes.habits.light)} seconds of flashlight`,
     plan: "go for the light",
     short: "flashlight",
@@ -149,16 +132,6 @@ const LESSONS: Record<LessonId, Lesson> = {
   },
 };
 const ALL_LESSONS = Object.keys(LESSONS) as LessonId[];
-
-function describeDashes({ notes }: Game): string {
-  const { dashesLeft, dashesRight } = notes;
-  const total = dashesLeft + dashesRight;
-  const mostly = Math.max(dashesLeft, dashesRight);
-  const hasSide = total >= 6 && mostly / total > 0.6;
-  if (!hasSide) return `never walks. ${count(notes.habits.dash)} dashes`;
-  const side = dashesRight > dashesLeft ? "right" : "left";
-  return `dashes to the ${side}. ${count(mostly)} of ${count(total)} times`;
-}
 
 /* Between two floors. They learn one thing per floor, up to three at the same time. */
 export function holdMeeting(game: Game) {
@@ -173,8 +146,6 @@ export function holdMeeting(game: Game) {
   notes.toRead = notes.learned.length > 0 ? readAloud(game, known) : null;
 
   for (const lesson of ALL_LESSONS) notes.habits[lesson] *= NOTES.keepsPerFloor;
-  notes.dashesLeft *= NOTES.keepsPerFloor;
-  notes.dashesRight *= NOTES.keepsPerFloor;
 }
 
 const CLOSING_LINES = [

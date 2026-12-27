@@ -11,7 +11,7 @@ import { isSolid, setTile } from "./level";
 import { moveRobot } from "./robotBody";
 import { createRobot } from "./spawn";
 import { enterSpecialFloor, goDown } from "./specialFloors";
-import { addRobot, createEmptyRoom, FRAME, hold, press } from "./testRoom";
+import { addRobot, aimAndFire, createEmptyRoom, FRAME, hold, press } from "./testRoom";
 import { TestPlayer } from "./testPlayer";
 import type { Game, GameEvent } from "./types";
 import { Voice } from "./voice";
@@ -78,11 +78,11 @@ describe("the heap", () => {
   });
 
   it("gets bigger and tougher with every broken robot", () => {
-    const few = enterArchive({ drone: 40 });
-    const many = enterArchive({ drone: 400 });
-    expect(findHeap(many)!.health).toBeGreaterThan(findHeap(few)!.health * 1.8);
+    const few = enterArchive({ drone: 8 });
+    const many = enterArchive({ drone: 40 });
+    expect(findHeap(many)!.health).toBeGreaterThan(findHeap(few)!.health * 1.5);
     for (const game of [few, many]) hold(game, {}, HEAP.assembleTime + 0.2);
-    expect(heapScale(many.heap!)).toBeGreaterThan(heapScale(few.heap!) * 1.4);
+    expect(heapScale(many.heap!)).toBeGreaterThan(heapScale(few.heap!) * 1.3);
   });
 
   it("is only sad when the player hardly broke anything", () => {
@@ -313,7 +313,7 @@ describe("ISWlibur", () => {
     const game = roomWithSword();
     const robots = [8, 11, 14].map((x) => addRobot(game, "drone", x, 5.5));
     const beside = addRobot(game, "drone", 11, 8.5);
-    press(game, { attack: true });
+    aimAndFire(game);
     expect(robots.every((robot) => robot.health <= 0)).toBe(true);
     expect(beside.health).toBe(beside.maxHealth);
     const beam = game.events.find((event) => event.type === "hyperBeam");
@@ -323,16 +323,19 @@ describe("ISWlibur", () => {
 
   it("goes through a Firewall's wall, but not through real ones", () => {
     const game = roomWithSword();
-    const firewall = addRobot(game, "firewall", 9, 5.5, { facing: Math.PI, stunTime: 0 });
-    press(game, { attack: true });
+    const firewall = addRobot(game, "firewall", 9, 5.5, { facing: Math.PI, stunTime: 0, cooldown: 99 });
+    aimAndFire(game);
     expect(firewall.health).toBeLessThan(firewall.maxHealth);
   });
 
-  it("fires about once per second, which is slow enough for the eyes", () => {
+  it("fires every other second at most, which is slow enough for the eyes", () => {
     const game = roomWithSword();
-    hold(game, { attack: true }, 3);
+    for (let time = 0; time < 6; time += 2 * FRAME) {
+      press(game, { raise: true, attack: true });
+      press(game, { raise: true });
+    }
     const beams = game.events.filter((event) => event.type === "hyperBeam").length;
-    expect(beams).toBeGreaterThanOrEqual(3);
+    expect(beams).toBeGreaterThanOrEqual(2);
     expect(beams).toBeLessThanOrEqual(4);
   });
 

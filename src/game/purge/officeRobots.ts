@@ -73,13 +73,13 @@ const PROJECTOR = {
   range: 18,
   windup: 1.25,
   /* This long before it fires, the beam stops following the player. */
-  lockTime: 0.28,
+  lockTime: 0.45,
   cooldown: 2.2,
   damage: 20,
   beamRadius: 0.32,
 };
 
-/* Shows its beam first, so the player can step out of it, dash, or break the line of sight. */
+/* Shows its beam first, so the player can step out of it or break the line of sight. */
 export function updateProjector(game: Game, robot: Robot, view: View, seconds: number) {
   if (robot.windup <= 0) {
     if (!view.canSee || robot.cooldown > 0 || view.distance > PROJECTOR.range) return;
@@ -134,7 +134,7 @@ const FIREWALL = {
   cooldown: 1.7,
 };
 
-/* It turns slowly, so running or dashing around it works. */
+/* It turns slowly, so walking around it works. */
 export function turnFirewall(robot: Robot, wantedAngle: number, seconds: number) {
   const maxTurn = FIREWALL.turnSpeed * seconds;
   const turn = normalizeAngle(wantedAngle - robot.facing);

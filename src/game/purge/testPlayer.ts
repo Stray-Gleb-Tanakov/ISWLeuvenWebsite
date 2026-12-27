@@ -2,7 +2,7 @@
    what has noticed it and stabs what hasn't. About as good as someone playing for the first time. */
 
 import { entranceAt, stairDoor } from "./basement";
-import { FAN } from "./config";
+import { AMMO, FAN, PLAYER } from "./config";
 import { runCommand, terminalInReach } from "./commands";
 import { chooseUpgrade, NO_INPUT } from "./game";
 import {
@@ -34,21 +34,39 @@ import {
 import { eyesOf, lockerInReach } from "./player";
 import { robotCentre } from "./robotBody";
 import { findGenerator, isAtGenerator, isPlaceFound } from "./snowPlaces";
-import { isArena } from "./spawn";
 import { BASEMENT_DOOR, doorFront, FRONT_DOOR_INSIDE } from "./stairwell";
 import { distanceToRoad } from "./streets";
+import { canPutOnSuit, findSuitLocker, needsSuit } from "./suit";
+import { fallenInReach } from "./dayShift";
+import { whoHasFuses } from "./canteen";
+import { fightLunch, findMouth, isAtMouth, isWorthFighting, struggle } from "./testPlayerLunch";
+import { crossStoreys, placeForRider, rideToRider, stepsFromPlayer } from "./testPlayerStoreys";
+import { fuseBoxInReach, leverInReach, wingGoal } from "./wings";
+import { fightOff } from "./testPlayerDuel";
+import { dodgeIce } from "./testPlayerIce";
 import { canPullSword } from "./vault";
 import { isInBasement, isInYard } from "./indoors";
 import { placeSeenFrom } from "./seam";
-import type { Flat, Game, Input, Item, Panelki, Point, Point3, Robot, RobotKind, WeaponId } from "./types";
+import { hasRoomToRun, hideFromDialUp, stepAside } from "./testPlayerSneaks";
+import { loadGuns, pickWeapon, useWeaponOn } from "./testPlayerHands";
+import { crossDesk, isInAHurry } from "./testPlayerHelpdesk";
+import { buttonInReach } from "./helpdesk";
+import { IN_FRONT, NEXT_BUTTON } from "./helpdeskPlan";
+import { canRingCounter } from "./pickUp";
+import { isYourTurn } from "./yourTurn";
+import { breakerInReach } from "./nexus";
+import type { Flat, Game, Input, Item, Panelki, Point, Point3, Robot, RobotKind, Wreck } from "./types";
 
 const SIGHT_RANGE = 12;
 const AMBUSH_RANGE = 5;
 const REACTION_TIME = 0.25;
+/* Goals that somebody has to press [E] at. */
+const HAS_TO_BE_USED =
+  /^(next|suit|wing|locker|terminal|generator|house|flat|front|key|basement|upstairs)/;
 const TURN_SPEED = 7;
 const LOOK_SPEED = 4;
 /* It runs past these. */
-const IGNORED: RobotKind[] = ["night", "dialup"];
+const IGNORED: RobotKind[] = ["night", "ice", "dialup"];
 const ROUTE_LIFETIME = 1;
 
 interface Goal extends Point {
@@ -63,6 +81,8 @@ interface Plan {
   pitch?: number;
   /* What to aim at, up or down. */
   target?: Robot;
+  /* It's jumping over a hole on purpose. */
+  isJumping?: boolean;
 }
 
 export class TestPlayer {
@@ -76,6 +96,7 @@ export class TestPlayer {
   private movedAt = 0;
   private insistsUntil = 0;
   private insistsOn = 0;
+  private timesStuck = -1;
   /* Supplies on a ridge that it can only come down from. */
   private readonly outOfReach = new Set<string>();
 
@@ -92,16 +113,20 @@ export class TestPlayer {
       return input;
     }
 
+    if (game.rope.hanging) return { ...input, forward: 1 };
+    if (game.grab || game.wrapped || game.stuckToIce) {
+      struggle(game, input);
+      return input;
+    }
     /* It has nothing to say to anybody. */
     if (game.panelki?.intercom) closeIntercom(game);
     if (canGoHome(game)) input.use = !game.heldButtons.use;
     if (canPullSword(game)) input.use = !game.heldButtons.use;
     const { player, level } = game;
-    /* Against OFF the flashlight only gets in the way. */
-    if (game.special === "duel" && player.torchOn) input.torch = !game.heldButtons.torch;
     const isOverVoid = !player.isOnGround && isVoid(level, player.x, player.y);
     const isFalling = isOverVoid && !game.shaft;
-    const plan = isFalling ? climbOut(game, input) : this.makePlan(game, input);
+    const storeyStep = crossStoreys(game, input, this.routeSteps) ?? crossDesk(game, input, this.routeSteps);
+    const plan = storeyStep ?? (isFalling ? steerBack(game) : this.makePlan(game, input));
     this.applyPlan(game, input, plan, seconds);
     return input;
   }
@@ -110,25 +135,27 @@ export class TestPlayer {
     const { player } = game;
     const nexus = game.robots.find((robot) => robot.kind === "nexus");
     if (nexus?.action === "down") return this.patNexus(game, input, nexus);
+    if (nexus) return this.sneakToBreaker(game, input, nexus);
 
-    const visible = visibleRobots(game);
+    const visible = visibleRobots(game).filter((robot) => isWorthFighting(game, robot));
     const enemy = visible.find((robot) => robot.awareness === "hunting");
     const victim = visible.find((robot) => {
       /* Those are under the snow, where nobody can hit them. */
-      if (robot.kind === "auger") return false;
+      if (robot.kind === "auger" || robot.kind === "lunch") return false;
       return distanceBetween(robot, player) < AMBUSH_RANGE && stepsTo(game, robot) < Infinity;
     });
     if (!enemy) this.enemySeenAt = null;
 
-    const needsRest = isArena(game) && player.health < 50;
-    if (enemy) {
-      const plan = this.fight(game, input, enemy);
-      const supplies = needsRest ? this.explore(game, input, nexus) : null;
-      if (supplies?.walkAngle != null) plan.walkAngle = supplies.walkAngle;
-      return plan;
-    }
+    const aside = stepAside(game, input) ?? fightOff(game, input);
+    if (aside) return aside;
+    /* Whoever has their teeth in it comes first. */
+    const isUrgent = enemy && distanceBetween(enemy, player) < 1.6;
+    const dodge = isUrgent ? null : dodgeIce(game, input, this.routeSteps) ?? hideFromDialUp(game, input);
+    if (dodge) return dodge;
+    if (enemy) return this.fight(game, input, enemy);
     if (victim) return this.ambush(game, input, victim);
-    return this.explore(game, input, nexus);
+    loadGuns(game, input);
+    return this.explore(game, input);
   }
 
   private applyPlan(game: Game, input: Input, plan: Plan, seconds: number) {
@@ -144,9 +171,17 @@ export class TestPlayer {
     input.look = Math.max(-maxLook, Math.min(maxLook, pitch - player.pitch));
     if (plan.walkAngle === null) return;
 
+    if (plan.isJumping) {
+      input.forward = 1;
+      return;
+    }
     const walkAngle = avoidRoad(game, avoidVoid(game, leanAgainstWind(game, this.makeUpMind(game, plan.walkAngle))));
     if (surfaceAt(game.level, player.x, player.y) === "ice") input.crouch = true;
-    if (!canDash(game, walkAngle)) input.dash = false;
+    if (isInAHurry(game) || hasRoomToRun(game)) input.run = true;
+    hideLight(game, input);
+    /* It can't see anybody. */
+    const isListening = ({ kind, x, y }: Robot) => kind === "dialup" && distanceBetween(player, { x, y }) < 7;
+    if (!input.run && game.robots.some(isListening)) input.crouch = true;
     if (isWindAhead(game, walkAngle)) return;
     const relativeAngle = walkAngle - player.angle;
     input.forward = Math.cos(relativeAngle);
@@ -163,8 +198,38 @@ export class TestPlayer {
     if (time - this.movedAt < 2.5) return angle;
     this.movedAt = time;
     this.insistsUntil = time + 0.8;
-    this.insistsOn = angle;
-    return angle;
+    this.timesStuck++;
+    /* First straight on, then around whatever it is, from both sides. */
+    this.insistsOn = angle + [0, 1.2, -1.2][this.timesStuck % 3];
+    return this.insistsOn;
+  }
+
+  /* Never faster than it can be quiet, and out of the way as soon as he growls. */
+  private sneakToBreaker(game: Game, input: Input, nexus: Robot): Plan {
+    const { player } = game;
+    const breakers = game.props.filter(({ kind, openedAt }) => kind === "breaker" && openedAt === undefined);
+    const inFront = breakers.map(({ x, y, angle = 0 }) => ({
+      x: x + Math.cos(angle) * 0.6,
+      y: y + Math.sin(angle) * 0.6,
+    }));
+    const goal = inFront.sort((first, second) => stepsTo(game, first) - stepsTo(game, second))[0];
+    const isComing = nexus.action === "crouch" || nexus.action === "charge";
+    const distance = distanceBetween(player, nexus);
+    if (isComing && distance < 9) {
+      input.run = true;
+      if (player.sitCooldown <= 0 && nexus.action === "crouch") input.sit = !game.heldButtons.sit;
+      const aside = angleTo(nexus, player) + Math.PI / 2;
+      return { walkAngle: aside, lookAngle: aside };
+    }
+    input.crouch = true;
+    if (!goal) return { walkAngle: null, lookAngle: null };
+    if (breakerInReach(game)) input.use = !game.heldButtons.use;
+    const isThere = distanceBetween(goal, player) < 0.5;
+    const wall = breakers.find(({ x, y }) => distanceBetween({ x, y }, goal) < 0.7)!;
+    return {
+      walkAngle: isThere ? null : this.walkTo(game, goal),
+      lookAngle: isThere ? angleTo(player, wall) : angleTo(player, goal),
+    };
   }
 
   private patNexus(game: Game, input: Input, nexus: Robot): Plan {
@@ -177,77 +242,105 @@ export class TestPlayer {
   private fight(game: Game, input: Input, enemy: Robot): Plan {
     const { player } = game;
     this.enemySeenAt ??= game.time;
-    const place = placeSeenFrom(game.level.seam, player, enemy);
+    const place = placeSeenFrom(game.level, player, enemy);
     const distance = distanceBetween(player, place);
     const angle = angleTo(player, place);
-    const weapon = pickWeapon(game, distance);
+    if (enemy.kind === "lunch") {
+      if (player.health < 40 && player.sudoReady) input.sudo = true;
+      return { walkAngle: fightLunch(game, input, enemy), lookAngle: angle, target: enemy };
+    }
+    const weapon = enemy.kind === "copy" ? "cutter" : pickWeapon(game, distance);
     const isMelee = weapon === "cutter";
-    input.weapon = weapon;
-
     const hasReacted = game.time - this.enemySeenAt > REACTION_TIME;
-    const isAiming = angleDifference(angle, player.angle) < (isMelee ? 0.4 : 0.12);
-    const isInRange = !isMelee || distance < 2.1;
-    input.attack = hasReacted && isAiming && isInRange;
+    const isAiming = angleDifference(angle, player.angle) < (isMelee ? 0.4 : 0.09);
+    useWeaponOn(game, input, weapon, distance, hasReacted && isAiming);
 
     if (player.health < 35 && player.sudoReady) input.sudo = true;
-    if (isArena(game) && player.sitCooldown <= 0 && player.health < 60) input.sit = true;
 
     const isCharging = enemy.action === "charge";
     const isAboutToExplode = enemy.kind === "sweeper" && enemy.windup > 0;
     if ((isCharging || isAboutToExplode) && distance < 4) {
-      input.dash = !game.heldButtons.dash;
       return { walkAngle: angle + Math.PI / 2, lookAngle: angle, target: enemy };
     }
-    /* A dash into a Firewall goes through its wall. */
-    const isBlocked = enemy.shield > 0 && distance < 2.4;
-    if (isBlocked) {
-      input.weapon = "cutter";
-      input.dash = !game.heldButtons.dash;
-      return { walkAngle: angle, lookAngle: angle, target: enemy };
-    }
-    const walkAngle = combatAngle(game, enemy, angle, isMelee);
+    /* Nobody hits anything while they walk around. */
+    const isAtItsFeet = (enemy.kind === "crawler" || enemy.kind === "mouse") && distance < 1.2;
+    const isStandingStill = isAtItsFeet || (!isMelee && distance > 1.4);
+    const walkAngle = isStandingStill ? null : combatAngle(game, enemy, angle, isMelee);
     return { walkAngle, lookAngle: angle, target: enemy };
   }
 
   private ambush(game: Game, input: Input, victim: Robot): Plan {
     const { player } = game;
-    const angle = angleTo(player, placeSeenFrom(game.level.seam, player, victim));
+    const angle = angleTo(player, placeSeenFrom(game.level, player, victim));
     const isAiming = angleDifference(angle, player.angle) < 0.5;
-    input.weapon = "cutter";
     input.crouch = true;
-    input.attack = isAiming && distanceBetween(player, victim) < 1.7;
+    useWeaponOn(game, input, "cutter", distanceBetween(player, victim), isAiming);
     return { walkAngle: this.walkTo(game, victim), lookAngle: angle, target: victim };
   }
 
-  private explore(game: Game, input: Input, nexus: Robot | undefined): Plan {
+  private explore(game: Game, input: Input): Plan {
     const { player } = game;
     const overTheRoad = nextStepOverTheRoad(game);
     if (overTheRoad) {
       const angle = angleTo(player, overTheRoad);
       return { walkAngle: angle, lookAngle: angle };
     }
-    const goal = this.pickGoal(game);
-    if (!goal) {
-      const angle = nexus ? this.walkTo(game, nexus) : null;
-      return { walkAngle: angle, lookAngle: angle };
+    const mouth = findMouth(game, (point) => stepsTo(game, point));
+    if (mouth) {
+      const isThere = isAtMouth(game);
+      input.use = isThere;
+      const walkAngle = isThere ? null : this.walkTo(game, mouth);
+      return { walkAngle, lookAngle: angleTo(player, mouth) };
     }
+    const body = this.findBody(game);
+    if (body) {
+      const isThere = fallenInReach(game) !== null;
+      input.use = isThere;
+      const walkAngle = isThere ? null : this.walkTo(game, body);
+      return { walkAngle, lookAngle: angleTo(player, body) };
+    }
+    const goal = this.pickGoal(game);
+    if (!goal) return { walkAngle: null, lookAngle: null };
 
     this.goalId = goal.id;
+    const isAtShaft = goal.id === "rider" && distanceBetween(goal, player) < 0.7;
+    if (isAtShaft) return rideToRider(game);
     const walkAngle = this.walkTo(game, goal);
     if (walkAngle === null && goal.id.startsWith("item")) this.outOfReach.add(goal.id);
-    const isFurniture = /^(locker|terminal|generator|house|flat|front|key|basement|upstairs)/.test(goal.id);
+    const island = walkAngle === null ? jumpFromIsland(game, input) : null;
+    if (island) return island;
+    const isFurniture = HAS_TO_BE_USED.test(goal.id);
     const isThere = isFurniture && distanceBetween(goal, player) < 1.3;
     if (!isThere) return { walkAngle, lookAngle: walkAngle };
     const canUseIt =
-      lockerInReach(game) || terminalInReach(game) || isAtGenerator(game) || canUseInPanelki(game, goal.id);
+      canPutOnSuit(game) ||
+      leverInReach(game) ||
+      fuseBoxInReach(game) ||
+      lockerInReach(game) ||
+      terminalInReach(game) ||
+      isAtGenerator(game) ||
+      buttonInReach(game) ||
+      canRingCounter(game) ||
+      canUseInPanelki(game, goal.id);
     if (canUseIt) input.use = !game.heldButtons.use;
     return { walkAngle, lookAngle: angleTo(player, goal) };
+  }
+
+  /* One of the Day Shift that would get up again, and isn't far away. */
+  private findBody(game: Game): Wreck | null {
+    const isWorthIt = (wreck: Wreck) => {
+      const isOnTable = surfaceAt(game.level, wreck.x, wreck.y) === "table";
+      return wreck.fallen && !wreck.isStill && !isOnTable && stepsTo(game, wreck) < 9;
+    };
+    return game.wrecks.find(isWorthIt) ?? null;
   }
 
   /* Supplies first, then lockers, then fuses, then a terminal if a fuse is behind a metal door, then
      the lift. Sticks with its last choice. */
   private pickGoal(game: Game): Goal | null {
     if (game.morning) return { ...HOME, id: "home" };
+    if (game.helpdesk?.answer && !game.helpdesk.answer.isDone) return { ...IN_FRONT, id: "next counter" };
+    if (isYourTurn(game)) return { ...NEXT_BUTTON, id: "next" };
     const { vault } = game;
     if (vault?.state === "open" && vault.hasSword) return { ...vault.sword, id: "sword" };
 
@@ -263,6 +356,8 @@ export class TestPlayer {
       .map(itemGoal);
 
     const terminals = closedDoors(game.level).length > 0 ? game.terminals : [];
+    const wiredGoal = wingGoal(game);
+    const wing = wiredGoal ? [{ ...wiredGoal.place, id: `wing ${wiredGoal.text}` }] : [];
     const switches = terminals
       .filter((terminal) => stepsTo(game, terminal) < Infinity)
       .map(({ x, y }) => ({ x, y, id: `terminal ${x},${y}` }));
@@ -284,7 +379,11 @@ export class TestPlayer {
     /* ISW-Chan may have shut a door on the way to the lift. */
     const lift = { x: game.exit.x + 0.5, y: game.exit.y + 0.5 };
     const canGetToLift = game.liftPowered && stepsTo(game, lift) < Infinity;
-    const goalLists = [supplies, lockers, fuses, canGetToLift ? [] : switches, engines];
+    const reachable = whoHasFuses(game).filter((guest) => stepsTo(game, guest) < Infinity);
+    const guests = reachable.map(({ x, y }) => ({ x, y, id: "somebody with a fuse" }));
+    const rider = placeForRider(game);
+    if (rider) guests.push({ ...rider, id: "rider" });
+    const goalLists = [supplies, lockers, fuses, wing, guests, canGetToLift ? [] : switches, engines];
     const current = goalLists.flat().find((goal) => goal.id === this.goalId);
     if (current && !current.id.startsWith("terminal")) return current;
 
@@ -297,6 +396,8 @@ export class TestPlayer {
     if (isBelowWrongHouse) return { ...stairDoor(entranceAt(game.player.x)), id: "upstairs" };
     if (!game.liftPowered && game.special !== "quiet") return null;
     /* Into the storm, along the pipe. */
+    const suitLocker = needsSuit(game) ? findSuitLocker(game) : null;
+    if (suitLocker) return { x: suitLocker.x, y: suitLocker.y, id: "suit" };
     if (game.special === "snow") return { x: game.exit.x + 9.5, y: game.exit.y + 1.5, id: "lift" };
     return { ...lift, id: "lift" };
   }
@@ -324,7 +425,7 @@ export class TestPlayer {
 /* On the half landing a robot can be right in front of the player, and far away on the map. */
 function centreSeenBy({ level, player }: Game, robot: Robot): Point3 {
   const centre = robotCentre(robot);
-  return { ...centre, ...placeSeenFrom(level.seam, player, centre) };
+  return { ...centre, ...placeSeenFrom(level, player, centre) };
 }
 
 /* From the storm to the courtyard: up the heap of snow, over the pipe, and down on the other side. Null when
@@ -424,10 +525,6 @@ function avoidVoid(game: Game, angle: number): number {
   return angle + (turn ?? 0);
 }
 
-function canDash(game: Game, angle: number): boolean {
-  return [1, 2, 3, 4].every((distance) => !isVoidAhead(game, angle, distance));
-}
-
 /* Crossing takes about this long. */
 const CROSSING_TIME = 1.6;
 
@@ -441,7 +538,7 @@ function ventilatorsAt(game: Game, x: number, y: number): SideFan[] {
 /* Waits in front of a ventilator until it has blown. Once it's on the way it keeps going. */
 function isWindAhead(game: Game, angle: number): boolean {
   const { player, time } = game;
-  if (ventilatorsAt(game, player.x, player.y).length > 0) return false;
+  if (time < game.fansOffUntil || ventilatorsAt(game, player.x, player.y).length > 0) return false;
   const aheadX = player.x + Math.cos(angle) * 0.9;
   const aheadY = player.y + Math.sin(angle) * 0.9;
   const [fan] = ventilatorsAt(game, aheadX, aheadY);
@@ -462,18 +559,19 @@ function leanAgainstWind(game: Game, angle: number): number {
   return Math.atan2(y, x);
 }
 
-/* Hooks the edge it fell from. When it is still above that edge, steering back is enough. */
-function climbOut(game: Game, input: Input): Plan {
-  const { player, lastSafePlace } = game;
-  const eyes = eyesOf(player);
-  const angle = angleTo(player, lastSafePlace);
-  if (player.z > lastSafePlace.z) return { walkAngle: angle, lookAngle: angle };
+/* ROOT only finds whoever has a light. */
+function hideLight({ player, robots, special, heldButtons }: Game, input: Input) {
+  if (special !== null) return;
+  const isComing = robots.some((robot) => {
+    return robot.growth && robot.growth.state !== "basking" && distanceBetween(player, robot) < 11;
+  });
+  if (isComing === player.torchOn) input.torch = !heldButtons.torch;
+}
 
-  const pitch = slopeTo(eyes, { ...lastSafePlace, z: lastSafePlace.z - 0.15 });
-  const isTurned = angleDifference(angle, player.angle) < 0.1;
-  const isAiming = isTurned && Math.abs(pitch - player.pitch) < 0.1;
-  input.hook = player.hook !== null || (isAiming && player.hookCooldown <= 0);
-  return { walkAngle: null, lookAngle: angle, pitch };
+/* As long as it's still above the edge it fell from. */
+function steerBack({ player, lastSafePlace }: Game): Plan {
+  const angle = angleTo(player, lastSafePlace);
+  return { walkAngle: angle, lookAngle: angle };
 }
 
 function visibleRobots(game: Game): Robot[] {
@@ -482,24 +580,16 @@ function visibleRobots(game: Game): Robot[] {
     .filter((robot) => robot.health > 0 && !IGNORED.includes(robot.kind))
     .filter((robot) => distanceBetween(player, robot) < SIGHT_RANGE)
     .filter((robot) => hasLineOfSight(level, eyesOf(player), robotCentre(robot)))
+    /* On top of a cliff, or right under the floor. */
+    .filter((robot) => Math.abs(slopeTo(eyesOf(player), robotCentre(robot))) < PLAYER.maxPitch * 0.9)
     .sort((first, second) => distanceBetween(player, first) - distanceBetween(player, second));
-}
-
-function pickWeapon(game: Game, distance: number): WeaponId {
-  const { ammo, weapons } = game.player;
-  if (weapons.includes("iswlibur")) return "iswlibur";
-  if (ammo.toner > 0 && distance < 5) return "shredder";
-  if (ammo.pings > 0 && distance > 3) return "ping";
-  if (ammo.staples > 0 && distance > 1.7) return "stapler";
-  return "cutter";
 }
 
 /* Keeps the right distance for the weapon, and changes sides now and then. */
 function combatAngle(game: Game, enemy: Robot, angle: number, isMelee: boolean): number {
   const side = Math.floor(game.time / 1.4) % 2 === 0 ? -1 : 1;
   const distance = distanceBetween(game.player, enemy);
-  const gunDistance = enemy.kind === "nexus" ? 6 : 4;
-  const wantedDistance = isMelee ? 1.2 : gunDistance;
+  const wantedDistance = isMelee ? 1.2 : 4;
   const slack = isMelee ? 0.4 : 3;
   if (distance < wantedDistance) return angle + Math.PI + side * 0.9;
   if (distance > wantedDistance + slack) return angle + side * 0.4;
@@ -511,10 +601,31 @@ function itemGoal(item: Item): Goal {
 }
 
 /* The test player never jumps, so anything on a table or a crate is out of reach. */
+/* On top of a pillar over the void, where no route leads away from. It runs and jumps to the closest floor. */
+function jumpFromIsland(game: Game, input: Input): Plan | null {
+  const { level, player } = game;
+  if (surfaceAt(level, player.x, player.y) !== "platform") return null;
+  let closest: Point | null = null;
+  for (let y = Math.floor(player.y) - 3; y <= player.y + 3; y++) {
+    for (let x = Math.floor(player.x) - 3; x <= player.x + 3; x++) {
+      const place = { x: x + 0.5, y: y + 0.5 };
+      if (!isWalkingSurface(surfaceAt(level, x, y))) continue;
+      if (!closest || distanceBetween(place, player) < distanceBetween(closest, player)) closest = place;
+    }
+  }
+  if (!closest) return null;
+  const angle = angleTo(player, closest);
+  const isLookingThere = angleDifference(angle, player.angle) < 0.15;
+  input.run = isLookingThere;
+  input.jump = isLookingThere && !game.heldButtons.jump;
+  return { walkAngle: angle, lookAngle: angle, isJumping: isLookingThere };
+}
+
 function stepsTo(game: Game, target: Point): number {
   const surface = surfaceAt(game.level, target.x, target.y);
   if (!isWalkingSurface(surface)) return Infinity;
-  const steps = stepsAt(game.level, game.stepsToPlayer, target);
+  const route = game.level.links.length > 0 ? stepsFromPlayer(game) : game.stepsToPlayer;
+  const steps = stepsAt(game.level, route, target);
   return steps < 0 ? Infinity : steps;
 }
 
@@ -530,6 +641,6 @@ function isWorthFetching(game: Game, item: Item): boolean {
     case "plate":
       return player.plate < 60 && steps < 12;
     default:
-      return player.ammo[item.kind] < 12 && steps < 12;
+      return player.ammo[item.kind] < AMMO[item.kind].max && steps < 12;
   }
 }

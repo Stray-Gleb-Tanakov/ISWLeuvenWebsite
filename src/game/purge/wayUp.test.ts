@@ -2,7 +2,6 @@
 
 import { describe, expect, it } from "vitest";
 import { FLOOR_COUNT, NEXUS_FLOOR, WAY_UP } from "./config";
-import { damageRobot } from "./damage";
 import { createGame, updateGame } from "./game";
 import { countStepsTo, distanceBetween, stepsAt } from "./geometry";
 import { floorAt } from "./level";
@@ -10,7 +9,8 @@ import { canGoBack, canGoHome, canRing, DOORBELL, HOME } from "./morning";
 import { answerPhone } from "./phones";
 import { createRobot } from "./spawn";
 import { enterSpecialFloor, goDown } from "./specialFloors";
-import { FRAME, hold, press, THROUGH_THE_DOOR } from "./testRoom";
+import { HELPDESK_FLOOR } from "./helpdeskConfig";
+import { decideAboutNexus, FRAME, hold, press, switchOffNexus, THROUGH_THE_DOOR } from "./testRoom";
 import { TestPlayer } from "./testPlayer";
 import type { Game, GameEvent } from "./types";
 import { Voice } from "./voice";
@@ -23,11 +23,8 @@ const happened = (game: Game, type: GameEvent["type"]) =>
 /* Knocks NEXUS down and decides what happens to him. */
 function beatNexus(spare: boolean, seed = 3): Game {
   const game = createGame(seed, NEXUS_FLOOR);
-  const nexus = game.robots[0];
-  damageRobot(game, nexus, 99999, "ping", game.player);
-  Object.assign(game.player, { x: nexus.x, y: nexus.y + 1.5 });
-  press(game, {});
-  press(game, { use: spare, attack: !spare });
+  switchOffNexus(game);
+  decideAboutNexus(game, spare);
   return game;
 }
 
@@ -93,7 +90,9 @@ describe("a floor on the way up", () => {
         expect(distanceBetween(game.player, { x: exit.x + 0.5, y: exit.y + 0.5 })).toBeLessThan(0.1);
         expect(game.exit).toEqual({ x: Math.floor(entrance.x), y: Math.floor(entrance.y) });
         const steps = countStepsTo(game.level, entrance);
-        expect(stepsAt(game.level, steps, game.player)).toBeGreaterThan(5);
+        /* On the helpdesk they are side by side, but there somebody has to ring first. */
+        const isFar = floor !== HELPDESK_FLOOR;
+        expect(stepsAt(game.level, steps, game.player)).toBeGreaterThan(isFar ? 5 : 2);
       }
     }
   });
@@ -184,10 +183,10 @@ describe("NEXUS on the player's side", () => {
     game.player.health = 1_000_000;
     const { player } = game;
     const dog = game.wayUp!.dog!;
-    const robot = createRobot(game, "drone", { x: player.x - 1.2, y: player.y }, "hunting");
+    const robot = createRobot(game, "drone", { x: player.x + 1.2, y: player.y }, "hunting");
     robot.stunTime = 99;
     game.robots.push(robot);
-    hold(game, {}, 3);
+    hold(game, {}, 5);
     expect(robot.health).toBeLessThanOrEqual(0);
     expect(distanceBetween(dog, player)).toBeLessThan(4);
   });

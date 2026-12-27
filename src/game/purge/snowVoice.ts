@@ -79,7 +79,10 @@ const ROBOTS: Partial<Record<RobotKind, string>> = {
   kettle: "is something whistling?",
   radiator: "okay. that radiator just stood up.",
 };
-const STAIRS = ["it's not warm in here either. but there's no wind.", "same stairs. same smell. am i in a different house?"];
+const STAIRS = [
+  "it's not warm in here either. but there's no wind.",
+  "same stairs. same smell. am i in a different house?",
+];
 const CORD = ["come on.", "come ON."];
 
 /* The cage with a name on it isn't the name of somebody who is new here. */
@@ -138,6 +141,8 @@ export class SnowVoice {
         return event.isNewHere
           ? "there's letters sticking out of this one. weeks of them."
           : "that's my name on the door. there's another one under it. i can't read it.";
+      case "soupSmelled":
+        return "it smells like soup here. ...i haven't eaten since when.";
       case "visitorsCome":
         return "the door downstairs. somebody's coming up.";
       case "intercomSilent":

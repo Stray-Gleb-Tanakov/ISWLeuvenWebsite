@@ -1,13 +1,10 @@
 /* What the streets look like: the road, the kiosk, the dark houses on the other side, and the cars. */
 
 import { streetOf } from "./cars";
-import { angleTo, normalizeAngle } from "./geometry";
-import { floorAt } from "./level";
 import { isOnDigit } from "./pixelDigits";
-import type { SpriteOptions } from "./sceneSprites";
 import type { Color } from "./screen";
 import { across, ROAD_WIDTH, STREETS, streetAt } from "./streets";
-import type { Car, Game } from "./types";
+import type { Car } from "./types";
 import { hashTile, plain, SNOW, type Paint } from "./walls";
 import { FLATS } from "./specialConfig";
 
@@ -95,71 +92,8 @@ export function paintKiosk(tileX: number, isFront: boolean, across: number, belo
 
 /* ---------- cars ---------- */
 
-/* Without anybody behind the wheel. */
-const SIDE = [
-  "            %%%%%%%%%%%%%%%             ",
-  "           %kkkkkkk%kkkkkkk%            ",
-  "          %kkkkkkkk%kkkkkkkk%           ",
-  "         %kkkkkkkkk%kkkkkkkkk%          ",
-  " %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% ",
-  "%######################################@",
-  "rr####################################ee",
-  "rr########ww########ww################ee",
-  "%######################################@",
-  "%###kkkkkk####################kkkkkk###@",
-  "@@@kkkkkkkk@@@@@@@@@@@@@@@@@@kkkkkkkk@@@",
-  "   kkkwwkkk                  kkkwwkkk   ",
-  "   kkkwwkkk                  kkkwwkkk   ",
-  "    kkkkkk                    kkkkkk    ",
-];
-const SIDE_LEFT = SIDE.map((row) => [...row].reverse().join(""));
-const FRONT = [
-  "    %%%%%%%%%%%%    ",
-  "   %kkkkkkkkkkkk%   ",
-  "   %kkkkkkkkkkkk%   ",
-  "  %kkkkkkkkkkkkkk%  ",
-  " %%%%%%%%%%%%%%%%%% ",
-  "%##################@",
-  "%eeee###kkkk###eeee@",
-  "%eeee###kkkk###eeee@",
-  "%eeee###kkkk###eeee@",
-  "%##################@",
-  "%wwwwwwwwwwwwwwwwww@",
-  "@@@@@@@@@@@@@@@@@@@@",
-  " kkkk          kkkk ",
-  " kkkk          kkkk ",
-];
-const BACK = FRONT.map((row) => row.replace(/e/g, "r").replace("kkkk###r", "wwww###r"));
-const COLORS: Color[] = [
-  [168, 54, 48],
-  [110, 148, 176],
-  [206, 170, 82],
-  [204, 206, 200],
-  [84, 122, 92],
-];
-const LENGTH = 1.75;
-const WIDTH = 0.76;
-const HEIGHT = 0.54;
-
-export function carSprite(game: Game, car: Car): SpriteOptions {
-  const drivingAngle = streetOf(car).isHorizontal
-    ? Math.acos(car.direction)
-    : (car.direction * Math.PI) / 2;
-  /* 0 when it drives away from the player, PI when it comes straight at them. */
-  const angle = normalizeAngle(drivingAngle - angleTo(game.player, car));
-  const sideways = Math.abs(Math.sin(angle));
-  const isSide = sideways > 0.5;
-  const isLeaving = Math.cos(angle) > 0;
-  const end = isLeaving ? BACK : FRONT;
-  const side = angle > 0 ? SIDE : SIDE_LEFT;
-  return {
-    rows: isSide ? side : end,
-    color: COLORS[car.color],
-    width: isSide ? WIDTH + (LENGTH - WIDTH) * sideways : WIDTH + sideways * 0.4,
-    height: HEIGHT,
-    bottom: floorAt(game.level, car.x, car.y),
-    lamps: 1.3,
-    minLight: 0.4,
-    mostFog: 0.6,
-  };
+/* The way a car drives, as an angle. */
+export function drivingAngle(car: Car): number {
+  return streetOf(car).isHorizontal ? Math.acos(car.direction) : (car.direction * Math.PI) / 2;
 }
+

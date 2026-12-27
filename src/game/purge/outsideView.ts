@@ -111,7 +111,6 @@ export function courtyardOf(game: Game, camera: Camera): Game {
     player: { ...game.player, x: camera.x, y: camera.y, z: camera.z, size: 1, torchOn: false },
     intern: null,
     shots: [],
-    blade: null,
     passage: null,
   };
 }
@@ -168,7 +167,7 @@ export function screenOutside(): Screen {
 }
 
 /* The distance of the glass stays, so things in the room are still in front of it. */
-export function copyThroughGlass(from: Screen, to: Screen, { cells }: Pane) {
+export function copyThroughGlass(from: Screen, to: Screen, { cells }: Pick<Pane, "cells">) {
   const behindGlass = (color: number) => {
     const [red, green, blue] = unpackColor(color);
     return packColor(red * GLASS_SHARE + DIRT, green * GLASS_SHARE + DIRT, blue * GLASS_SHARE + DIRT);

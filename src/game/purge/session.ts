@@ -1,17 +1,24 @@
 /* One run of the game: moves it on in fixed steps, and collects what the screen has to show. */
 
 import { TERMINAL } from "./config";
+import { keepDiary } from "./diary";
 import { Effects } from "./effects";
 import { updateGame } from "./game";
+import { HEAVY_HIT } from "./handlingConfig";
 import { playEventSounds } from "./sounds";
-import type { Game, GameEvent, HitMethod, Input, LastEnding } from "./types";
+import type { Game, GameEvent, Input, LastEnding } from "./types";
 import { Voice } from "./voice";
 
 const STEP_SECONDS = 1 / 60;
 const MAX_STEPS_PER_FRAME = 6;
 /* A hard hit stops the picture for a moment, which makes it feel heavier. */
-const IMPACT_PAUSE = 0.045;
-const HEAVY_HITS: HitMethod[] = ["blade", "backstab", "lunge", "shred"];
+/* Everything stands still for a moment when something heavy hits, so that it can be felt. In seconds. */
+function pauseAfter(event: GameEvent): number {
+  if (event.type === "reflect") return 0.06;
+  if (event.type !== "robotHit") return 0;
+  if (event.damage >= HEAVY_HIT) return 0.09;
+  return event.damage >= 45 ? 0.045 : 0;
+}
 
 export interface SessionUpdate {
   events: GameEvent[];
@@ -73,10 +80,10 @@ export class Session {
     const { game } = this;
     this.effects.react(game.events);
     playEventSounds(game);
+    keepDiary(game);
     for (const event of game.events) {
       update.line = this.voice.react(game, event) ?? update.line;
-      const isHeavyKill = event.type === "robotKilled" && HEAVY_HITS.includes(event.method);
-      if (isHeavyKill || event.type === "reflect") this.pauseLeft = IMPACT_PAUSE;
+      this.pauseLeft = Math.max(this.pauseLeft, pauseAfter(event));
     }
     update.events.push(...game.events);
     game.events = [];

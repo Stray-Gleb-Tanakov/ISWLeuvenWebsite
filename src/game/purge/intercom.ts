@@ -4,6 +4,7 @@
 import { FRONT_ANGLES } from "./blocks";
 import { DOORS_PER_STAIRWELL, DOORS_PER_STOREY, entranceOf, flatAt, houseOf } from "./flats";
 import { angleDifference, angleTo, distanceBetween } from "./geometry";
+import { letSomebodyOpen } from "./hosts";
 import { ORDINALS } from "./neighbours";
 import { stairwellInReach } from "./panelki";
 import type { Flat, Game, Point } from "./types";
@@ -37,6 +38,7 @@ const ANSWERS_OF: Record<string, string> = {
   post: "is it the post? put it through the slot. i'll wait here.",
   party: "the party's upstairs. everybody's upstairs. i'm not.",
   crossword: "six letters! 'rings, but isn't a phone.' ...oh. OH. thank you.",
+  soup: "it's only soup. ...no. it's not done. it's never done.",
   phoneCall: "yes. hello. this is VERY important. go on, say something. anything.",
   dog: "woof. ...that was me. he's asleep.",
   lap: "can't. cat.",
@@ -94,6 +96,7 @@ export function intercomInReach(game: Game): number | null {
 }
 
 export function openIntercom(game: Game, stairwell: number) {
+  letSomebodyOpen(game.panelki!, stairwell);
   game.panelki!.intercom = { stairwell, call: null };
   game.events.push({ type: "intercomOpens" });
 }

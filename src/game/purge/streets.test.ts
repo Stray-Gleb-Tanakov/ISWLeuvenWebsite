@@ -122,7 +122,7 @@ describe("the streets", () => {
       const game = enterCourtyard(seed);
       game.panelki!.nextCarAt = STREETS.map(() => Infinity);
       placePlayer(game, { x: 56, y: SOUTH_STREET.start - 2 }, Math.PI / 2);
-      hold(game, { forward: 1 }, 1.9);
+      hold(game, { forward: 1, run: true }, 2.8);
       const isAcross = game.player.y > SOUTH_STREET.start + 5;
       if (game.status === "playing" && isAcross) survived++;
     }

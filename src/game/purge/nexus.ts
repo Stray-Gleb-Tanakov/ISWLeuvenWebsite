@@ -1,33 +1,85 @@
-/* NEXUS, the boss: a guard dog. He stalks the player, then picks one of three attacks. Telling him to
-   sit works for a moment, and a charge into a wall leaves him dazed. */
+/* NEXUS, the guard dog. He has been alone in the dark for seven years, he can't see any more, and he hears
+   everything. Nobody can break him: he's as big as a car. But he runs on power, and the four breakers are on
+   the walls of his chamber. Every one of them is loud, and with every one of them a fan stops, so it gets
+   quieter, and he hears better.
 
-import { NEXUS, ROBOTS, TURN } from "./config";
+   When all four are out he lies down. What happens then is up to the player. */
+
+import { makeNoise } from "./awareness";
+import { hurtInternNear } from "./intern";
+import { NEXUS, ROBOTS } from "./config";
 import { damagePlayer, pushPlayer } from "./damage";
-import { angleTo, distanceBetween, hasLineOfSight, slopeTo } from "./geometry";
-import { chestOf } from "./player";
+import { angleTo, canReach, distanceBetween, hasLineOfSight, normalizeAngle } from "./geometry";
+import { isSolid } from "./level";
 import { moveRobot, robotCentre } from "./robotBody";
-import type { Game, NexusAction, Robot } from "./types";
+import type { Game, NexusAction, Point, Prop, Robot } from "./types";
 
-export function updateNexus(game: Game, nexus: Robot, seconds: number) {
-  nexus.actionTime -= seconds;
-  nexus.cooldown -= seconds;
-  switch (nexus.action) {
-    case "down":
-      return;
-    case "sit":
-    case "dazed":
-      if (nexus.actionTime <= 0) startAction(nexus, "stalk", 1);
-      return;
-    case "stalk":
-      return stalk(game, nexus, seconds);
-    case "crouch":
-      return crouch(game, nexus);
-    case "charge":
-      return charge(game, nexus, seconds);
-    case "ring":
-    case "spray":
-      return bark(game, nexus, seconds);
+/* ---------- the breakers ---------- */
+
+const breakersIn = ({ props }: Pick<Game, "props">): Prop[] => props.filter(({ kind }) => kind === "breaker");
+const isOut = ({ openedAt }: Prop): boolean => openedAt !== undefined;
+export const breakersOut = (game: Pick<Game, "props">): number => breakersIn(game).filter(isOut).length;
+
+export function placeBreakers(game: Game) {
+  NEXUS.breakers.forEach(({ x, y, angle }, index) => game.props.push({ kind: "breaker", x, y, angle, look: index }));
+}
+
+export function breakerInReach(game: Game): Prop | null {
+  return breakersIn(game).find((breaker) => !isOut(breaker) && canReach(game.player, breaker, 1.3)) ?? null;
+}
+
+export function pullBreaker(game: Game, breaker: Prop) {
+  breaker.openedAt = game.time;
+  const { x, y } = breaker;
+  const left = NEXUS.breakers.length - breakersOut(game);
+  game.events.push({ type: "breakerPulled", x, y, left });
+  dimLights(game);
+  const nexus = game.robots.find(({ kind }) => kind === "nexus");
+  if (!nexus) return;
+  nexus.health = nexus.maxHealth * Math.max(0.01, left / NEXUS.breakers.length);
+  if (left === 0) lieDown(game, nexus);
+  else makeNoise(game, breaker, NEXUS.breakerLoudness);
+}
+
+function dimLights({ level }: Game) {
+  for (let tile = 0; tile < level.light.length; tile++) level.light[tile] *= NEXUS.darkerEveryTime;
+}
+
+function lieDown(game: Game, nexus: Robot) {
+  startAction(nexus, "down", Infinity);
+  game.events.push({ type: "nexusDown" });
+}
+
+/* ---------- what he hears ---------- */
+
+/* See makeNoise in awareness.ts. */
+export function nexusHears(game: Game, nexus: Robot, source: Point, loudness: number) {
+  if (nexus.action === "down" || nexus.action === "sit") return;
+  const range = loudness * (NEXUS.hearing + breakersOut(game) * NEXUS.hearsMoreEveryTime);
+  if (distanceBetween(nexus, source) > range) return;
+  const isBusy = nexus.action === "charge" || nexus.action === "dazed";
+  if (isBusy) return;
+  nexus.patrolGoal = { x: source.x, y: source.y };
+  /* A faint noise makes him lift his head. The second one is enough. */
+  const isSure = loudness >= NEXUS.sureFrom || nexus.action === "listen" || nexus.action === "crouch";
+  if (nexus.action === "crouch") return;
+  if (isSure) growl(game, nexus);
+  else {
+    startAction(nexus, "listen", NEXUS.listenTime);
+    game.events.push({ type: "nexusListens", x: nexus.x, y: nexus.y });
   }
+}
+
+function growl(game: Game, nexus: Robot) {
+  startAction(nexus, "crouch", NEXUS.crouchTime);
+  game.events.push({ type: "nexusGrowls", x: nexus.x, y: nexus.y });
+}
+
+/* Blades and staples only tell him where somebody is. */
+export function nexusIsHit(game: Game, nexus: Robot, source: Point) {
+  game.events.push({ type: "clang", ...robotCentre(nexus) });
+  if (nexus.action === "sit") startAction(nexus, "prowl", 1);
+  nexusHears(game, nexus, source, NEXUS.breakerLoudness);
 }
 
 export function tellNexusToSit(game: Game, nexus: Robot) {
@@ -36,160 +88,134 @@ export function tellNexusToSit(game: Game, nexus: Robot) {
   game.events.push({ type: "nexusSits" });
 }
 
+/* ---------- every step ---------- */
+
 function startAction(nexus: Robot, action: NexusAction, duration: number) {
-  nexus.action = action;
-  nexus.actionTime = duration;
-  nexus.shotsLeft = 0;
-  nexus.windup = 0;
+  Object.assign(nexus, { action, actionTime: duration });
 }
 
-function stalk(game: Game, nexus: Robot, seconds: number) {
-  const { player } = game;
-  const angle = angleTo(nexus, player);
-  const canSee = hasLineOfSight(game.level, robotCentre(nexus), chestOf(player));
-  nexus.chargeAngle = angle;
-
-  if (distanceBetween(nexus, player) > 1.5) {
-    if (canSee) walkOrLeap(game, nexus, angle, seconds);
-    else walkAroundPillar(game, nexus, angle, seconds);
+export function updateNexus(game: Game, nexus: Robot, seconds: number) {
+  nexus.actionTime -= seconds;
+  nexus.cooldown -= seconds;
+  const isOver = nexus.actionTime <= 0;
+  switch (nexus.action) {
+    case "down":
+      return;
+    case "sit":
+    case "dazed":
+      if (isOver) startAction(nexus, "sniff", NEXUS.sniffTime);
+      return;
+    case "prowl":
+      return prowl(game, nexus, seconds);
+    case "listen":
+      turnTo(nexus, angleTo(nexus, nexus.patrolGoal ?? nexus), seconds);
+      if (isOver) startAction(nexus, "prowl", 0);
+      return biteWhoeverIsThere(game, nexus);
+    case "crouch":
+      turnTo(nexus, angleTo(nexus, nexus.patrolGoal ?? nexus), seconds * 2);
+      if (isOver) startCharging(game, nexus);
+      return;
+    case "charge":
+      return charge(game, nexus, seconds);
+    case "sniff":
+      return sniff(game, nexus, seconds);
   }
-  if (canReach(game, nexus, 1.6) && nexus.cooldown <= 0) {
-    damagePlayer(game, NEXUS.touchDamage, nexus, "NEXUS");
-    pushPlayer(game, angle, 11);
-    nexus.cooldown = 1.2;
+}
+
+function turnTo(nexus: Robot, angle: number, seconds: number) {
+  const most = NEXUS.turns * seconds;
+  const turn = normalizeAngle(angle - nexus.facing);
+  nexus.facing = normalizeAngle(nexus.facing + Math.max(-most, Math.min(most, turn)));
+}
+
+function step(game: Game, nexus: Robot, angle: number, length: number, seconds: number): boolean {
+  const steps = (age: number) => Math.floor(age * NEXUS.stepsPerSecond);
+  if (steps(nexus.age) !== steps(nexus.age - seconds)) {
+    game.events.push({ type: "robotMoves", kind: "nexus", x: nexus.x, y: nexus.y });
   }
-  if (canSee && nexus.actionTime <= 0) pickAttack(game, nexus);
+  return moveRobot(game, nexus, angle, length);
 }
 
-/* He can't bite what stands on a high block. */
-function canReach({ player }: Game, nexus: Robot, distance: number): boolean {
-  const heightDifference = Math.abs(player.z - nexus.z);
-  return distanceBetween(nexus, player) < distance && heightDifference < 1;
+/* From one place to another, all night long. */
+function prowl(game: Game, nexus: Robot, seconds: number) {
+  const { level, random } = game;
+  nexus.awareness = "patrol";
+  const hasArrived = !nexus.patrolGoal || distanceBetween(nexus, nexus.patrolGoal) < 0.8;
+  if (hasArrived || nexus.actionTime < -NEXUS.changesGoalAfter) {
+    const place = { x: 2 + random() * (level.width - 4), y: 2 + random() * (level.height - 4) };
+    if (isSolid(level, place.x, place.y)) return;
+    nexus.patrolGoal = place;
+    nexus.actionTime = 0;
+  }
+  const angle = angleTo(nexus, nexus.patrolGoal!);
+  turnTo(nexus, angle, seconds);
+  const isBlocked = step(game, nexus, nexus.facing, ROBOTS.nexus.speed * seconds, seconds);
+  if (isBlocked) nexus.patrolGoal = null;
+  biteWhoeverIsThere(game, nexus);
 }
 
-function walk(game: Game, nexus: Robot, angle: number, seconds: number): boolean {
-  return moveRobot(game, nexus, angle, ROBOTS.nexus.speed * seconds);
+/* He can't miss somebody who stands right in front of his nose. */
+function biteWhoeverIsThere(game: Game, nexus: Robot) {
+  if (!isInJaws(game, nexus, NEXUS.feelsWithin)) return;
+  nexus.patrolGoal = { x: game.player.x, y: game.player.y };
+  growl(game, nexus);
 }
 
-/* He walks at the player. When something stays in the way, he leaps over it. */
-const PATIENCE = 0.4;
-const LEAP_SPEED = 6.4;
+/* Not up on a high block, and not in a locker. */
+function isInJaws({ player, level, hiding }: Game, nexus: Robot, reach: number): boolean {
+  const isLevel = Math.abs(player.z - nexus.z) < 1;
+  const isClose = distanceBetween(nexus, player) < reach;
+  return isClose && isLevel && !hiding && hasLineOfSight(level, robotCentre(nexus), { ...player, z: player.z + 0.4 });
+}
 
-function walkOrLeap(game: Game, nexus: Robot, angle: number, seconds: number) {
-  const isInAir = nexus.speedZ !== 0;
-  const isBlocked = walk(game, nexus, angle, isInAir ? seconds * 2.5 : seconds);
-  nexus.stuckTime = isBlocked && !isInAir ? nexus.stuckTime + seconds : 0;
-  if (nexus.stuckTime < PATIENCE) return;
-  nexus.stuckTime = 0;
-  nexus.speedZ = LEAP_SPEED;
+/* ---------- when he's sure ---------- */
+
+/* To where the noise was, and not to where the player is by now. */
+function startCharging(game: Game, nexus: Robot) {
+  nexus.chargeAngle = angleTo(nexus, nexus.patrolGoal ?? game.player);
+  nexus.facing = nexus.chargeAngle;
+  nexus.awareness = "hunting";
+  const distance = nexus.patrolGoal ? distanceBetween(nexus, nexus.patrolGoal) : 4;
+  startAction(nexus, "charge", Math.min(NEXUS.longestCharge, (distance + 0.7) / NEXUS.chargeSpeed));
   game.events.push({ type: "robotShoots", kind: "nexus", x: nexus.x, y: nexus.y });
 }
 
-/* Circles the player. If that side is blocked, he tries the other one now and then. */
-function walkAroundPillar(game: Game, nexus: Robot, angle: number, seconds: number) {
-  const sideways = angle + nexus.strafeSide * 1.45;
-  const hitWall = walk(game, nexus, sideways, seconds * 1.6);
-  if (hitWall && game.random() < 0.04) {
-    nexus.strafeSide = nexus.strafeSide === 1 ? -1 : 1;
-  }
-}
-
-function pickAttack(game: Game, nexus: Robot) {
-  const roll = game.random();
-  if (roll < 0.4) startAction(nexus, "crouch", 0.8 - nexus.phase * 0.1);
-  else if (roll < 0.75) startAction(nexus, "ring", 1.9 + nexus.phase * 0.5);
-  else startAction(nexus, "spray", 1.6 + nexus.phase * 0.3);
-}
-
-/* He keeps aiming until just before he goes. After that the player can step aside. */
-function crouch(game: Game, nexus: Robot) {
-  if (nexus.actionTime > 0.2) nexus.chargeAngle = angleTo(nexus, game.player);
-  if (nexus.actionTime <= 0) startAction(nexus, "charge", 1.3);
-}
-
 function charge(game: Game, nexus: Robot, seconds: number) {
-  const speed = NEXUS.chargeSpeed + nexus.phase * 1.2;
-  const hitWall = moveRobot(game, nexus, nexus.chargeAngle, speed * seconds);
-
-  if (canReach(game, nexus, 1.2) && nexus.cooldown <= 0) {
-    damagePlayer(game, NEXUS.chargeDamage, nexus, "NEXUS");
-    pushPlayer(game, nexus.chargeAngle, 14);
-    nexus.cooldown = 1;
+  const hitWall = step(game, nexus, nexus.chargeAngle, NEXUS.chargeSpeed * seconds, seconds);
+  hurtInternNear(game, nexus, NEXUS.bites);
+  if (isInJaws(game, nexus, NEXUS.bites) && nexus.cooldown <= 0) {
+    damagePlayer(game, NEXUS.damage, nexus, "NEXUS. he thought you were somebody else");
+    pushPlayer(game, nexus.chargeAngle, NEXUS.push);
+    nexus.cooldown = NEXUS.pause;
+    /* He has to find out who that was first. */
+    startAction(nexus, "dazed", NEXUS.chews);
+    return;
   }
   if (hitWall) {
     startAction(nexus, "dazed", NEXUS.dazedTime);
     game.events.push({ type: "explosion", ...robotCentre(nexus), radius: 1 });
-  } else if (nexus.actionTime <= 0) {
-    startAction(nexus, "stalk", 1.2);
+  } else if (nexus.actionTime <= 0) startAction(nexus, "sniff", NEXUS.sniffTime);
+}
+
+/* Somebody was here. He goes after the scent, a bit faster than anybody can sneak, and never quite straight. */
+function sniff(game: Game, nexus: Robot, seconds: number) {
+  const { player, hiding } = game;
+  const hasScent = distanceBetween(nexus, player) < NEXUS.followsWithin && !hiding;
+  const wavers = Math.sin(nexus.age * 2.1) * NEXUS.wavers;
+  if (hasScent) turnTo(nexus, angleTo(nexus, player) + wavers, seconds);
+  else nexus.facing = normalizeAngle(nexus.facing + nexus.strafeSide * seconds * 1.5);
+  step(game, nexus, nexus.facing, NEXUS.sniffSpeed * seconds, seconds);
+  const snorts = (time: number) => Math.floor(time / 0.7);
+  if (snorts(nexus.actionTime) !== snorts(nexus.actionTime + seconds)) {
+    game.events.push({ type: "nexusSniffs", x: nexus.x, y: nexus.y });
   }
-}
-
-/* shotsLeft counts up here: it is the number of barks so far, and turns each ring a little. */
-function bark(game: Game, nexus: Robot, seconds: number) {
-  nexus.windup -= seconds;
-  if (nexus.windup <= 0) {
-    game.events.push({ type: "robotShoots", kind: "nexus", x: nexus.x, y: nexus.y });
-    if (nexus.action === "ring") barkRing(game, nexus);
-    else barkSpray(game, nexus);
-    nexus.shotsLeft++;
+  if (nexus.cooldown <= 0 && isInJaws(game, nexus, NEXUS.smellsWithin)) {
+    nexus.patrolGoal = { x: game.player.x, y: game.player.y };
+    growl(game, nexus);
+    return;
   }
-  if (nexus.actionTime <= 0) startAction(nexus, "stalk", 1.6 - nexus.phase * 0.3);
-}
-
-/* Barks in every direction, low over the floor: jump over them, or slip through a gap. */
-function barkRing(game: Game, nexus: Robot) {
-  const count = 14 + nexus.phase * 3;
-  const offset = nexus.shotsLeft * 0.17;
-  for (let index = 0; index < count; index++) {
-    const isGap = index % 7 === 0;
-    if (isGap) continue;
-    const angle = (index / count) * TURN + offset;
-    addBark(game, nexus, angle, { speed: 5.4, damage: NEXUS.ringDamage, radius: 0.14 });
+  if (nexus.actionTime <= 0) {
+    nexus.patrolGoal = null;
+    startAction(nexus, "prowl", 0);
   }
-  nexus.windup = 0.66;
-}
-
-function barkSpray(game: Game, nexus: Robot) {
-  const spreads = nexus.phase > 0 ? [-0.3, -0.1, 0.1, 0.3] : [-0.18, 0, 0.18];
-  const sway = Math.sin(nexus.age * 5) * 0.15;
-  const aim = angleTo(nexus, game.player) + sway;
-  for (const spread of spreads) {
-    addBark(game, nexus, aim + spread, {
-      speed: 8,
-      damage: NEXUS.sprayDamage,
-      radius: 0.12,
-      isAimed: true,
-    });
-  }
-  nexus.windup = 0.34;
-}
-
-interface Bark {
-  speed: number;
-  damage: number;
-  radius: number;
-  /* Aimed barks go up to where the player is. The others stay low. */
-  isAimed?: boolean;
-}
-const LOW_BARK_HEIGHT = 0.3;
-
-function addBark(game: Game, nexus: Robot, angle: number, bark: Bark) {
-  const muzzle = ROBOTS.nexus.radius * 0.8;
-  const mouth = robotCentre(nexus);
-  const slope = bark.isAimed ? slopeTo(mouth, chestOf(game.player)) : 0;
-  game.shots.push({
-    id: game.nextId++,
-    kind: "bark",
-    x: nexus.x + Math.cos(angle) * muzzle,
-    y: nexus.y + Math.sin(angle) * muzzle,
-    z: bark.isAimed ? mouth.z : nexus.z + LOW_BARK_HEIGHT,
-    speedX: Math.cos(angle) * bark.speed,
-    speedY: Math.sin(angle) * bark.speed,
-    speedZ: slope * bark.speed,
-    damage: bark.damage,
-    radius: bark.radius,
-    fromPlayer: false,
-    timeLeft: 6,
-    bouncesLeft: 0,
-  });
 }

@@ -1,7 +1,7 @@
 /* A snowman. It is always somewhere else when the player looks again, and it always points at the place
    they have to go to. It never does anything else. */
 
-import { angleDifference, angleTo, distanceBetween, normalizeAngle } from "./geometry";
+import { angleDifference, angleTo, distanceBetween } from "./geometry";
 import { findFlat } from "./flats";
 import { isSolid, surfaceAt } from "./level";
 import { findGenerator } from "./snowPlaces";
@@ -21,13 +21,6 @@ export function snowmanPointsAt(game: Game): Point {
 function houseWithTheKey(panelki: Panelki): Point {
   const { house, entrance } = findFlat(panelki, "caretaker");
   return panelki.houses[house].entrances[entrance];
-}
-
-/* True if its arm points to the right side of the screen. */
-export function isPointingRight(game: Game): boolean {
-  const { snowman } = game.snow!;
-  const goal = angleTo(snowman, snowmanPointsAt(game));
-  return normalizeAngle(goal - angleTo(game.player, snowman)) > 0;
 }
 
 export function updateSnowman(game: Game) {

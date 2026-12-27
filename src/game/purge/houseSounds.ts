@@ -10,6 +10,8 @@ export function playHouseSound(event: GameEvent, placeOf: (point: Point) => Soun
       return playKnocking(placeOf(event));
     case "doorAnswers":
       return playVoice(event.line, placeOf(event));
+    case "keyUnderDoor":
+      return playSlidingKey(placeOf(event));
     case "cupsPutDown":
       return playCups(placeOf(event));
     case "flatOpens":
@@ -79,6 +81,14 @@ function playVoice(line: string, position: SoundPosition) {
 }
 
 /* One, and then the other. */
+/* Over linoleum, and then over concrete. */
+function playSlidingKey(position: SoundPosition) {
+  playNoise({ from: 1800, to: 3200, duration: 0.42, filter: "bandpass", sharpness: 3, ...softer(position, 0.5) });
+  for (const delay of [0.4, 0.5, 0.57]) {
+    playTone({ from: 2900, to: 2500, duration: 0.05, delay, wave: "triangle", ...softer(position, 0.16) });
+  }
+}
+
 function playCups(position: SoundPosition) {
   for (const [index, delay] of [0.2, 1.1].entries()) {
     const from = index === 0 ? 2350 : 2620;

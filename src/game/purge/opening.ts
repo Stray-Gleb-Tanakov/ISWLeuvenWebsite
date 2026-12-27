@@ -17,6 +17,8 @@ import {
   type Timeline,
 } from "./openingTimes";
 import { drawPlace } from "./scene";
+import { prepareBodies } from "./bodiesReady";
+import { giveThemBodies } from "./dayShiftLook";
 import { COLUMNS, dimScreen, packColor, ROWS, unpackColor, type Color, type Screen } from "./screen";
 
 /* Of somebody who walks through the office. */
@@ -28,8 +30,8 @@ const FULL_SPEED = 30;
 const IN_SIGHT = 6;
 
 /* The light of old lamps: how much it adds, and how much stronger everything gets. */
-const LAMPLIGHT: Color = [46, 34, 16];
-const STRONGER: Color = [1.75, 1.3, 1.05];
+const LAMPLIGHT: Color = [24, 20, 10];
+const STRONGER: Color = [1.42, 1.28, 1.04];
 
 /* The floors of the game are cold and dark. This one was somebody's workplace. */
 function warmUp(screen: Screen, warmthAtDepth: (depth: number) => number) {
@@ -60,6 +62,8 @@ export class Opening {
     this.sounds = new OpeningSounds(this.timeline);
     this.effects = new Effects(isCalm);
     this.effects.torch = 0;
+    /* Nobody is looking yet. */
+    giveThemBodies(this.office.game.player, []);
   }
 
   advance(seconds: number) {
@@ -88,6 +92,8 @@ export class Opening {
   }
 
   draw(screen: Screen) {
+    /* The last one in the shaft has to be ready by then. */
+    prepareBodies(0);
     this.effects.shake = shakeAt(this.time, this.timeline);
     const darkness = this.time < FALLS_AT ? this.drawOffice(screen) : this.drawShaft(screen);
     if (darkness > 0) dimScreen(screen, 1 - darkness);

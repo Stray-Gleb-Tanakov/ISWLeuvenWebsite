@@ -6,7 +6,7 @@ import { angleTo, applyGravity, moveWithCollision, type BodySize } from "./geome
 import { updateRobot } from "./robots";
 import { isFreeFalling } from "./shaft";
 import type { Game } from "./types";
-import { updateShots } from "./weapons";
+import { updateShots } from "./shots";
 import { PLAYER } from "./config";
 
 const LYING_BODY: BodySize = { radius: 0.2, height: 0.2 };
@@ -27,7 +27,7 @@ export function updateDying(game: Game, seconds: number) {
   const hitsGround = fall.isThrown
     ? isOnGround && !fall.hasLanded
     : before < HITS_GROUND_AT && fall.time >= HITS_GROUND_AT;
-  if (hitsGround && !game.isFalling) {
+  if (hitsGround && !game.isFalling && !fall.isEaten && !fall.isFrozen) {
     fall.hasLanded = true;
     game.events.push({ type: "bodyFalls", x: game.player.x, y: game.player.y });
   }
@@ -70,6 +70,8 @@ const LYING = 0.13;
 /* Almost on the side. */
 const LYING_ROLL = 1.32;
 const SPIN_TIME = 1.1;
+/* Then it's dark in there. */
+const SWALLOWED_IN = 0.55;
 
 /* From 0 to 1 between two moments, slow at both ends. */
 function shareBetween(time: number, from: number, to: number): number {
@@ -80,7 +82,14 @@ function shareBetween(time: number, from: number, to: number): number {
 /* Null as long as the player is alive. With reduced motion the head doesn't turn. */
 export function dyingView({ bodyFall, isFalling, player }: Game, isCalm: boolean): DyingView | null {
   if (!bodyFall) return null;
-  const { time, side, isThrown } = bodyFall;
+  const { time, side, isThrown, isEaten, isFrozen } = bodyFall;
+  if (isFrozen) {
+    return { eyeHeight: PLAYER.eyeHeight * player.size, roll: 0, eyelids: shareBetween(time, 1.3, 2.4) };
+  }
+  if (isEaten) {
+    const eyelids = shareBetween(time, 0.15, SWALLOWED_IN);
+    return { eyeHeight: PLAYER.eyeHeight * player.size, roll: 0, eyelids };
+  }
   const kneeling = shareBetween(time, 0, KNEES_AT);
   const lying = shareBetween(time, KNEES_AT, HITS_GROUND_AT);
   const kneelingHeight = PLAYER.eyeHeight + (KNEELING - PLAYER.eyeHeight) * kneeling;
@@ -109,8 +118,6 @@ export function startDying(game: Game, source: { x: number; y: number }) {
   const isFromInside = Math.abs(beside) < 0.05;
   const randomSide = Math.floor(game.time * 7) % 2 === 0 ? 1 : -1;
   const side = beside > 0 ? -1 : 1;
-  player.dashTime = 0;
-  player.hook = null;
   game.bodyFall = {
     time: 0,
     side: isFromInside ? randomSide : side,

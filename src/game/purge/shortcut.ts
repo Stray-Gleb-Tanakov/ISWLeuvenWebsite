@@ -1,8 +1,11 @@
 /* Starting somewhere else than on floor 1, to try a place without playing everything before it:
-   /mainframe_breach?distinct&start=panelki, or start=3 for floor 3. Only on the developer's own computer. */
+   /mainframe_breach?distinct&start=panelki, start=3 for floor 3, or start=models for the showroom. Only on the
+   developer's own computer. */
 
-import { FLOOR_COUNT, SPECIAL_FLOORS, WEAPON_ORDER } from "./config";
+import { CANTEEN_FLOOR } from "./canteenConfig";
+import { NEXUS_FLOOR, SPECIAL_FLOORS, WEAPON_ORDER } from "./config";
 import { enterFloor } from "./floors";
+import { enterShowroom } from "./showroom";
 import { enterSpecialFloor } from "./specialFloors";
 import type { Game, SpecialFloor } from "./types";
 
@@ -14,25 +17,37 @@ export function findShortcut({ hostname, search }: Pick<Location, "hostname" | "
   return new URLSearchParams(search).get("start");
 }
 
-/* About what somebody has with them who came here on foot. */
-function packBag({ player }: Game) {
+/* About what somebody has with them who came here on foot. On the first two floors that's hardly anything. */
+function packBag({ player }: Game, floor: number) {
+  if (floor <= CANTEEN_FLOOR) {
+    player.weapons = ["cutter", "stapler"];
+    player.ammo.staples = 6;
+    return;
+  }
   player.weapons = WEAPON_ORDER.filter((weapon) => weapon !== "iswlibur");
-  Object.assign(player.ammo, { staples: 80, toner: 12, pings: 8 });
+  Object.assign(player.ammo, { staples: 12, toner: 3, pings: 1 });
+  Object.assign(player.hands.loaded, { staples: 6, toner: 2, pings: 1 });
 }
 
 /* Does nothing if there is no such place. */
 export function takeShortcut(game: Game, place: string) {
+  if (place === "models") {
+    enterShowroom(game);
+    return;
+  }
   const floor = Number(place) - 1;
-  const isFloor = Number.isInteger(floor) && floor >= 0 && floor < FLOOR_COUNT;
+  const isFloor = Number.isInteger(floor) && floor >= 0 && floor <= NEXUS_FLOOR;
   if (isFloor) {
-    packBag(game);
+    /* There was nothing to pick up before the first one. */
+    if (floor > 0) packBag(game, floor);
     enterFloor(game, floor);
     return;
   }
   const special = place as SpecialFloor;
   const comesAfter = Object.entries(SPECIAL_FLOORS).find(([, specials]) => specials?.includes(special));
   if (!comesAfter) return;
-  packBag(game);
   game.floor = Number(comesAfter[0]);
+  /* Whoever is on the way to the next floor has everything from this one. */
+  packBag(game, game.floor + 1);
   enterSpecialFloor(game, special);
 }

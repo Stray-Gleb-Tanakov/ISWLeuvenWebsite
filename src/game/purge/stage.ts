@@ -19,7 +19,6 @@ export function clearStage(game: Game, level: Level) {
     props: [],
     events: [],
     exit: { x: 1, y: 1 },
-    nextPatrolAt: Infinity,
     nextAmbushAt: Infinity,
     nextCallAt: Infinity,
   });

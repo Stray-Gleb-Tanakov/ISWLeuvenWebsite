@@ -4,24 +4,31 @@ import { makeNoise } from "./awareness";
 import { LOUDNESS } from "./config";
 import { findFlat, flatsOfStairwell, stairwellOf } from "./flats";
 import { angleDifference, angleTo, distanceBetween } from "./geometry";
+import { callFromTheDoor } from "./hosts";
 import { visitedFlat } from "./indoors";
 import { isSolid } from "./level";
 import { CLUES, ORDINALS } from "./neighbours";
 import { createRobot, dropItem } from "./spawn";
-import { doorFront, FRONT_DOOR_INSIDE, HALL, openDoorTile, placeInKitchen } from "./stairwell";
+import { doorFront, FRONT_DOOR_INSIDE, HALL, intoFlat, openDoorTile, placeInKitchen } from "./stairwell";
 import type { Flat, Game, ItemKind, Panelki, RobotKind } from "./types";
 import { PANELKI } from "./specialConfig";
 
+/* Seconds until somebody goes on talking. */
+const KEY_TAKES = 1.5;
+const KEY_FROM_DOOR = 0.3;
+const KEY_ON_TABLE = 0.47;
 const BEHIND_ROBOT_DOORS: RobotKind[] = ["kettle", "caller"];
 const VISITORS: RobotKind[] = ["kettle", "kettle", "caller"];
 /* What is lying around in a kitchen, and what robots have been sitting on. */
 const KITCHEN_ITEMS: ItemKind[] = ["heal", "heal", "battery", "staples"];
-const ROBOT_ITEMS: ItemKind[] = ["plate", "toner", "pings"];
+const ROBOT_ITEMS: ItemKind[] = ["plate", "toner", "pings", "heal", "heal", "battery"];
 
 export function updateKnocking(game: Game) {
   const panelki = game.panelki!;
   if (panelki.stairwell === null) return;
   noticeOwnDoor(game, panelki);
+  noticeSoup(game, panelki);
+  callFromTheDoor(game, panelki);
   finishOpening(game, panelki);
   goOnInside(game, panelki);
   goOnTalking(game, panelki);
@@ -102,6 +109,9 @@ function runStep(game: Game, panelki: Panelki, flat: Flat, step: string): number
     case "[cups]":
       game.events.push({ type: "cupsPutDown", ...door });
       return 2.4;
+    case "[key]":
+      pushKeyOut(game, flat);
+      return KEY_TAKES;
     case "[robots]":
       return PANELKI.silence;
     case "[opens]":
@@ -115,6 +125,16 @@ function runStep(game: Game, panelki: Panelki, flat: Flat, step: string): number
     default:
       return say(game, flat, step);
   }
+}
+
+/* It slides over the floor, and stops at the player's feet. */
+function pushKeyOut(game: Game, flat: Flat) {
+  const door = doorFront(flat);
+  const into = intoFlat(flat);
+  const place = { x: door.x - into.x * KEY_FROM_DOOR, y: door.y - into.y * KEY_FROM_DOOR };
+  /* The model lies on a table. */
+  game.props.push({ kind: "key", ...place, above: -KEY_ON_TABLE });
+  game.events.push({ type: "keyUnderDoor", ...door });
 }
 
 function say(game: Game, flat: Flat, words: string): number {
@@ -172,7 +192,7 @@ function furnish(game: Game, flat: Flat) {
   const isRobots = flat.kind === "robots";
   const items = isRobots ? ROBOT_ITEMS : KITCHEN_ITEMS;
   items.forEach((kind, index) => {
-    dropItem(game, kind, placeInKitchen(flat, 0.45 + (index % 2) * 0.6, index * 0.65 - 1));
+    dropItem(game, kind, placeInKitchen(flat, 0.45 + (index % 3) * 0.7, index < 3 ? -0.8 : 0.6));
   });
   if (!isRobots) return;
   BEHIND_ROBOT_DOORS.forEach((kind, index) => {
@@ -204,6 +224,17 @@ function letVisitorsIn(game: Game, panelki: Panelki) {
 /* ---------- the player's own door ---------- */
 
 const READING_DISTANCE = 2.6;
+const SMELLING_DISTANCE = 3.2;
+
+/* On the way there, one floor below. */
+function noticeSoup(game: Game, panelki: Panelki) {
+  if (panelki.hasSmelledSoup) return;
+  const soup = panelki.flats.find(({ neighbour }) => neighbour === "soup");
+  if (!soup || stairwellOf(soup) !== panelki.stairwell) return;
+  if (distanceBetween(game.player, doorFront(soup)) > SMELLING_DISTANCE) return;
+  panelki.hasSmelledSoup = true;
+  game.events.push({ type: "soupSmelled" });
+}
 
 function noticeOwnDoor(game: Game, panelki: Panelki) {
   if (panelki.hasSeenOwnDoor) return;

@@ -1,25 +1,36 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FLOOR_COUNT, PLAYER, WEAPON_ORDER } from "./config";
 import { Effects } from "./effects";
 import { flatsOfStairwell } from "./flats";
 import { createGame, updateGame } from "./game";
+import { createHeap } from "./heap";
+import { ICE } from "./iceConfig";
 import { floorAt, isSolid } from "./level";
 import { drawMap } from "./mapView";
 import { goDownstairs, goInside } from "./panelki";
+import { ROBOT_COLORS } from "./robotLooks";
 import { drawScene } from "./scene";
 import { GLYPHS, Screen } from "./screen";
 import { paintChanScreen } from "./chanScreen";
-import * as sprites from "./sprites";
 import { createDog } from "./dog";
 import { createRobot } from "./spawn";
+import { giveLife } from "./testRoom";
 import { enterSpecialFloor } from "./specialFloors";
 import { openDoorTile } from "./stairwell";
 import { TestPlayer } from "./testPlayer";
-import { walkingBus } from "./busSprite";
 import type { RobotKind, SpecialFloor } from "./types";
 
 const FRAME = 1 / 60;
 const MAX_MILLISECONDS_PER_FRAME = 14;
+/* In here everything takes about twice as long as in the browser. */
+const MAX_MILLISECONDS_WITH_ICE = 24;
+const PLAYER_EYES = 0.62;
+
+/* Tests have only one thread, so the game would take pictures of its monsters in every frame. Nobody needs them here. */
+vi.mock(import("./bodiesReady"), async (original) => ({ ...(await original()), prepareBodies: () => {} }));
+
+/* Lets the test runner say something in between. Otherwise it thinks that this file has stopped. */
+const takeABreak = () => new Promise((resolve) => setTimeout(resolve));
 
 /* All tests run at the same time, so many frames have to wait for the processor. The fastest quarter
    shows how long drawing really takes. */
@@ -34,11 +45,12 @@ function expectFullPicture(screen: Screen) {
 }
 
 describe("the picture", () => {
-  it("is complete on every floor, with every weapon, and drawn fast enough", () => {
+  it("is complete on every floor, with every weapon, and drawn fast enough", async () => {
     const screen = new Screen();
     const frameTimes: number[] = [];
 
     for (let floor = 0; floor <= FLOOR_COUNT; floor++) {
+      await takeABreak();
       const game = createGame(77, floor);
       const testPlayer = new TestPlayer();
       const effects = new Effects();
@@ -47,7 +59,8 @@ describe("the picture", () => {
       for (let step = 0; step < 420 && game.status === "playing"; step++) {
         const input = testPlayer.play(game, FRAME);
         if (step % 90 === 0) input.weapon = WEAPON_ORDER[(step / 90) % WEAPON_ORDER.length];
-        if (step % 200 === 0) input.throwBlade = true;
+        /* Every weapon also has to be seen while it is up. */
+        if (step % 90 > 40) input.raise = true;
         updateGame(game, input, FRAME);
         effects.react(game.events);
         effects.update(game, FRAME);
@@ -65,6 +78,27 @@ describe("the picture", () => {
     }
     console.log(`${typicalTime(frameTimes).toFixed(2)} ms per frame`);
     expect(typicalTime(frameTimes)).toBeLessThan(MAX_MILLISECONDS_PER_FRAME);
+  }, 60_000);
+
+  it("is fast enough with the ICE right in front of the player", () => {
+    const game = createGame(4, ICE.floor);
+    const ice = createRobot(game, "ice", { x: game.player.x + 1, y: game.player.y }, "hunting");
+    Object.assign(ice, { facing: Math.PI });
+    Object.assign(game, { robots: [ice] });
+    Object.assign(game.player, { angle: 0, pitch: 0 });
+    const effects = new Effects(true);
+    effects.eyeHeight = game.player.z + PLAYER_EYES;
+    const screen = new Screen();
+    drawScene(screen, game, effects);
+    const frameTimes: number[] = [];
+    for (let frame = 0; frame < 160; frame++) {
+      ice.x = game.player.x + 0.7 + (frame % 40) / 40;
+      const start = performance.now();
+      drawScene(screen, game, effects);
+      frameTimes.push(performance.now() - start);
+    }
+    console.log(`ICE: ${typicalTime(frameTimes).toFixed(2)} ms per frame`);
+    expect(typicalTime(frameTimes)).toBeLessThan(MAX_MILLISECONDS_WITH_ICE);
   }, 60_000);
 
   it("is complete on the stairs and in the kitchens, wherever the player looks", () => {
@@ -130,7 +164,7 @@ describe("the picture", () => {
     }
   }, 60_000);
 
-  it("is complete in every place between the floors", () => {
+  it("is complete in every place between the floors", async () => {
     const places: SpecialFloor[] = [
       "lift",
       "shaft",
@@ -145,6 +179,7 @@ describe("the picture", () => {
     const screen = new Screen();
     const times: string[] = [];
     for (const place of places) {
+      await takeABreak();
       const game = createGame(77, 1);
       game.broken = { drone: 90, sweeper: 80, walker: 40, printer: 20 };
       if (place === "meeting" || place === "morning") {
@@ -174,7 +209,7 @@ describe("the picture", () => {
   }, 60_000);
 
   it("shows every kind of robot", () => {
-    const kinds = Object.keys(sprites.ROBOT_SPRITES) as RobotKind[];
+    const kinds = Object.keys(ROBOT_COLORS) as RobotKind[];
     for (const kind of kinds) {
       const game = createGame(3);
       game.robots = [];
@@ -188,7 +223,15 @@ describe("the picture", () => {
         x: player.x + Math.cos(player.angle),
         y: player.y + Math.sin(player.angle),
       };
-      game.robots = [createRobot(game, kind, position, "hunting")];
+      /* The heap is made of what the player has broken, so it can't just be put somewhere. */
+      if (kind === "heap") {
+        createHeap(game, position);
+        Object.assign(game.heap!, { phase: "crawling" });
+      } else {
+        const robot = createRobot(game, kind, position, "hunting");
+        giveLife(robot);
+        game.robots = [robot];
+      }
       const after = new Screen();
       drawScene(after, game, new Effects(true));
       expect(after.ink, kind).not.toEqual(before.ink);
@@ -201,36 +244,6 @@ describe("the picture", () => {
     drawScene(new Screen(), game, new Effects());
     expect(JSON.stringify(game)).toBe(before);
   });
-});
-
-it("sprites are rectangles made of known letters", () => {
-  const single = [
-    sprites.NEXUS_LYING_SPRITE,
-    sprites.LIFT_SHUT_SPRITE,
-    sprites.LIFT_OPEN_SPRITE,
-    sprites.LOCKER_SHUT_SPRITE,
-    sprites.LOCKER_OPEN_SPRITE,
-    sprites.BLADE_SPRITE,
-    sprites.TERMINAL_SPRITE,
-    sprites.VENTILATOR_SPRITE,
-    sprites.PHONE_SPRITE,
-    sprites.INTERN_SPRITE,
-    sprites.SNOW_HEAP_SPRITE,
-    sprites.SNOWMAN_SPRITE,
-    sprites.STAIRS_SPRITE,
-    sprites.ROOF_FACE_SPRITE,
-    sprites.DOG_SPRITE,
-    sprites.DOG_LYING_SPRITE,
-  ];
-  const buses = [0, 0.3, 0.6, 0.9].map((share) => walkingBus(share));
-  const groups = [sprites.ROBOT_SPRITES, sprites.ITEM_SPRITES, sprites.PROP_SPRITES];
-  const grouped = groups.flatMap(Object.values);
-  const frames = [...single, ...grouped].flatMap((sprite: sprites.Sprite) => sprite.frames);
-  for (const rows of [...frames, ...buses.map((bus) => bus.rows), sprites.WRECK_ROWS]) {
-    expect(rows.join("")).toMatch(/^[ #%@kwragcpe]+$/);
-    const lengths = new Set(rows.map((row) => row.length));
-    expect(lengths.size, rows.join("\n")).toBe(1);
-  }
 });
 
 it("ISW-Chan's screens have a colour for every pixel, in every mood", () => {

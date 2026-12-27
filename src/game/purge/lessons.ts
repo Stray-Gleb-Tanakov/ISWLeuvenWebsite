@@ -3,13 +3,13 @@
 
 import { LESSON } from "./config";
 import { angleDifference, angleTo, distanceBetween, normalizeAngle } from "./geometry";
-import { releaseHook } from "./hook";
-import { isVoid } from "./level";
 import { hasLearned } from "./notes";
 import type { Game, GameEvent, Point, Robot, RobotKind } from "./types";
 
 /* These can jump aside. The others are too heavy, or bolted to the floor. */
 const QUICK_ROBOTS: RobotKind[] = ["sweeper", "drone", "crawler", "mouse", "firewall", "courier"];
+/* Those are too tired to jump, but they do step back. */
+const STEPS_BACK: RobotKind[] = [...QUICK_ROBOTS, "dayshift"];
 const SHOOTERS: RobotKind[] = ["drone", "walker", "printer", "vending"];
 
 const isHunting = (robot: Robot) => robot.awareness === "hunting" && robot.health > 0;
@@ -22,7 +22,6 @@ export function applyLessons(game: Game, newEvents: GameEvent[]) {
   if (hasLearned(game, "blade") && happened("swing")) stepBack(game);
   if (hasLearned(game, "guns")) jumpAside(game);
   if (hasLearned(game, "jump") && happened("landed")) shootAtLanding(game);
-  if (hasLearned(game, "hook")) cutCable(game);
   if (hasLearned(game, "sneak")) lookBehind(game);
 }
 
@@ -37,11 +36,12 @@ function move(game: Game, robot: Robot, angle: number, speed: number) {
 function stepBack(game: Game) {
   const { player } = game;
   for (const robot of game.robots) {
-    const canDodge = isHunting(robot) && isQuick(robot) && game.time > robot.dodgesAt;
+    const isFree = robot.stunTime <= 0 && game.time > robot.dodgesAt;
+    const canDodge = isHunting(robot) && STEPS_BACK.includes(robot.kind) && isFree;
     const isInReach = distanceBetween(robot, player) < LESSON.stepsBackWithin;
     const isInFront = angleDifference(angleTo(player, robot), player.angle) < 1;
     if (canDodge && isInReach && isInFront) {
-      move(game, robot, angleTo(player, robot), LESSON.stepBackSpeed);
+      move(game, robot, angleTo(player, robot), robot.kind === "dayshift" ? LESSON.slowStepBack : LESSON.stepBackSpeed);
     }
   }
 }
@@ -68,21 +68,7 @@ function shootAtLanding(game: Game) {
   }
 }
 
-/* Snip. But not above the void: somebody who falls in there leaves nothing to write about. */
-function cutCable(game: Game) {
-  const { player, level } = game;
-  if (!player.hook || player.hook.age < LESSON.cutsCableAfter) return;
-  if (isVoid(level, player.x, player.y)) return;
-  const cutter = game.robots.find((robot) => {
-    return isHunting(robot) && distanceBetween(robot, player) < LESSON.cutsCableWithin;
-  });
-  if (!cutter) return;
-  releaseHook(game);
-  player.hookCooldown = LESSON.cableIsCutFor;
-  game.events.push({ type: "cableCut", x: cutter.x, y: cutter.y });
-}
-
-/* Robots on patrol suddenly turn around. */
+/* Robots that wander about suddenly turn around. */
 function lookBehind(game: Game) {
   for (const robot of game.robots) {
     const isClose = distanceBetween(robot, game.player) < LESSON.looksBehindWithin;
@@ -99,7 +85,7 @@ function lookBehind(game: Game) {
 
 /* How far beside the player a shot has to go to hit them when it gets there. */
 export function leadAngle(game: Game, from: Point, shotSpeed: number): number {
-  if (!hasLearned(game, "dash") || game.special !== null) return 0;
+  if (!hasLearned(game, "run") || game.special !== null) return 0;
   const { player } = game;
   const flightTime = Math.min(1, distanceBetween(from, player) / shotSpeed) * LESSON.leadShare;
   const later = {

@@ -1,7 +1,7 @@
 /* A long bridge that collapses, and the fall after it.
 
    During the fall the player stays where they are and the shaft moves up past them. That way walking,
-   shooting and hooking work the same as anywhere else. fallen counts how far the walls have moved. */
+   shooting works the same as anywhere else. fallen counts how far the walls have moved. */
 
 import { VOID } from "./config";
 import { damagePlayer, pushPlayer } from "./damage";
@@ -110,7 +110,6 @@ function breakBridge(game: Game) {
   const shaft = game.shaft!;
   shaft.brokenAt = game.player.x;
   shaft.time = 0;
-  game.player.hook = null;
   game.liftPowered = false;
   game.events.push({ type: "bridgeBreaks" });
 }
@@ -131,7 +130,7 @@ function collapse(game: Game, brokenAt: number) {
 function startFall(game: Game) {
   const { player, level } = game;
   const shaft = game.shaft!;
-  Object.assign(shaft, { phase: "falling", time: 0, speed: -player.speedZ, nextRobotAt: 2.5 });
+  Object.assign(shaft, { phase: "falling", time: 0, speed: -player.speedZ, nextRobotAt: 5 });
   shaft.nextDebrisAt = 4;
   level.ceilings.fill(SHAFT.noCeiling);
   /* In the dark nobody notices that the shaft is much shorter than the bridge was. */
@@ -145,7 +144,7 @@ function startFall(game: Game) {
       else setTile(level, x, y, "#");
     }
   }
-  Object.assign(player, { speedZ: 0, isOnGround: false, hook: null });
+  Object.assign(player, { speedZ: 0, isOnGround: false });
   player.ammo.staples = Math.max(player.ammo.staples, SHAFT.staples);
   game.isFalling = false;
   game.events.push({ type: "fallStarts" });
@@ -181,18 +180,7 @@ function rewardKills(game: Game) {
 }
 
 /* Which robots fall out of the walls, from the start of the fall to the end. */
-const FALLING_ROBOTS: RobotKind[] = [
-  "sweeper",
-  "drone",
-  "sweeper",
-  "courier",
-  "drone",
-  "crawler",
-  "walker",
-  "drone",
-  "sweeper",
-  "walker",
-];
+const FALLING_ROBOTS: RobotKind[] = ["sweeper", "drone", "walker", "crawler", "walker"];
 
 function throwOutRobot(game: Game) {
   const { player, random } = game;

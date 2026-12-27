@@ -12,9 +12,12 @@ import {
   tileAt,
   tileIndex,
   type Level,
+  type Link,
   type Platform,
+  type Surface,
 } from "./level";
 import { layerOf, placeSeenFrom, shiftAtSeam, shiftOnTheWay } from "./seam";
+import { changeStorey, isHole, rowsThroughHole, storeyOf } from "./storeys";
 import type { Point, Point3 } from "./types";
 
 /* The highest step that can be walked up without jumping. */
@@ -100,6 +103,7 @@ export function castRay(
   while (entered < maxDistance) {
     const left = Math.min(nextX, nextY, maxDistance);
     const heightOnLeaving = from.z + slope * left;
+    tileY += rowsThroughHole(level, tileX, tileY, heightOnLeaving);
     const floor = lowestFloor();
     const isOnStairs = isStair(level.surfaces[tileIndex(level, tileX, tileY)]);
     const ceiling = lowestCeiling() + (isOnStairs ? STAIR_RISE : 0);
@@ -163,24 +167,25 @@ function castRayOverHills(
 }
 
 export function hasLineOfSight(level: Level, from: Point3, to: Point3): boolean {
-  const { seam } = level;
-  const place = placeSeenFrom(seam, from, to);
+  const { seam, storeys } = level;
+  const place = placeSeenFrom(level, from, to);
   const distance = distanceBetween(from, place);
   if (distance < 0.05) return true;
   const slope = (to.z - from.z) / distance;
   const hit = castRay(level, from, angleTo(from, place), slope, distance);
   /* Next to each other on the map doesn't have to mean on the same storey. */
   if (seam && layerOf(seam, hit.tileY) !== layerOf(seam, to.y)) return false;
+  if (storeys && storeyOf(level, { x: hit.tileX, y: hit.tileY }) !== storeyOf(level, to)) return false;
   return hit.distance >= distance - 0.05;
 }
 
-/* True if somebody who walks straight from one point to the other falls into the void. */
+/* True if somebody who walks straight from one point to the other falls into the void, or through a hole. */
 export function crossesVoid(level: Level, from: Point, to: Point): boolean {
   const steps = Math.ceil(distanceBetween(from, to) / 0.4);
   for (let step = 1; step < steps; step++) {
     const x = from.x + ((to.x - from.x) * step) / steps;
     const y = from.y + ((to.y - from.y) * step) / steps;
-    if (isVoid(level, x, y)) return true;
+    if (isVoid(level, x, y) || isHole(level, x, y)) return true;
   }
   return false;
 }
@@ -339,6 +344,12 @@ export function applyGravity(
   gravity: number,
   seconds: number,
 ): FallResult {
+  const result = fall(level, mover, body, gravity, seconds);
+  changeStorey(level, mover);
+  return result;
+}
+
+function fall(level: Level, mover: Mover, body: BodySize, gravity: number, seconds: number): FallResult {
   const ground = groundBelow(level, mover, body.radius);
   const isOnSlope = level.terrain !== null || level.seam !== null;
   const reach = isOnSlope ? DOWNHILL_REACH : 0.02;
@@ -371,9 +382,14 @@ const STEEPEST_HILL = 0.7;
 /* In a stairwell the small steps on one tile are together higher than one normal step. */
 const highestClimb = ({ terrain, seam }: Level) => (terrain || seam ? STEEPEST_HILL : STEP_HEIGHT);
 
+const NOBODY_WALKS_ON: Surface[] = ["void", "cabin"];
+
 function canWalkBetween(level: Level, from: number, to: number): boolean {
-  const { floors, ceilings, surfaces } = level;
-  if (surfaces[from] === "void" || surfaces[to] === "void") return false;
+  if (level.surfaces[to] === "furniture") return false;
+  const { floors, ceilings, surfaces, storeys } = level;
+  /* Whoever steps on it goes up, and not to the other side. */
+  if (storeys && surfaces[from] === "fan") return false;
+  if (NOBODY_WALKS_ON.includes(surfaces[from]) || NOBODY_WALKS_ON.includes(surfaces[to])) return false;
   const headroom = Math.min(ceilings[from], ceilings[to]) - Math.max(floors[from], floors[to]);
   return floors[to] - floors[from] <= highestClimb(level) && headroom > 0.9;
 }
@@ -381,15 +397,25 @@ function canWalkBetween(level: Level, from: number, to: number): boolean {
 /* Counts how many steps every tile is away from a point, for somebody walking towards it. Steps that
    are too high to climb only work downwards. Tiles without a route get -1. */
 export function countStepsTo(level: Level, target: Point): Int16Array {
-  return countSteps(level, target, "towards");
+  return countSteps(level, target, "towards", level.links);
+}
+
+/* The same for robots. They fall down from one storey to another, but they don't come up. */
+export function countStepsOfRobots(level: Level, target: Point): Int16Array {
+  return countSteps(level, target, "towards", level.links.filter(({ forRobots }) => forRobots));
 }
 
 /* The same, but for somebody walking away from the point. */
 export function countStepsFrom(level: Level, start: Point): Int16Array {
-  return countSteps(level, start, "away");
+  return countSteps(level, start, "away", level.links);
 }
 
-function countSteps(level: Level, target: Point, direction: "towards" | "away"): Int16Array {
+function countSteps(level: Level, target: Point, direction: "towards" | "away", links: Link[]): Int16Array {
+  const jumps = new Map<number, number[]>();
+  for (const { from, to } of links) {
+    const [near, far] = direction === "towards" ? [to, from] : [from, to];
+    jumps.set(near, [...(jumps.get(near) ?? []), far]);
+  }
   const { width, height } = level;
   const steps = new Int16Array(width * height).fill(-1);
   const start = Math.floor(target.y) * width + Math.floor(target.x);
@@ -411,6 +437,11 @@ function countSteps(level: Level, target: Point, direction: "towards" | "away"):
       if (!canWalk) continue;
       steps[neighbour] = steps[index] + 1;
       queue.push(neighbour);
+    }
+    for (const far of jumps.get(index) ?? []) {
+      if (steps[far] >= 0) continue;
+      steps[far] = steps[index] + 1;
+      queue.push(far);
     }
   }
   return steps;

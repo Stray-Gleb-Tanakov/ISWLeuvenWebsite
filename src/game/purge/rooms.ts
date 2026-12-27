@@ -1,9 +1,24 @@
 /* What can be built inside a room: tables, crates, a pit, a gallery, a lift to a high ledge. */
 
 import { setTile, tileIndex, type Fan, type Level, type Surface } from "./level";
-import type { Point } from "./types";
+import { buildOffice } from "./officePlan";
+import type { Point, Prop } from "./types";
 
-export type RoomTheme = "office" | "storage" | "pit" | "gallery" | "tower" | "racks" | "maze";
+export type RoomTheme =
+  | "hall"
+  | "office"
+  | "storage"
+  | "pit"
+  | "gallery"
+  | "tower"
+  | "racks"
+  | "maze"
+  | CanteenTheme
+  | HelpdeskTheme;
+/* The rooms of the second floor, see canteenPlan.ts. */
+export type HelpdeskTheme = "lobby" | "waitingRoom" | "backOffice" | "callCentre" | "ticketArchive" | "servers";
+
+export type CanteenTheme = "lobby" | "cloakroom" | "canteen" | "kitchen" | "servers" | "copyRoom";
 export type RoomSide = "north" | "south" | "west" | "east";
 
 export interface Room {
@@ -26,6 +41,8 @@ export interface Builder {
   /* Places that are worth climbing to. */
   treasures: Point[];
   fans: Fan[];
+  /* Things that only stand there. */
+  props: Prop[];
 }
 
 const TABLE_HEIGHT = 0.45;
@@ -37,6 +54,17 @@ const TOWER_HEIGHT = 2.6;
 
 /* From the room's floor to its ceiling. */
 export const ROOM_CEILINGS: Record<RoomTheme, number> = {
+  waitingRoom: 1.6,
+  backOffice: 1.6,
+  callCentre: 1.6,
+  ticketArchive: 1.6,
+  lobby: 2,
+  cloakroom: 2.1,
+  canteen: 2.35,
+  kitchen: 2,
+  servers: 2.6,
+  copyRoom: 1.9,
+  hall: 2.4,
   office: 2.2,
   racks: 2.2,
   maze: 2.2,
@@ -58,6 +86,9 @@ function raise({ level }: Builder, x: number, y: number, height: number, surface
 
 export function furnish(builder: Builder, room: Room) {
   switch (room.theme) {
+    case "hall":
+      builder.props.push(...buildOffice(builder.level, room.x - 1, room.y - 1, builder.random));
+      return;
     case "office":
       return placeTables(builder, room);
     case "racks":
@@ -93,9 +124,14 @@ function placeRacks({ level, random }: Builder, room: Room) {
   for (let x = room.x + EDGE; x < room.x + room.width - EDGE; x += 3) {
     const gap = room.y + EDGE + Math.floor(random() * (room.height - EDGE * 2));
     for (let y = room.y + EDGE; y < room.y + room.height - EDGE; y++) {
-      if (y !== gap) setTile(level, x, y, "#");
+      if (y !== gap) placeCabinet(level, x, y);
     }
   }
+}
+
+function placeCabinet(level: Level, x: number, y: number) {
+  setTile(level, x, y, "#");
+  level.surfaces[tileIndex(level, x, y)] = "cabinet";
 }
 
 /* Chance that a wall inside a maze is left out, which makes a loop. */
@@ -109,11 +145,14 @@ function buildMaze({ level, random, treasures }: Builder, room: Room) {
   const width = room.width - 2 - ((room.width - 1) % 2);
   const height = room.height - 2 - ((room.height - 1) % 2);
   for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) setTile(level, left + x, top + y, "#");
+    for (let x = 0; x < width; x++) placeCabinet(level, left + x, top + y);
   }
 
   const isRack = (x: number, y: number) => level.tiles[top + y][left + x] === "#";
-  const open = (x: number, y: number) => setTile(level, left + x, top + y, ".");
+  const open = (x: number, y: number) => {
+    setTile(level, left + x, top + y, ".");
+    level.surfaces[tileIndex(level, left + x, top + y)] = "ground";
+  };
   const directions = [
     [2, 0],
     [-2, 0],

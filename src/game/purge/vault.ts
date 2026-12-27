@@ -152,6 +152,5 @@ export function pullSword(game: Game) {
   game.vault!.hasSword = false;
   player.weapons = [...player.weapons, "iswlibur"];
   player.weapon = "iswlibur";
-  player.weaponCooldown = 1;
   game.events.push({ type: "swordPulled" });
 }

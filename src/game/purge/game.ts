@@ -5,12 +5,9 @@
    everything that happens is added to game.events for the screen to show. */
 
 import {
-  ARENA_SUPPLY_POINTS,
   NEXUS,
-  ROBOTS,
   TURN,
   UPGRADES,
-  WAY_UP,
 } from "./config";
 import { updateChanDoors } from "./chanDoors";
 import { closeTerminal, openTerminal, terminalInReach } from "./commands";
@@ -18,7 +15,7 @@ import { enterFloor } from "./floors";
 import {
   angleDifference,
   castRay,
-  countStepsTo,
+  countStepsOfRobots,
   createRandom,
   distanceBetween,
 } from "./geometry";
@@ -32,7 +29,8 @@ import { canKnock, knock } from "./knocking";
 import { updateMetalDoors } from "./metalDoors";
 import { applyLastEnding, cameWithIntern, dayAfter, isSomebodyElse } from "./lastEnding";
 import { applyLessons } from "./lessons";
-import { tellNexusToSit } from "./nexus";
+import { breakerInReach, pullBreaker, tellNexusToSit } from "./nexus";
+import { canRingCounter, ringCounter, updatePickUp } from "./pickUp";
 import { spawnNightShift } from "./nightShift";
 import { createNotes, updateNotes, watchPlayer } from "./notes";
 import { canGoBack, canGoHome, canRing, goBack, goHome, ringBell, updateMorning } from "./morning";
@@ -73,7 +71,7 @@ import { separateRobots, updateRobot } from "./robots";
 import { canInterruptStory, createStory, interruptStory } from "./quietFloor";
 import { recordPlayer, type Yesterday } from "./recording";
 import { updateCameras } from "./securityCameras";
-import { dropItem, isArena } from "./spawn";
+import { dropItem } from "./spawn";
 import { isRoomLit, isTorchWorking, toggleTorch, updateBattery } from "./torch";
 import { isAtGenerator, pullCord } from "./snowPlaces";
 import { goDown, updateSpecialFloor } from "./specialFloors";
@@ -82,15 +80,26 @@ import { updateDraught } from "./draught";
 import { intercomInReach, openIntercom } from "./intercom";
 import { FRONT_DOOR_INSIDE } from "./stairwell";
 import { thingNearby, useThing } from "./basementThings";
-import { createStyle, updateStyle } from "./style";
+import { copierInReach, pullPlug, updateCopiers } from "./copiers";
+import { updateWrapped } from "./copies";
+import { fallenInReach, updateFallen, updatePulling } from "./dayShift";
+import { updateHum } from "./hum";
+import { updateIceArrival, updateStuck } from "./iceWall";
+import { riderInReach, takeFromRider, updatePaternoster } from "./paternoster";
+import { openValve, updateValves, valveInReach } from "./valves";
+import { lunchInReach, updateGrab, updateLying, updateReaching } from "./lunch";
+import { hideIn, hidingPlaceInReach, leaveLocker, updateHiding } from "./hiding";
+import { knockOnRadiator, radiatorInReach, updateKnocking } from "./radiators";
+import { canClockOut, clockOut } from "./timeCards";
+import { noticeWindow } from "./windowBelow";
+import { fuseBoxInReach, leverInReach, takeFromBox, throwLever, updateWiring } from "./wings";
+import { canPutOnSuit, needsSuit, putOnSuit, refuseLift, updateDressing } from "./suit";
 import { updateVents } from "./vents";
-import { updatePatrols } from "./waves";
 import type {
   ChanMood,
   Game,
   HeldButtons,
   Input,
-  ItemKind,
   LastEnding,
   PassageKind,
   Robot,
@@ -98,19 +107,35 @@ import type {
 } from "./types";
 import { canGuessNumber, canPullSword, guessNumber, pullSword } from "./vault";
 import { goUp, startWayUp, updateWayUp } from "./wayUp";
-import { throwBlade, updateShots, updateThrownBlade, useSudo, useWeapon } from "./weapons";
+import { updateHands } from "./handling";
+import { createRope } from "./rope";
+import { updateShots } from "./shots";
+import { useSudo } from "./sudo";
+import { noticeStorey } from "./storeyRules";
+import { storeyOf } from "./storeys";
+import { askServer, serverInReach } from "./clubThings";
+import { printerInReach, startPrinting, updatePrinters } from "./printer3d";
+import {
+  buttonInReach,
+  callNext,
+  lineInReach,
+  pullLine,
+  pullTicket,
+  ticketMachineInReach,
+  updateHelpdesk,
+} from "./helpdesk";
 import { updateYesterday } from "./yesterday";
 
 const NO_BUTTONS: HeldButtons = {
   attack: false,
-  throwBlade: false,
-  dash: false,
+  raise: false,
+  reload: false,
+  run: false,
   jump: false,
   torch: false,
   sudo: false,
   sit: false,
   use: false,
-  hook: false,
 };
 export const NO_INPUT: Input = {
   ...NO_BUTTONS,
@@ -123,11 +148,7 @@ export const NO_INPUT: Input = {
 
 const LIFT_REACH = 0.6;
 const LIFT_HEAL = 35;
-const FLOOR_SCORE = 500;
 const ROUTE_UPDATE_INTERVAL = 0.2;
-const SUPPLY_INTERVAL = 9;
-const MAX_ARENA_SUPPLIES = 6;
-const ARENA_SUPPLIES: ItemKind[] = ["heal", "staples", "toner", "heal", "pings"];
 
 /* yesterday, lastEnding and knowsHerName are about earlier runs in this browser. */
 export function createGame(
@@ -151,7 +172,6 @@ export function createGame(
     player: createPlayer(),
     robots: [],
     shots: [],
-    blade: null,
     items: [],
     wrecks: [],
     lockers: [],
@@ -183,7 +203,6 @@ export function createGame(
     seenTiles: new Set(),
     nightShiftArrivesAt: Infinity,
     nextAmbushAt: Infinity,
-    nextPatrolAt: Infinity,
     nextSupplyAt: 0,
     chanMood: isNewHere ? "curious" : chanMood,
     chanActsAt: 25,
@@ -195,7 +214,8 @@ export function createGame(
     lightsAreOn: false,
     lastSafePlace: { x: 0, y: 0, z: 0 },
     isFalling: false,
-    style: createStyle(),
+    rope: createRope(),
+    helpdesk: null,
     levelSeed: seed,
     floorStartedAt: 0,
     draught: 0,
@@ -205,7 +225,28 @@ export function createGame(
     hasMetYesterday: false,
     special: null,
     passage: null,
+    shift: [],
+    timeCards: [],
+    hasClockedOutSelf: false,
+    thinksOf: null,
+    wiring: null,
+    knocking: null,
+    hasSeenWindow: false,
+    hiding: null,
+    grab: null,
+    wrapped: null,
+    stuckToIce: null,
+    iceArrivesAt: Infinity,
+    isInTheIce: false,
+    ride: null,
+    riderHintAt: null,
+    riderHints: 0,
+    hasMetClubServer: false,
+    pulledFor: 0,
+    dressing: null,
+    liftRefusedAt: null,
     notes: createNotes(),
+    diary: [],
     stuckLift: null,
     shaft: null,
     snow: null,
@@ -217,7 +258,6 @@ export function createGame(
     memories: [],
     story: createStory([]),
     nextId: 1,
-    score: 0,
     kills: 0,
     broken: {},
     killsBeforeFloor: 0,
@@ -249,25 +289,38 @@ export function updateGame(game: Game, playerInput: Input, seconds: number) {
     if (updateLeaving(game, seconds)) arrive(game);
     return;
   }
+  if (game.dressing) {
+    game.time += seconds;
+    updateDressing(game, seconds);
+    return;
+  }
   const input = allowedInput(game, playerInput);
   const eventsBefore = game.events.length;
   game.time += seconds;
   updateArriving(game, seconds);
 
   moveLifts(game, seconds);
+  updatePaternoster(game, seconds);
   updateMetalDoors(game, seconds);
+  const storey = storeyOf(game.level, game.player);
   movePlayer(game, input, seconds);
+  noticeStorey(game, storey);
+  updateHiding(game, input, seconds);
+  updateGrab(game, input, seconds);
+  updateWrapped(game, input, seconds);
+  updateStuck(game, input, seconds);
+  if (!isStillPlaying(game)) return;
   handleButtons(game, input, seconds);
   game.heldButtons = {
     attack: input.attack,
-    throwBlade: input.throwBlade,
-    dash: input.dash,
+    raise: input.raise,
+    reload: input.reload,
+    run: input.run,
     jump: input.jump,
     torch: input.torch,
     sudo: input.sudo,
     sit: input.sit,
     use: input.use,
-    hook: input.hook,
   };
   if (!isStillPlaying(game)) return;
   const newEvents = game.events.slice(eventsBefore);
@@ -279,10 +332,8 @@ export function updateGame(game: Game, playerInput: Input, seconds: number) {
   updateHazards(game, seconds);
   if (!isStillPlaying(game)) return;
 
-  updateThrownBlade(game, seconds);
   updateRoutes(game);
   updateYesterday(game);
-  updateStyle(game, seconds);
   updateSpecialFloor(game, seconds);
   updateDraught(game);
   updateWayUp(game);
@@ -291,6 +342,19 @@ export function updateGame(game: Game, playerInput: Input, seconds: number) {
   if (!isStillPlaying(game)) return;
   if (game.time > game.nightShiftArrivesAt) spawnNightShift(game);
 
+  updateFallen(game, seconds);
+  updateLying(game, seconds);
+  if (!isStillPlaying(game)) return;
+  updateCopiers(game, seconds);
+  updateHum(game, seconds);
+  updateHelpdesk(game, seconds);
+  updatePickUp(game);
+  updatePrinters(game, seconds);
+  updateValves(game, seconds);
+  updateIceArrival(game);
+  updateWiring(game, seconds);
+  updateKnocking(game);
+  noticeWindow(game);
   sendRobotsHome(game);
   for (const robot of [...game.robots]) {
     if (robot.health > 0) updateRobot(game, robot, seconds);
@@ -299,29 +363,46 @@ export function updateGame(game: Game, playerInput: Input, seconds: number) {
   separateRobots(game);
   updateCameras(game, seconds);
   updateVents(game, seconds);
-  updatePatrols(game);
   updatePhones(game, seconds);
   updateBattery(game, seconds);
   updateShots(game, seconds);
   if (!isStillPlaying(game)) return;
 
   pickUpNearbyItems(game);
-  if (isArena(game)) dropArenaSupplies(game);
   letChanInterfere(game);
   if (!game.special) updateChanDoors(game);
   const isOnFoot = game.special === "morning" || game.special === "snow";
   const canLeave = game.liftPowered && !isOnFoot;
-  if (canLeave && isAtLift(game)) leaveThrough(game, wayOut(game));
+  if (!canLeave || !isAtLift(game)) return;
+  if (needsSuit(game)) refuseLift(game);
+  else leaveThrough(game, wayOut(game));
 }
 
 /* What the player is able to do right now. */
 function allowedInput(game: Game, input: Input): Input {
   if (game.openTerminal) return inputWhileTyping(game, input);
   if (game.panelki?.intercom) return { ...NO_INPUT, turn: input.turn, look: input.look };
+  if (game.stuckToIce) return { ...NO_INPUT, use: input.use };
+  if (game.rope.hanging) {
+    const { turn, look, forward, use, torch } = input;
+    return { ...NO_INPUT, turn, look, forward, use, torch };
+  }
+  if (game.ride) return { ...NO_INPUT, turn: input.turn, look: input.look, use: input.use, torch: input.torch };
+  if (game.grab) {
+    const { use, attack, weapon, sudo } = input;
+    return { ...NO_INPUT, use, attack, weapon, sudo };
+  }
+  /* Blind, and with both hands on the paper. */
+  if (game.wrapped) return { ...input, attack: false, raise: false, reload: false, run: false };
+  if (game.hiding) {
+    const { turn, look, use, run, forward } = input;
+    return { ...NO_INPUT, turn, look, use, run, forward };
+  }
+  if (game.pulledFor > 0) return { ...NO_INPUT, turn: input.turn, look: input.look, use: input.use };
   const isLeaving = game.morning !== null && game.morning.choice !== null;
   if (isLeaving) return { ...NO_INPUT, turn: input.turn, look: input.look };
   if (isPeaceful(game)) {
-    return { ...input, attack: false, throwBlade: false, sudo: false, hook: false, dash: false };
+    return { ...input, attack: false, raise: false, reload: false, sudo: false };
   }
   return input;
 }
@@ -344,15 +425,13 @@ function handleButtons(game: Game, input: Input, seconds: number) {
   const { player, heldButtons } = game;
   const pressed = (button: keyof HeldButtons) => input[button] && !heldButtons[button];
 
-  player.weaponCooldown -= seconds;
-  player.comboTime -= seconds;
   player.sitCooldown -= seconds;
 
-  if (pressed("torch")) toggleTorch(game);
-  if (input.weapon && input.weapon !== player.weapon && player.weapons.includes(input.weapon)) {
-    player.weapon = input.weapon;
-    player.weaponCooldown = Math.max(player.weaponCooldown, 0.15);
+  if (game.hiding) {
+    if (pressed("use")) leaveLocker(game);
+    return;
   }
+  if (pressed("torch")) toggleTorch(game);
 
   const nexus = game.robots.find((robot) => robot.kind === "nexus");
   if (nexus && canDecideAboutNexus(game, nexus)) {
@@ -361,25 +440,55 @@ function handleButtons(game: Game, input: Input, seconds: number) {
     return;
   }
 
-  if (input.attack && player.weaponCooldown <= 0) useWeapon(game);
-  if (pressed("throwBlade")) throwBlade(game);
+  updateHands(game, input, seconds);
   if (pressed("sudo") && player.sudoReady) useSudo(game);
   if (pressed("sit") && nexus && canSit(game, nexus)) tellNexusToSit(game, nexus);
-  if (pressed("use") && !useInPanelki(game)) {
+  const areHandsFree = !game.grab && !game.wrapped && !game.stuckToIce;
+  if (pressed("use") && areHandsFree && !useInPanelki(game)) {
     const locker = lockerInReach(game);
     const terminal = terminalInReach(game);
     const phone = phoneInReach(game);
-    if (canPullSword(game)) pullSword(game);
+    const hidingPlace = hidingPlaceInReach(game);
+    const fuseBox = fuseBoxInReach(game);
+    const radiator = radiatorInReach(game);
+    const copier = copierInReach(game);
+    const valve = valveInReach(game);
+    const rider = riderInReach(game);
+    const server = serverInReach(game);
+    const printer = printerInReach(game);
+    const line = lineInReach(game);
+    const breaker = breakerInReach(game);
+    const isBesideBody = fallenInReach(game) !== null || lunchInReach(game) !== null;
+    if (rider) takeFromRider(game, rider);
+    else if (canPullSword(game)) pullSword(game);
     else if (canGuessNumber(game)) guessNumber(game);
     else if (canRing(game)) ringBell(game);
     else if (canGoHome(game)) goHome(game);
     else if (canGoBack(game)) goBack(game);
     else if (canInterruptStory(game)) interruptStory(game);
     else if (isAtGenerator(game)) pullCord(game);
+    else if (canPutOnSuit(game)) putOnSuit(game);
     else if (phone) answerPhone(game, phone);
     else if (terminal) openTerminal(game, terminal);
+    else if (canClockOut(game)) clockOut(game);
+    else if (leverInReach(game)) throwLever(game);
+    else if (fuseBox) takeFromBox(game, fuseBox);
     else if (locker) openLocker(game, locker);
+    else if (copier && !isBesideBody) pullPlug(game, copier);
+    else if (valve) openValve(game, valve);
+    else if (breaker) pullBreaker(game, breaker);
+    else if (buttonInReach(game)) callNext(game);
+    else if (canRingCounter(game)) ringCounter(game);
+    else if (ticketMachineInReach(game)) pullTicket(game);
+    else if (line) pullLine(game, line);
+    else if (server && !isBesideBody) askServer(game, server);
+    else if (printer && !isBesideBody) startPrinting(game, printer);
+    else if (radiator && !isBesideBody) knockOnRadiator(game, radiator);
+    else if (hidingPlace && !isBesideBody) hideIn(game, hidingPlace);
   }
+  const isHolding = input.use && areHandsFree;
+  if (lunchInReach(game)) updateReaching(game, isHolding, seconds);
+  else updatePulling(game, isHolding, seconds);
 }
 
 /* Returns false if there is nothing to use there. */
@@ -417,9 +526,7 @@ export function canDecideAboutNexus(game: Game, nexus: Robot): boolean {
 function decideAboutNexus(game: Game, nexus: Robot, wantsToSpare: boolean) {
   const spared = wantsToSpare && !game.dayOff?.everybodyDies;
   game.sparedNexus = spared;
-  game.score += ROBOTS.nexus.score;
-  if (spared) game.score += NEXUS.spareBonus;
-  else game.kills++;
+  if (!spared) game.kills++;
   game.events.push({ type: "nexusDecided", spared });
   startWayUp(game, nexus, spared);
 }
@@ -428,13 +535,12 @@ function finishGame(game: Game) {
   const ending = game.morning!.choice!;
   game.status = "won";
   game.ending = ending;
-  game.score += WAY_UP.scoreAtTheEnd;
   game.events.push({ type: "won", ending });
 }
 
 /* ---------- the lift ---------- */
 
-function isAtLift(game: Game): boolean {
+export function isAtLift(game: Game): boolean {
   const lift = { x: game.exit.x + 0.5, y: game.exit.y + 0.5 };
   const heightDifference = Math.abs(floorAt(game.level, lift.x, lift.y) - game.player.z);
   return distanceBetween(game.player, lift) < LIFT_REACH && heightDifference < 0.6;
@@ -482,7 +588,6 @@ function leaveFloor(game: Game) {
     goDown(game);
     return;
   }
-  game.score += FLOOR_SCORE;
   game.status = "choosingUpgrade";
   const available = (Object.keys(UPGRADES) as UpgradeId[]).filter(
     (upgrade) => !game.player.upgrades.includes(upgrade),
@@ -525,7 +630,7 @@ function updateRoutes(game: Game) {
   /* There is no route to somebody who hangs over the edge, but there is one to where they stood. */
   const { player, level, lastSafePlace } = game;
   const isOverVoid = isVoid(level, player.x, player.y);
-  game.stepsToPlayer = countStepsTo(level, isOverVoid ? lastSafePlace : player);
+  game.stepsToPlayer = countStepsOfRobots(level, isOverVoid ? lastSafePlace : player);
   game.stepsUpdatedAt = game.time;
   rememberSeenTiles(game);
 }
@@ -546,16 +651,6 @@ function rememberSeenTiles(game: Game) {
       seenTiles.add(tileY * 1000 + tileX);
     }
   }
-}
-
-function dropArenaSupplies(game: Game) {
-  const isOver = game.wayUp !== null || game.robots.some((robot) => robot.action === "down");
-  if (isOver || game.time < game.nextSupplyAt) return;
-  game.nextSupplyAt = game.time + SUPPLY_INTERVAL;
-  if (game.items.length >= MAX_ARENA_SUPPLIES) return;
-  const point = ARENA_SUPPLY_POINTS[Math.floor(game.random() * ARENA_SUPPLY_POINTS.length)];
-  const kind = ARENA_SUPPLIES[Math.floor(game.random() * ARENA_SUPPLIES.length)];
-  dropItem(game, kind, point);
 }
 
 /* If ISW-Chan likes the player she drops health when they're nearly dead. If she doesn't, she

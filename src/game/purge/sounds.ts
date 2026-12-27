@@ -2,10 +2,14 @@
 
 import { playArchiveSound } from "./archiveSounds";
 import { CENTRED, playNoise, playTone, softer, type SoundPosition } from "./audio";
+import { playDayShiftSound } from "./dayShiftSounds";
 import { angleTo, distanceBetween } from "./geometry";
+import { playCanteenSound } from "./canteenSounds";
+import { playHidingSound } from "./hidingSounds";
+import { playIceSound } from "./iceSounds";
 import { playHouseSound } from "./houseSounds";
 import { isOnIce } from "./ice";
-import { surfaceAt } from "./level";
+import { surfaceAt, tileIndex } from "./level";
 import { playLiftSound } from "./liftSounds";
 import { heardFrom } from "./seam";
 import {
@@ -16,8 +20,16 @@ import {
   playSnowStep,
 } from "./snowSounds";
 import { playStreetSound } from "./streetSounds";
-import type { Ending, Game, GameEvent, Point, RobotKind, WeaponId } from "./types";
+import { playSuitSound } from "./suitSounds";
+import type { Ending, Game, GameEvent, Point, RobotKind } from "./types";
 import { BUS } from "./specialConfig";
+import { playWallSound } from "./wallSounds";
+import { playStoreySound } from "./storeySounds";
+import { playClubSound } from "./clubSounds";
+import { playWeaponSound } from "./weaponSounds";
+import { playHelpdeskSound } from "./helpdeskSounds";
+import { playRootSound } from "./rootSounds";
+import { playNexusSound } from "./nexusSounds";
 import { playWinterSound } from "./winterSounds";
 
 const HEARING_RANGE = 16;
@@ -29,15 +41,42 @@ export function playEventSounds(game: Game) {
     const place = (source: Point) => positionOf(game, source);
     if (game.stuckLift) playLiftSound(event, place);
     playArchiveSound(event, place);
+    playDayShiftSound(event, place);
+    playHidingSound(event, place);
+    playCanteenSound(event, place);
+    playIceSound(event, place);
+    playClubSound(event, place);
+    playHelpdeskSound(event, place);
+    playRootSound(event, place);
+    playNexusSound(event, place);
+    playWeaponSound(event, place);
+    playStoreySound(event, place);
+    playWallSound(event, place);
     if (game.panelki) playHouseSound(event, place);
     if (game.snow) playWinterSound(event, place);
     playStreetSound(event, place, (source) => farPositionOf(game, source, CAR_HEARING_RANGE));
   }
 }
 
+/* A lot of weight on something soft, and then the claws. */
+function playPaw(position: SoundPosition) {
+  playTone({ from: 92, to: 40, duration: 0.16, wave: "sine", ...softer(position, 0.36) });
+  playNoise({ from: 320, to: 110, duration: 0.1, ...softer(position, 0.3) });
+  for (const delay of [0.05, 0.075, 0.105]) {
+    playNoise({ from: 3400, to: 2300, duration: 0.018, delay, filter: "bandpass", ...softer(position, 0.28) });
+  }
+}
+
+/* The moment he lets go. */
+function playSnarl(position: SoundPosition) {
+  playTone({ from: 128, to: 66, duration: 0.42, wave: "sawtooth", ...softer(position, 0.4) });
+  playTone({ from: 141, to: 71, duration: 0.42, wave: "sawtooth", ...softer(position, 0.34) });
+  playNoise({ from: 900, to: 380, duration: 0.4, attack: 0.03, filter: "bandpass", ...softer(position, 1) });
+}
+
 /* Closer is louder, and sounds come from the side they happen on. */
 function positionOf(game: Game, source: Point): SoundPosition {
-  const { place, distance } = heardFrom(game.level.seam, game.player, source);
+  const { place, distance } = heardFrom(game.level, game.player, source);
   const angle = angleTo(game.player, place) - game.player.angle;
   const closeness = Math.min(1, distance / 2);
   return {
@@ -57,29 +96,13 @@ function playEventSound(game: Game, event: GameEvent) {
   switch (event.type) {
     case "footstep":
       return playStep(game, event.loudness);
-    case "swing":
-      return playSwing(event.combo);
-    case "shoot":
-      return playShot(event.weapon);
-    case "outOfAmmo":
-      return playNoise({ from: 3000, to: 2000, duration: 0.03, volume: 0.2, filter: "highpass" });
-    case "bladeThrown":
-      return playBladeThrow();
-    case "bladeCaught":
-      return playTone({ from: 1500, to: 1100, duration: 0.05, volume: 0.14, wave: "triangle" });
+    case "pants":
+      return playPanting();
     case "clang":
       return playClang(position);
     case "reflect":
       playTone({ from: 1760, to: 2640, duration: 0.14, volume: 0.24, wave: "triangle" });
       return playTone({ from: 2640, to: 3520, duration: 0.2, volume: 0.13, wave: "triangle" });
-    case "robotHit":
-      return playNoise({
-        from: 1700,
-        to: 500,
-        duration: 0.05,
-        filter: "bandpass",
-        ...softer(position, 0.26),
-      });
     case "robotKilled":
       return playRobotBreaking(event.kind === "walker", position);
     case "explosion":
@@ -104,6 +127,7 @@ function playEventSound(game: Game, event: GameEvent) {
         ...softer(position, 0.22),
       });
     case "robotNotices":
+      if (["dayshift", "copy"].includes(event.kind)) return;
       playTone({ from: 330, to: 620, duration: 0.09, ...softer(position, 0.16) });
       return playTone({
         from: 620,
@@ -266,23 +290,17 @@ function playEventSound(game: Game, event: GameEvent) {
       return playTone({ from: 100, duration: 0.6, wave: "sawtooth", ...softer(position, 0.4) });
     case "windWarns":
       return playNoise({ from: 200, to: 900, duration: 2.6, ...softer(position, 0.7) });
+    case "ropeCatches":
+      playNoise({ from: 240, to: 60, duration: 0.3, volume: 0.6 });
+      playTone({ from: 210, to: 90, duration: 0.7, volume: 0.16, wave: "sawtooth" });
+      return playNoise({ from: 2100, to: 700, duration: 0.25, volume: 0.25, filter: "bandpass" });
+    case "ropePull":
+      playNoise({ from: 700, to: 380, duration: 0.34, volume: 0.17, filter: "bandpass", attack: 0.1 });
+      return playTone({ from: 130, to: 165, duration: 0.3, volume: 0.05, wave: "sawtooth", delay: 0.12 });
+    case "ropeTears":
+      return playNoise({ from: 1900, to: 240, duration: 0.16, volume: 0.4, filter: "bandpass" });
     case "playerFalls":
       return playNoise({ from: 300, to: 1800, duration: 1.4, volume: 0.35, filter: "bandpass" });
-    case "hookAttaches":
-    case "hookYanks":
-      playNoise({ from: 2200, to: 700, duration: 0.16, volume: 0.25, filter: "bandpass" });
-      return playTone({
-        from: 1900,
-        to: 1500,
-        duration: 0.05,
-        volume: 0.25,
-        wave: "square",
-        delay: 0.05,
-      });
-    case "hookMisses":
-      return playNoise({ from: 2200, to: 500, duration: 0.2, volume: 0.18, filter: "bandpass" });
-    case "styleRank":
-      return playRankChange(event.rank, event.wentUp);
     case "terminalOpens":
       return playTone({ from: 880, duration: 0.09, volume: 0.16, wave: "square" });
     case "commandWorks":
@@ -290,22 +308,14 @@ function playEventSound(game: Game, event: GameEvent) {
       return playTone({ from: 990, duration: 0.12, volume: 0.18, wave: "square", delay: 0.08 });
     case "dialUpScreams":
       return playDialUp(position);
+    case "dialUpHangsUp":
+      return playBusyLine(position);
     case "yesterdayAppears":
       return playTone({ from: 70, to: 64, duration: 2.4, volume: 0.3, wave: "sine" });
     case "distantSinging":
       return playSinging();
     case "figureLeaves":
       return playTone({ from: 48, to: 40, duration: 2.8, volume: 0.5, wave: "sine" });
-    case "waveComes":
-      playTone({ from: 82, to: 78, duration: 1.1, volume: 0.35, wave: "sawtooth" });
-      return playTone({
-        from: 116,
-        to: 110,
-        duration: 1.1,
-        volume: 0.25,
-        wave: "sawtooth",
-        delay: 0.35,
-      });
     case "torchEmpty":
       return playTone({ from: 420, to: 60, duration: 0.5, volume: 0.2, wave: "sawtooth" });
     case "ventRattles":
@@ -335,6 +345,12 @@ function playEventSound(game: Game, event: GameEvent) {
       else playNoise({ from: 260, to: 460, duration: 0.6, volume: 0.22 });
       playTone({ from: 82, to: 66, duration: 0.6, volume: 0.12, wave: "sawtooth" });
       return playNoise({ from: 170, to: 60, duration: 0.16, volume: 0.6, delay: event.isShutting ? 0.6 : 0 });
+    case "suitLockerOpens":
+    case "liftRefuses":
+    case "suitTaken":
+    case "buckle":
+    case "suitOn":
+      return playSuitSound(event, position);
     case "stairsTaken":
       for (const delay of [0, 0.24, 0.5]) {
         playNoise({ from: 300, to: 110, duration: 0.09, volume: 0.34 - delay * 0.3, delay });
@@ -354,8 +370,6 @@ function playEventSound(game: Game, event: GameEvent) {
       return playTone({ from: 1400, to: 90, duration: 0.35, ...softer(position, 0.2) });
     case "alarm":
       return playAlarm();
-    case "dash":
-      return playNoise({ from: 500, to: 2400, duration: 0.16, volume: 0.28, filter: "bandpass" });
     case "playerHurt":
       playTone({ from: 170, to: 65, duration: 0.18, volume: 0.4, wave: "sawtooth" });
       return playNoise({ from: 520, to: 160, duration: 0.14, volume: 0.4 });
@@ -385,17 +399,6 @@ function playEventSound(game: Game, event: GameEvent) {
   }
 }
 
-/* Higher ranks sound higher. */
-function playRankChange(rank: number, wentUp: boolean) {
-  const from = 260 + rank * 110;
-  if (!wentUp) {
-    playTone({ from, to: from * 0.7, duration: 0.18, volume: 0.1, wave: "triangle" });
-    return;
-  }
-  playTone({ from, duration: 0.09, volume: 0.16, wave: "triangle" });
-  playTone({ from: from * 1.5, duration: 0.16, volume: 0.16, wave: "triangle", delay: 0.08 });
-}
-
 /* Two modems shaking hands. People over thirty know this sound. */
 function playDialUp(position: SoundPosition) {
   const loud = softer(position, 0.5);
@@ -406,6 +409,14 @@ function playDialUp(position: SoundPosition) {
   playTone({ from: 1650, to: 1850, duration: 0.25, wave: "square", delay: 0.85, ...soft });
   playNoise({ from: 1900, to: 2600, duration: 0.8, filter: "bandpass", delay: 1, ...loud });
   playTone({ from: 600, to: 2400, duration: 0.7, wave: "sawtooth", delay: 1.05, ...soft });
+}
+
+/* The line is busy. Four times, and then nothing. */
+function playBusyLine(position: SoundPosition) {
+  playNoise({ from: 2600, to: 400, duration: 0.09, ...softer(position, 0.7) });
+  for (let beep = 0; beep < 4; beep++) {
+    playTone({ from: 425, duration: 0.32, delay: 0.25 + beep * 0.62, wave: "sine", ...softer(position, 0.34) });
+  }
 }
 
 /* A real bell: two pitches that take turns, very fast. */
@@ -465,7 +476,11 @@ function playVentRattle(position: SoundPosition) {
 /* What the player hears of robots they can't see. */
 function playRobotSteps(kind: RobotKind, position: SoundPosition) {
   switch (kind) {
-    /* These are in winterSounds.ts. */
+    /* These are in dayShiftSounds.ts, canteenSounds.ts and winterSounds.ts. */
+    case "dayshift":
+    case "lunch":
+    case "copy":
+    case "ice":
     case "auger":
     case "plow":
     case "kettle":
@@ -488,6 +503,8 @@ function playRobotSteps(kind: RobotKind, position: SoundPosition) {
         wave: "sine",
         ...softer(position, 0.1),
       });
+    case "nexus":
+      return playPaw(position);
     case "sweeper":
       return playTone({
         from: 95,
@@ -513,7 +530,24 @@ function playStep(game: Game, loudness: number) {
   const { level, player } = game;
   if (isOnIce(game)) playIceStep(loudness);
   else if (surfaceAt(level, player.x, player.y) === "snow") playSnowStep(loudness);
-  else playFootstep(loudness);
+  else playBoot(loudness, (level.old?.frost[tileIndex(level, player.x, player.y)] ?? 0) > 0.3);
+}
+
+/* The heel, then the sole. On frozen linoleum it crunches. */
+function playBoot(loudness: number, isOnIce: boolean) {
+  const volume = 0.07 + loudness * 0.05;
+  const pitch = 0.92 + Math.random() * 0.16;
+  playNoise({ from: 190 * pitch, to: 55, duration: 0.11, volume });
+  playTone({ from: 78 * pitch, to: 44, duration: 0.09, volume: volume * 0.7, wave: "sine" });
+  playNoise({ from: 900 * pitch, to: 420, duration: 0.05, volume: volume * 0.3, filter: "bandpass", delay: 0.06 });
+  if (!isOnIce) return;
+  playNoise({ from: 2600, to: 1500, duration: 0.1, volume: volume * 0.35, filter: "bandpass", delay: 0.02 });
+}
+
+/* In, and out. */
+function playPanting() {
+  playNoise({ from: 700, to: 1300, duration: 0.28, volume: 0.1, filter: "bandpass", sharpness: 1.6 });
+  playNoise({ from: 1000, to: 420, duration: 0.4, volume: 0.13, filter: "bandpass", sharpness: 1.4, delay: 0.38 });
 }
 
 /* Up a flight of stairs, a bit further away with every step. */
@@ -540,50 +574,6 @@ function playEnding(ending: Ending) {
   });
 }
 
-function playFootstep(loudness: number) {
-  const volume = 0.05 + loudness * 0.035;
-  playNoise({ from: 260, to: 90, duration: 0.08, volume });
-}
-
-function playSwing(combo: number) {
-  const isFinisher = combo === 3;
-  playNoise({
-    from: isFinisher ? 700 : 1100,
-    to: isFinisher ? 3200 : 4200,
-    duration: isFinisher ? 0.2 : 0.13,
-    volume: 0.35,
-    filter: "bandpass",
-    sharpness: 2.2,
-  });
-}
-
-function playShot(weapon: WeaponId) {
-  if (weapon === "stapler") {
-    playNoise({ from: 3200, to: 700, duration: 0.06, volume: 0.32, filter: "bandpass" });
-    playTone({ from: 240, to: 90, duration: 0.05, volume: 0.16 });
-  } else if (weapon === "shredder") {
-    playNoise({ from: 1900, to: 120, duration: 0.34, volume: 0.95 });
-    playTone({ from: 130, to: 38, duration: 0.26, volume: 0.6, wave: "sawtooth" });
-  } else {
-    playTone({ from: 880, to: 1320, duration: 0.1, volume: 0.24, wave: "triangle" });
-    playTone({ from: 440, to: 210, duration: 0.2, volume: 0.2 });
-  }
-}
-
-function playBladeThrow() {
-  for (let turn = 0; turn < 4; turn++) {
-    playNoise({
-      from: 1400,
-      to: 2600,
-      duration: 0.07,
-      delay: turn * 0.09,
-      volume: 0.2 - turn * 0.03,
-      filter: "bandpass",
-      sharpness: 3,
-    });
-  }
-}
-
 function playClang(position: SoundPosition) {
   const wave = "triangle";
   playTone({ from: 2100, to: 1500, duration: 0.12, wave, ...softer(position, 0.14) });
@@ -601,7 +591,9 @@ function playRobotShot(kind: RobotKind, position: SoundPosition) {
   if (kind === "printer") {
     const volume = softer(position, 0.22);
     playNoise({ from: 2600, to: 3400, duration: 0.05, filter: "bandpass", ...volume });
-  } else if (kind === "nexus" || kind === "heap") {
+  } else if (kind === "nexus") {
+    playSnarl(position);
+  } else if (kind === "heap") {
     playTone({ from: 210, to: 80, duration: 0.2, wave: "sawtooth", ...softer(position, 0.42) });
     playNoise({ from: 600, to: 260, duration: 0.14, ...softer(position, 0.4) });
   } else {

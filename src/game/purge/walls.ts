@@ -1,6 +1,7 @@
 /* What walls, floors and ceilings look like. These follow the RPG's first-person view: one colour per
    floor, server racks when you're close, and blinking lamps in the distance. */
 
+import { paintCabinFloor } from "./cabinView";
 import type { MetalDoor, Surface } from "./level";
 import { isOnDigit } from "./pixelDigits";
 import type { Color } from "./screen";
@@ -61,8 +62,7 @@ export function paintWall(spot: WallSpot, floor: number, time: number): Paint {
   const isEdge = spot.down < 0.03 || spot.down > 0.97;
   if (isEdge) return plain("█", color, 0.45);
 
-  const isPanel = spot.hash % 4 === 0;
-  if (!isPanel) return paintRack(spot, color, time);
+  if (isRackAt(spot.hash)) return paintRack(spot, color, time);
   const hasLamp = spot.hash % 8 === 0;
   if (hasLamp) return paintLampPanel(spot, color, time);
   return paintDecoration(floor, spot, color, time) ?? paintFlatPanel(spot, color);
@@ -85,6 +85,14 @@ function paintFlatPanel({ down }: WallSpot, color: Color): Paint {
   const isJoint = Math.abs(down - 0.5) < 0.012;
   return isJoint ? plain("─", color, 0.35) : plain("█", color, 0.62);
 }
+
+/* What hangs on a piece of wall depends on this number. side is 1 for walls that look north or south. */
+export function hashOfWall(tileX: number, tileY: number, side: number, height: number): number {
+  return hashTile(tileX * 2 + side + Math.floor(height) * 131, tileY);
+}
+
+/* A server rack, and not a panel with something on it. */
+export const isRackAt = (hash: number): boolean => hash % 4 !== 0;
 
 export interface ShaftSpot {
   hash: number;
@@ -291,6 +299,8 @@ export function paintGround(spot: GroundSpot, floor: number, time: number): Pain
       const isBar = (x * 7) % 1 < 0.4 || (y * 7) % 1 < 0.4;
       return isBar ? plain("█", color, isSeam ? 0.85 : 0.6) : plain(" ", color, 0.1);
     }
+    case "cabin":
+      return paintCabinFloor(spot.x, spot.y);
     case "fan":
       return paintFloorFan(x, y, time);
     case "void":
@@ -329,6 +339,18 @@ function paintPages({ x, y }: GroundSpot): Paint | null {
 }
 
 /* The only thing between the player and the void. It glows a little. */
+const WARNING: Color = [232, 184, 40];
+
+/* The side of a floor that somebody has made a hole in. */
+export function paintLip(across: number, belowTop: number): Paint {
+  if (belowTop < 0.07) {
+    const isStripe = (across * 5 + belowTop * 7) % 1 < 0.5;
+    return plain("█", isStripe ? WARNING : CONCRETE, isStripe ? 0.95 : 0.3);
+  }
+  const isSteel = Math.abs(belowTop - 0.26) < 0.02;
+  return plain("█", CONCRETE, isSteel ? 0.9 : 0.42 + ((across * 13) % 1) * 0.05);
+}
+
 export function paintVoidEdge(x: number, y: number): Paint {
   const isYellow = Math.floor((x + y) * 6) % 2 === 0;
   return { glyph: "█", color: isYellow ? HAZARD : HAZARD_BLACK, brightness: 0.55, glows: true };

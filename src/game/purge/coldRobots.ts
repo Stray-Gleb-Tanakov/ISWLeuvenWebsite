@@ -18,7 +18,7 @@ const CALLER = {
   rings: 3,
   firstRingAfter: 0.8,
   ringPause: 0.6,
-  coldPerRing: 10,
+  coldPerRing: 6,
   cooldown: 3.3,
   /* It likes to stay this far away. */
   closest: 3.5,

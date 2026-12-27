@@ -12,7 +12,8 @@ import { updateCars } from "./cars";
 import { createCourtyard } from "./courtyard";
 import { createFlats, entranceOf, findFlat, houseOf, stairwellOf } from "./flats";
 import { startFloor } from "./floors";
-import { angleDifference, angleTo, canReach, createRandom, distanceBetween } from "./geometry";
+import { angleDifference, angleTo, canReach, createRandom, distanceBetween, shuffle } from "./geometry";
+import { letSomebodyOpen } from "./hosts";
 import { isInBasement, isInHouse, isInYard } from "./indoors";
 import { updateIntercom } from "./intercom";
 import { floorAt } from "./level";
@@ -35,7 +36,7 @@ import {
 } from "./stairwell";
 import { STREETS } from "./streets";
 import type { Game, ItemKind, Panelki, PlaceMemory, Point, Prop, RobotKind, SnowPlace } from "./types";
-import { findHiddenPlaces } from "./waves";
+import { findHiddenPlaces } from "./hiddenPlaces";
 import { updateWeather } from "./weather";
 import { HOUSE_SCALE, PANELKI } from "./specialConfig";
 
@@ -80,6 +81,8 @@ export function setUpPanelki(game: Game) {
     knocks: stairwells.map(() => 0),
     visitorsAt: Infinity,
     hasSeenOwnDoor: false,
+    hasSmelledSoup: false,
+    hosts: ["saw", ...shuffle(["cat", "daughter", "chairs"], createRandom(game.levelSeed * 17 + 5))],
     courtyard: null,
     stairwells,
     basement: null,
@@ -186,8 +189,8 @@ function rememberPlace(game: Game): PlaceMemory {
 
 /* Things in the air stay behind. */
 function goTo(game: Game, place: PlaceMemory) {
-  Object.assign(game, { ...place, shots: [], blade: null });
-  Object.assign(game.player, { speedX: 0, speedY: 0, speedZ: 0, dashTime: 0, hook: null });
+  Object.assign(game, { ...place, shots: [] });
+  Object.assign(game.player, { speedX: 0, speedY: 0, speedZ: 0 });
   Object.assign(game.panelki!, { talk: null, visitorsAt: Infinity, intercom: null });
 }
 
@@ -201,6 +204,7 @@ export function goInside(game: Game, stairwell: number) {
 
 function enterStairwell(game: Game, panelki: Panelki, stairwell: number) {
   const isNew = panelki.stairwells[stairwell] === null;
+  letSomebodyOpen(panelki, stairwell);
   const place = panelki.stairwells[stairwell] ?? buildStairs(game, panelki, stairwell);
   panelki.stairwell = stairwell;
   goTo(game, place);

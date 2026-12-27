@@ -5,6 +5,7 @@ import { NO_INPUT } from "./game";
 import { countStepsTo } from "./geometry";
 import { createLevel, setTile } from "./level";
 import { createRobot } from "./spawn";
+import { createOldBuilding } from "./ruins";
 import { clearStage } from "./stage";
 import type { Game, Input } from "./types";
 
@@ -78,6 +79,7 @@ export function setUpIntroScene(game: Game) {
   for (let y = 1; y < height - 1; y++) {
     for (let x = 1; x < width - 1; x++) setTile(level, x, y, ".");
   }
+  level.old = createOldBuilding(level, 1);
   clearStage(game, level);
   Object.assign(game.player, { x: 2.5, y: 4.5, z: 0, angle: 0, pitch: 0.02 });
   game.stepsToPlayer = countStepsTo(level, game.player);

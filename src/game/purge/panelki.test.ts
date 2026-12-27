@@ -6,6 +6,7 @@ import { placeOfThing, thingIn } from "./basementThings";
 import { FRONT_ANGLES, isLengthways, SECTION_WIDTH } from "./blocks";
 import { createCourtyard } from "./courtyard";
 import { createFlats, findFlat, flatAt, flatsOfStairwell, hasRoom, HOME, stairwellOf } from "./flats";
+import { letSomebodyOpen } from "./hosts";
 import { createGame, updateGame } from "./game";
 import { castRay, countStepsTo, createRandom, hasLineOfSight, stepsAt } from "./geometry";
 import { faceOf, paintHouseFront } from "./houseFront";
@@ -42,7 +43,7 @@ import {
   storeyOfRow,
 } from "./stairwell";
 import { TestPlayer } from "./testPlayer";
-import { FRAME, hold, press, THROUGH_THE_DOOR } from "./testRoom";
+import { aimAndFire, FRAME, hold, press, swing, THROUGH_THE_DOOR } from "./testRoom";
 import type { Flat, FlatKind, Game, GameEvent, Point } from "./types";
 import { Voice } from "./voice";
 import { FLATS, HOUSE_SCALE, PANELKI } from "./specialConfig";
@@ -80,6 +81,15 @@ function knockAt(game: Game, flat: Flat, seconds: number) {
   game.events = [];
   press(game, { use: true });
   hold(game, {}, seconds);
+}
+
+/* Somebody who opens, after two others didn't. */
+function findHost(game: Game): Flat {
+  const [first, second, third] = flatsWith(game, "talks").filter(({ neighbour }) => neighbour !== "soup");
+  first.nextStep = 1;
+  second.nextStep = 1;
+  letSomebodyOpen(game.panelki!, stairwellOf(third));
+  return flatsWith(game, "kitchen")[0];
 }
 
 const STAIRWELLS = PANELKI.houses * PANELKI.entrances;
@@ -128,7 +138,7 @@ describe("the courtyard", () => {
   it("is out of ISW-Chan's reach", () => {
     const game = enterCourtyard();
     const voice = new Voice(() => 0);
-    expect(voice.react(game, { type: "outOfAmmo" })).toBeNull();
+    expect(voice.react(game, { type: "outOfAmmo", canReload: false })).toBeNull();
     const knocked: GameEvent = { type: "doorAnswers", line: "[behind the door] hi", x: 0, y: 0 };
     expect(voice.react(game, knocked)).toBe("[behind the door] hi");
   });
@@ -148,10 +158,8 @@ describe("the neighbours", () => {
       expect(wrongDoor.house).not.toBe(home.house);
       expect(wrongDoor.script.join()).toContain(`house ${home.house + 1}`);
 
-      for (let house = 0; house < PANELKI.houses; house++) {
-        const kitchens = flats.filter((flat) => flat.house === house && flat.kind === "kitchen");
-        expect(kitchens).toHaveLength(1);
-      }
+      /* Who opens is decided later, see hosts.test.ts. */
+      expect(flats.some((flat) => flat.kind === "kitchen")).toBe(false);
       for (let stairwell = 0; stairwell < STAIRWELLS; stairwell++) {
         const onStairs = flatsOfStairwell({ flats }, stairwell);
         expect(onStairs.some((flat) => flat.isLit)).toBe(true);
@@ -172,7 +180,7 @@ describe("the neighbours", () => {
 
   it("answer, tell a clue, and go to bed", () => {
     const game = enterCourtyard();
-    const flat = flatsWith(game, "talks")[0];
+    const flat = flatsWith(game, "talks").find(({ neighbour }) => neighbour !== "soup")!;
     knockAt(game, flat, 22);
     expect(happened(game, "knocks")).toBe(true);
     const lines = linesOf(game);
@@ -199,7 +207,7 @@ describe("the neighbours", () => {
 
   it("let the player in, where it's warm", () => {
     const game = enterCourtyard();
-    const flat = flatsWith(game, "kitchen")[0];
+    const flat = findHost(game);
     knockAt(game, flat, 9);
     expect(flat.door).toBe("open");
     game.snow!.cold = 90;
@@ -346,15 +354,14 @@ describe("the houses", () => {
 
     const { health } = robot;
     robot.stunTime = 1;
-    press(game, { attack: true });
-    hold(game, {}, 0.3);
+    swing(game);
     expect(robot.health).toBeLessThan(health);
 
     const before = robot.health;
     player.weapon = "stapler";
-    player.ammo.staples = 10;
-    Object.assign(robot, { ...beyond, z: player.z, pushX: 0, pushY: 0, stunTime: 1 });
-    hold(game, { attack: true }, 0.5);
+    player.hands.loaded.staples = 6;
+    Object.assign(robot, { ...beyond, z: player.z, pushX: 0, pushY: 0, stunTime: 9 });
+    aimAndFire(game);
     expect(robot.health).toBeLessThan(before);
 
     /* And it can hug back. */
@@ -367,9 +374,9 @@ describe("the houses", () => {
   it("carry the steps of a robot two floors up, but not five", () => {
     const game = enterCourtyard();
     goInside(game, 0);
-    const { seam } = game.level;
+    const { level } = game;
     const listener = landingMiddle(1);
-    const distanceTo = (storey: number) => heardFrom(seam, listener, landingMiddle(storey)).distance;
+    const distanceTo = (storey: number) => heardFrom(level, listener, landingMiddle(storey)).distance;
     expect(distanceTo(1)).toBe(0);
     expect(distanceTo(3)).toBeLessThan(9);
     expect(distanceTo(6)).toBeGreaterThan(9);
@@ -377,7 +384,7 @@ describe("the houses", () => {
 
   it("have furniture that nobody can walk through", () => {
     const game = enterCourtyard();
-    const flat = flatsWith(game, "kitchen")[0];
+    const flat = findHost(game);
     knockAt(game, flat, 9);
     const table = game.props.find(({ kind, y }) => {
       return kind === "kitchenTable" && storeyOfRow(Math.floor(y)) === flat.storey;
@@ -502,11 +509,13 @@ describe("the key", () => {
     expect(snowmanPointsAt(game)).toEqual(entrances[caretaker.entrance]);
     knockAt(game, caretaker, 6);
     expect(caretaker.door).toBe("shut");
-    knockAt(game, caretaker, 9);
-    expect(caretaker.door).toBe("open");
-
+    expect(game.props.some((prop) => prop.kind === "key")).toBe(false);
+    knockAt(game, caretaker, 16);
+    /* He only pushes it out under the door. */
+    expect(caretaker.door).toBe("shut");
+    expect(caretaker.isLit).toBe(false);
+    expect(happened(game, "keyUnderDoor")).toBe(true);
     expect(game.props.filter((prop) => prop.kind === "key")).toHaveLength(1);
-    placePlayer(game, placeInKitchen(caretaker, 1.4, 0));
     press(game, { use: true });
     expect(happened(game, "keyFound")).toBe(true);
     /* Somebody comes up to see what that was. */

@@ -1,6 +1,6 @@
 /* How robots notice the player: by sight, by sound, or by being bumped into. */
 
-import { ALARMING_LOUDNESS, AWARENESS, LOUDNESS, ROBOTS } from "./config";
+import { ALARMING_LOUDNESS, AWARENESS, DAY_SHIFT, LOUDNESS, ROBOTS, WALK } from "./config";
 import {
   angleDifference,
   angleTo,
@@ -9,18 +9,25 @@ import {
   hasLineOfSight,
   normalizeAngle,
 } from "./geometry";
+import { LUNCH } from "./canteenConfig";
 import { dialUpHears } from "./dialUp";
+import { shareHeard } from "./hum";
 import { floorAt } from "./level";
+import { pickCorridor } from "./lunch";
 import { chestOf } from "./player";
 import { isFlying, robotCentre, walkSafely } from "./robotBody";
-import { placeSeenFrom } from "./seam";
+import { heardFrom, placeSeenFrom } from "./seam";
 import { isRoomLit, isTorchWorking } from "./torch";
-import type { Game, Point, Robot } from "./types";
+import { hearsWhileOnHold } from "./helpdesk";
+import { nexusHears } from "./nexus";
+import type { Game, Player, Point, Robot } from "./types";
 
 export function startHunting(game: Game, robot: Robot) {
+  if (robot.isAtWindow) return;
   robot.awareness = "hunting";
   robot.suspicion = 1;
   robot.lostFor = 0;
+  if (robot.kind === "dayshift") robot.screamTime = DAY_SHIFT.screamTime;
   game.events.push({ type: "robotNotices", kind: robot.kind, x: robot.x, y: robot.y });
 }
 
@@ -35,7 +42,8 @@ export function stopHunting(game: Game, robot: Robot) {
 }
 
 /* Lets every robot within earshot hear something. Sleeping robots hear half as far. */
-export function makeNoise(game: Game, source: Point, loudness: number) {
+export function makeNoise(game: Game, source: Point, atSource: number) {
+  const loudness = atSource * shareHeard(game, source);
   for (const robot of game.robots) {
     if (robot.kind === "dialup") {
       dialUpHears(game, robot, source, loudness);
@@ -46,15 +54,30 @@ export function makeNoise(game: Game, source: Point, loudness: number) {
       if (technician) Object.assign(technician, { heardAt: game.time, heard: { ...source } });
       continue;
     }
+    if (robot.kind === "onhold") {
+      hearsWhileOnHold(game, robot, source, loudness);
+      continue;
+    }
+    if (robot.kind === "nexus") {
+      nexusHears(game, robot, source, loudness);
+      continue;
+    }
+    /* It has no ears. */
+    if (robot.kind === "root") continue;
     const canReact = robot.awareness !== "hunting" && robot.health > 0;
-    if (!canReact || robot.kind === "night" || robot.kind === "echo") continue;
+    if (!canReact || robot.isAtWindow || robot.kind === "night" || robot.kind === "echo") continue;
 
     const hearingRange = robot.awareness === "asleep" ? loudness / 2 : loudness;
-    if (distanceBetween(robot, source) > hearingRange) continue;
+    if (distanceOfSound(game, robot, source) > hearingRange) continue;
 
     if (loudness >= ALARMING_LOUDNESS) startHunting(game, robot);
     else hearFaintNoise(game, robot, source);
   }
+}
+
+/* A floor in between makes it a lot quieter. */
+function distanceOfSound({ level }: Game, robot: Robot, source: Point): number {
+  return level.storeys ? heardFrom(level, robot, source).distance : distanceBetween(robot, source);
 }
 
 function hearFaintNoise(game: Game, robot: Robot, source: Point) {
@@ -79,8 +102,8 @@ export function visibilityRange(game: Game): number {
 }
 
 function canSeePlayer(game: Game, robot: Robot): boolean {
-  if (robot.awareness === "asleep") return false;
-  const player = placeSeenFrom(game.level.seam, robot, game.player);
+  if (robot.awareness === "asleep" || game.hiding) return false;
+  const player = placeSeenFrom(game.level, robot, game.player);
   if (distanceBetween(robot, player) > visibilityRange(game)) return false;
   const angleToPlayer = angleTo(robot, player);
   if (angleDifference(angleToPlayer, robot.facing) > AWARENESS.sightAngle) return false;
@@ -89,8 +112,10 @@ function canSeePlayer(game: Game, robot: Robot): boolean {
 
 /* How fast suspicion grows, per second. The closer the player, the faster. */
 function suspicionRate(game: Game, robot: Robot): number {
-  const distance = distanceBetween(robot, placeSeenFrom(game.level.seam, robot, game.player));
-  const isTouching = distance < AWARENESS.touchRange && !game.player.crouching;
+  if (game.hiding) return 0;
+  const distance = distanceBetween(robot, placeSeenFrom(game.level, robot, game.player));
+  const isOnSameStorey = Math.abs(robot.z - game.player.z) < AWARENESS.touchHeight;
+  const isTouching = distance < AWARENESS.touchRange && isOnSameStorey && !game.player.crouching;
   if (isTouching) return robot.awareness === "asleep" ? 0.8 : 2;
   if (!canSeePlayer(game, robot)) return 0;
   const closeness = 1 - distance / visibilityRange(game);
@@ -114,7 +139,7 @@ export function updateUnawareRobot(game: Game, robot: Robot, seconds: number) {
       game.events.push({ type: "robotSuspicious", x: robot.x, y: robot.y });
     }
     if (isSuspicious && robot.awareness === "patrol") {
-      const player = placeSeenFrom(game.level.seam, robot, game.player);
+      const player = placeSeenFrom(game.level, robot, game.player);
       turnTowards(robot, angleTo(robot, player), seconds * 4);
       return;
     }
@@ -128,12 +153,16 @@ function turnTowards(robot: Robot, angle: number, amount: number) {
   robot.facing += normalizeAngle(angle - robot.facing) * Math.min(1, amount);
 }
 
+/* Nobody is in a hurry who hasn't noticed anything. */
+const PATROL_SPEED = 0.35;
+
 function patrol(game: Game, robot: Robot, seconds: number) {
   if (robot.restTime > 0) {
     robot.restTime -= seconds;
     return;
   }
-  robot.patrolGoal ??= pickPatrolGoal(game, robot);
+  const isLunch = robot.kind === "lunch";
+  robot.patrolGoal ??= isLunch ? pickCorridor(game, robot) : pickPatrolGoal(game, robot);
   if (!robot.patrolGoal) return;
 
   const goalAngle = angleTo(robot, robot.patrolGoal);
@@ -141,7 +170,8 @@ function patrol(game: Game, robot: Robot, seconds: number) {
   if (angleDifference(goalAngle, robot.facing) > 0.5) return;
 
   const { speed } = ROBOTS[robot.kind];
-  const hitWall = walkSafely(game, robot, goalAngle, speed * 0.35 * seconds);
+  const share = isLunch ? LUNCH.wandersAt : PATROL_SPEED;
+  const hitWall = walkSafely(game, robot, goalAngle, speed * share * seconds);
   if (hitWall || distanceBetween(robot, robot.patrolGoal) < 0.2) {
     robot.patrolGoal = null;
     robot.restTime = 0.8 + game.random() * 3;
@@ -163,9 +193,15 @@ function pickPatrolGoal(game: Game, robot: Robot): Point | null {
   return isSameHeight || isFlying(robot) ? goal : null;
 }
 
+/* Walking is quieter than running. */
+function loudnessOfBoots({ speedX, speedY }: Player): number {
+  const isRunning = Math.hypot(speedX, speedY) > WALK.speed * 1.2;
+  return isRunning ? LOUDNESS.running : LOUDNESS.walking;
+}
+
 /* The sound of a footstep, 0 when crouching. */
 export function footstepLoudness(game: Game): number {
   if (game.player.crouching) return 0;
-  const { running } = LOUDNESS;
-  return game.player.upgrades.includes("socks") ? running / 2 : running;
+  const loudness = loudnessOfBoots(game.player);
+  return game.player.upgrades.includes("socks") ? loudness / 2 : loudness;
 }

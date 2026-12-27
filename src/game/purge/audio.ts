@@ -25,6 +25,8 @@ interface SoundOptions extends Partial<SoundPosition> {
   duration: number;
   /* Seconds until it starts. */
   delay?: number;
+  /* Seconds until it's as loud as it gets. Without it, it starts with a knock. */
+  attack?: number;
 }
 
 export interface ToneOptions extends SoundOptions {
@@ -88,7 +90,8 @@ export function playNoise(options: NoiseOptions) {
   filter.type = options.filter ?? "lowpass";
   filter.Q.value = options.sharpness ?? 0.8;
   source.connect(filter);
-  playSource(current, source, filter.frequency, filter, options);
+  /* Every time another piece of the noise, or a row of short sounds would be the same one again and again. */
+  playSource(current, source, filter.frequency, filter, options, (start) => source.start(start, Math.random()));
 }
 
 /* Slides the pitch, fades the sound out and sends it to the speakers. */
@@ -98,8 +101,9 @@ function playSource(
   frequency: AudioParam,
   lastNode: AudioNode,
   options: SoundOptions,
+  begin = (start: number) => source.start(start),
 ) {
-  const { from, to = from, duration, volume = 1, pan = 0, delay = 0 } = options;
+  const { from, to = from, duration, volume = 1, pan = 0, delay = 0, attack = 0 } = options;
   if (volume <= SILENCE) return;
   const start = context.currentTime + delay;
   const end = start + duration;
@@ -107,11 +111,12 @@ function playSource(
   frequency.exponentialRampToValueAtTime(Math.max(20, to), end);
 
   const gain = context.createGain();
-  gain.gain.setValueAtTime(volume, start);
+  gain.gain.setValueAtTime(attack > 0 ? SILENCE : volume, start);
+  if (attack > 0) gain.gain.linearRampToValueAtTime(volume, start + Math.min(attack, duration * 0.9));
   gain.gain.exponentialRampToValueAtTime(SILENCE, end);
   const panner = context.createStereoPanner();
   panner.pan.value = pan;
   lastNode.connect(gain).connect(panner).connect(output);
-  source.start(start);
+  begin(start);
   source.stop(end);
 }

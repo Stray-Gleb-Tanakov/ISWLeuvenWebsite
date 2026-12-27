@@ -1,7 +1,18 @@
-/* The player: walking, dashing, picking things up and opening lockers. */
+/* The player: walking, picking things up and opening lockers. */
 
 import { footstepLoudness, makeNoise } from "./awareness";
-import { AMMO, HEAL_AMOUNT, LOUDNESS, PLATE_AMOUNT, PLAYER, TORCH, WEAPON_ORDER } from "./config";
+import {
+  AMMO,
+  DAY_SHIFT,
+  FLOORS,
+  HEAL_AMOUNT,
+  LOUDNESS,
+  PLATE_AMOUNT,
+  PLAYER,
+  TORCH,
+  WALK,
+  WEAPON_ORDER,
+} from "./config";
 import {
   angleTo,
   applyGravity,
@@ -11,7 +22,7 @@ import {
   normalizeAngle,
   type BodySize,
 } from "./geometry";
-import { updateHook } from "./hook";
+import { createHands, loadNewWeapon, slowedByHands } from "./handling";
 import { meetIntern } from "./intern";
 import { isOnIce } from "./ice";
 import { isInHouse } from "./indoors";
@@ -19,7 +30,9 @@ import { ceilingAt, floorAt, isSolid, surfaceAt } from "./level";
 import { floatInShaft, isFreeFalling } from "./shaft";
 import { isSliding, slideDownhill } from "./sliding";
 import { createRobot, dropItem } from "./spawn";
-import { sendWaveForFuse } from "./waves";
+import { catchBreath, climbRope } from "./rope";
+import { openSuitLocker } from "./suit";
+import { isRunning, payForJump, speedOnFeet, updateBreath } from "./walking";
 import type {
   AmmoType,
   Game,
@@ -32,7 +45,7 @@ import type {
   WeaponId,
 } from "./types";
 import { windPush } from "./weather";
-import { HOUSE_SPEED, ICE, MORNING, SHAFT, SNOW_FLOOR } from "./specialConfig";
+import { ICE, SHAFT, SNOW_FLOOR } from "./specialConfig";
 
 const LIGHT_FINGERS_LOOT: ItemKind[] = ["heal", "staples", "toner", "plate"];
 
@@ -45,6 +58,9 @@ export function createPlayer(): Player {
     size: 1,
     pitch: 0,
     speedZ: 0,
+    breath: 1,
+    isOutOfBreath: false,
+    hasSuit: false,
     isOnGround: true,
     airTime: 0,
     jumpPressedAgo: Infinity,
@@ -57,28 +73,15 @@ export function createPlayer(): Player {
     battery: PLAYER.maxBattery,
     crouching: false,
     weapon: "cutter",
-    weapons: ["cutter", "stapler"],
-    ammo: { staples: 24, toner: 0, pings: 0 },
-    weaponCooldown: 0,
-    combo: 0,
-    comboTime: 0,
-    dashTime: 0,
-    dashesLeft: PLAYER.dashes,
-    nextDashAt: 0,
-    dashX: 0,
-    dashY: 0,
-    lungeUntil: 0,
+    weapons: ["cutter"],
+    ammo: { staples: 0, toner: 0, pings: 0 },
+    hands: createHands(),
     strideLength: 0,
-    hook: null,
-    hookCooldown: 0,
     sudoReady: true,
     sitCooldown: 0,
     upgrades: [],
   };
 }
-
-export const maxDashes = (player: Player) =>
-  player.upgrades.includes("legDay") ? PLAYER.dashes + 1 : PLAYER.dashes;
 
 /* ---------- moving ---------- */
 
@@ -97,14 +100,21 @@ export function chestOf(player: Player): Point3 {
   return { x: player.x, y: player.y, z: player.z + PLAYER.chestHeight * player.size };
 }
 
-export function movePlayer(game: Game, input: Input, seconds: number) {
+export function movePlayer(game: Game, wanted: Input, seconds: number) {
   const { player, level } = game;
-  player.angle = normalizeAngle(player.angle + input.turn);
-  const pitch = player.pitch + input.look;
+  const input = catchBreath(game, wanted);
+  /* It takes longer to turn around with something heavy in front of you. */
+  const { turning } = slowedByHands(player);
+  player.angle = normalizeAngle(player.angle + input.turn * turning);
+  const pitch = player.pitch + input.look * turning;
   player.pitch = Math.max(-PLAYER.maxPitch, Math.min(PLAYER.maxPitch, pitch));
+  /* There is no room to move in a locker. */
+  if (game.hiding) return;
+  if (game.rope.hanging) {
+    climbRope(game, input, seconds);
+    return;
+  }
   if (!isFreeFalling(game)) updateCrouching(game, input);
-  const isBeingPulled = updateHook(game, input, seconds);
-  if (isBeingPulled) return;
 
   const target = targetSpeed(game, input);
   const isFloating = isFreeFalling(game);
@@ -116,22 +126,19 @@ export function movePlayer(game: Game, input: Input, seconds: number) {
     player.speedY += (target.y - player.speedY) * change;
   }
 
-  updateDash(game, input, target, seconds);
-  const isDashing = player.dashTime > 0;
-  const speedX = isDashing ? player.dashX * PLAYER.dashSpeed : player.speedX;
-  const speedY = isDashing ? player.dashY * PLAYER.dashSpeed : player.speedY;
-  moveWithCollision(level, player, speedX * seconds, speedY * seconds, bodyOf(player));
+  updateBreath(game, input, seconds);
+  moveWithCollision(level, player, player.speedX * seconds, player.speedY * seconds, bodyOf(player));
   if (isFloating) floatInShaft(player, input, seconds);
   else updateHeight(game, input, seconds);
 
   const isMoving = Math.hypot(input.forward, input.sideways) > 0.1;
-  if (isMoving && player.isOnGround) takeFootsteps(game, seconds);
+  if (isMoving && player.isOnGround) takeFootsteps(game, input, seconds);
 }
 
 /* Standing up needs room above the player's head. */
 function updateCrouching({ player, level }: Game, input: Input) {
   if (input.crouch) {
-    player.crouching = player.dashTime <= 0;
+    player.crouching = true;
     return;
   }
   const room = ceilingAt(level, player.x, player.y) - player.z;
@@ -140,25 +147,23 @@ function updateCrouching({ player, level }: Game, input: Input) {
 
 function accelerationOf(game: Game): number {
   if (isOnIce(game)) return ICE.acceleration;
-  if (game.player.isOnGround) return PLAYER.acceleration;
+  if (game.player.isOnGround) return WALK.acceleration;
   return isFreeFalling(game) ? SHAFT.acceleration : PLAYER.airAcceleration;
 }
 
-/* Nobody runs on the quiet floor, or through deep snow. */
-function walkingSpeed(game: Game): number {
+/* Nobody runs on the quiet floor or on the last morning, and nobody gets far in deep snow. */
+function walkingSpeed(game: Game, input: Input): number {
   const { player, special, snow } = game;
-  const share = isInHouse(game) ? HOUSE_SPEED : 1;
-  if (player.crouching) return PLAYER.crouchSpeed * share;
-  if (special === "quiet") return PLAYER.quietSpeed;
-  if (special === "morning") return MORNING.walkingSpeed;
+  const mayRun = special !== "quiet" && special !== "morning";
+  const speed = speedOnFeet(player, { ...input, run: input.run && mayRun }) * slowedByHands(player).walking;
   const isOnRoad = surfaceAt(game.level, player.x, player.y) === "road";
   const isInSnow = snow !== null && !isInHouse(game) && !isOnRoad;
-  return isInSnow ? PLAYER.runSpeed * SNOW_FLOOR.walkingSpeed : PLAYER.runSpeed * share;
+  return isInSnow ? speed * SNOW_FLOOR.walkingSpeed : speed;
 }
 
 function targetSpeed(game: Game, input: Input) {
   const { player } = game;
-  const speed = walkingSpeed(game);
+  const speed = walkingSpeed(game, input);
   const inputLength = Math.max(1, Math.hypot(input.forward, input.sideways));
   const isStanding = input.forward === 0 && input.sideways === 0;
   const wind = isStanding ? { x: 0, y: 0 } : windPush(game);
@@ -172,7 +177,7 @@ function targetSpeed(game: Game, input: Input) {
   };
 }
 
-/* Jumping and falling. A dash in the air keeps the player at the same height. */
+/* Jumping and falling. */
 function updateHeight(game: Game, input: Input, seconds: number) {
   const { player, level } = game;
   const pressedJump = input.jump && !game.heldButtons.jump;
@@ -180,18 +185,14 @@ function updateHeight(game: Game, input: Input, seconds: number) {
 
   const canJump = player.airTime < PLAYER.jumpForgiveness && player.speedZ <= 0;
   if (canJump && player.jumpPressedAgo < PLAYER.jumpForgiveness) {
-    player.speedZ = PLAYER.jumpSpeed * (player.upgrades.includes("legDay") ? 1.15 : 1);
+    player.speedZ = WALK.jumpSpeed * (player.upgrades.includes("legDay") ? 1.15 : 1);
+    payForJump(game);
     player.jumpPressedAgo = Infinity;
     player.airTime = Infinity;
     player.isOnGround = false;
     game.events.push({ type: "jump" });
   }
 
-  const isAirDash = player.dashTime > 0 && !player.isOnGround;
-  if (isAirDash) {
-    player.speedZ = 0;
-    return;
-  }
   const wasInAir = !player.isOnGround;
   const fall = applyGravity(level, player, bodyOf(player), PLAYER.gravity, seconds);
   player.isOnGround = fall.isOnGround;
@@ -202,42 +203,14 @@ function updateHeight(game: Game, input: Input, seconds: number) {
   }
 }
 
-/* Dashes the way the player is running, or looking if they stand still. Also works in the air. */
-function updateDash(game: Game, input: Input, target: Point, seconds: number) {
-  const { player } = game;
-  const max = maxDashes(player);
-  player.dashTime = Math.max(0, player.dashTime - seconds);
-  if (player.dashesLeft < max && game.time >= player.nextDashAt) {
-    player.dashesLeft++;
-    player.nextDashAt = game.time + PLAYER.dashRecharge;
-  }
-
-  const pressedDash = input.dash && !game.heldButtons.dash;
-  if (!pressedDash || player.dashesLeft === 0 || player.dashTime > 0) return;
-
-  const targetLength = Math.hypot(target.x, target.y);
-  const isRunning = targetLength > 0.5;
-  player.dashX = isRunning ? target.x / targetLength : Math.cos(player.angle);
-  player.dashY = isRunning ? target.y / targetLength : Math.sin(player.angle);
-  /* Keeps some of the speed afterwards, so a dash flows into a run or a jump. */
-  player.speedX = player.dashX * PLAYER.runSpeed * 1.3;
-  player.speedY = player.dashY * PLAYER.runSpeed * 1.3;
-  if (player.dashesLeft === max) player.nextDashAt = game.time + PLAYER.dashRecharge;
-  player.dashesLeft--;
-  player.dashTime = PLAYER.dashTime;
-  player.lungeUntil = game.time + PLAYER.lungeWindow;
-  game.events.push({ type: "dash" });
-  makeNoise(game, player, LOUDNESS.dash);
-}
-
-function takeFootsteps(game: Game, seconds: number) {
+function takeFootsteps(game: Game, input: Input, seconds: number) {
   const { player } = game;
   player.strideLength += Math.hypot(player.speedX, player.speedY) * seconds;
-  if (player.strideLength < (player.crouching ? 1.1 : 1.8)) return;
+  if (player.strideLength < WALK.strideLength) return;
 
   player.strideLength = 0;
   const loudness = footstepLoudness(game);
-  game.events.push({ type: "footstep", loudness });
+  game.events.push({ type: "footstep", loudness, isRunning: isRunning(player, input) });
   if (loudness > 0) makeNoise(game, player, loudness);
 }
 
@@ -274,12 +247,14 @@ export function takeItem(game: Game, kind: ItemKind): boolean {
 
 function takeFuse(game: Game) {
   game.fusesFound++;
-  game.score += 250;
   game.events.push({ type: "pickup", kind: "fuse" });
-  sendWaveForFuse(game);
+  const isFirstFloor = game.floor === 0;
+  const isFirstOne = game.fusesFound === 1 && isFirstFloor && !game.wayUp;
+  if (isFirstOne) game.nightShiftArrivesAt = game.time + DAY_SHIFT.nightShiftAfter;
   if (game.fusesFound >= game.fusesNeeded && !game.liftPowered) {
     game.liftPowered = true;
     game.events.push({ type: "liftPowered" });
+    openSuitLocker(game);
   }
 }
 
@@ -312,9 +287,11 @@ function takeAmmo(game: Game, kind: AmmoType): boolean {
   const { player } = game;
   const { max, perBox, weapon } = AMMO[kind];
   const isNewWeapon = !player.weapons.includes(weapon);
+  const { staplesPerBox } = FLOORS[game.floor] ?? {};
+  const amount = kind === "staples" ? (staplesPerBox ?? perBox) : perBox;
   if (!isNewWeapon && player.ammo[kind] >= max) return false;
 
-  player.ammo[kind] = Math.min(max, player.ammo[kind] + perBox);
+  player.ammo[kind] = Math.min(max, player.ammo[kind] + amount);
   if (isNewWeapon) giveWeapon(player, weapon);
   game.events.push({ type: "pickup", kind, newWeapon: isNewWeapon ? weapon : undefined });
   return true;
@@ -323,6 +300,7 @@ function takeAmmo(game: Game, kind: AmmoType): boolean {
 function giveWeapon(player: Player, weapon: WeaponId) {
   const owned = [...player.weapons, weapon];
   player.weapons = WEAPON_ORDER.filter((candidate) => owned.includes(candidate));
+  loadNewWeapon(player, weapon);
 }
 
 /* ---------- lockers ---------- */

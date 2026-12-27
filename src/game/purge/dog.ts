@@ -10,6 +10,7 @@ import {
   followSteps,
   hasLineOfSight,
   moveAtAngle,
+  normalizeAngle,
 } from "./geometry";
 import { isPeaceful } from "./peace";
 import { robotCentre } from "./robotBody";
@@ -45,6 +46,9 @@ export function updateDog(game: Game, seconds: number) {
   const prey = isPeaceful(game) ? null : findPrey(game, dog);
   if (prey) hunt(game, dog, prey, seconds);
   else follow(game, dog, seconds);
+
+  /* When there is nothing to do he looks at whoever has patted him. */
+  if (!prey && !dog.isMoving) turnTo(dog, angleTo(dog, game.player), seconds * 0.4);
 
   applyGravity(game.level, dog, DOG.body, PLAYER.gravity, seconds);
   if (dog.z < DOG.fallsBelow) comeBack(game, dog);
@@ -91,9 +95,15 @@ function follow(game: Game, dog: Dog, seconds: number) {
   if (dog.lostFor > DOG.lostTime) comeBack(game, dog);
 }
 
+function turnTo(dog: Dog, angle: number, seconds: number) {
+  const from = dog.facing ?? angle;
+  dog.facing = normalizeAngle(from + normalizeAngle(angle - from) * Math.min(1, seconds * DOG.turnSpeed));
+}
+
 function walk(game: Game, dog: Dog, angle: number, seconds: number) {
   dog.isMoving = true;
   moveAtAngle(game.level, dog, angle, DOG.speed * seconds, DOG.body);
+  turnTo(dog, angle, seconds);
 }
 
 function comeBack(game: Game, dog: Dog) {

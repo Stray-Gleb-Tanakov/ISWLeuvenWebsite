@@ -5,12 +5,10 @@ import { shuffle } from "./geometry";
 import {
   CARETAKER_SCRIPT,
   HOME_SCRIPT,
-  HOSTS,
-  hostScript,
   NOBODY_SCRIPT,
   ORDINALS,
   ROBOTS_SCRIPT,
-  SOUP,
+  SOUP_SCRIPT,
   TALKERS,
   talkerScript,
   WRONG_DOOR,
@@ -30,7 +28,7 @@ const SOUP_STOREY = 1;
 /* The key is always at least this high up. */
 const CARETAKER_FROM = 3;
 /* Behind these the player can walk in, so there is only one per floor: the rooms need the space. */
-const HAS_ROOM: FlatKind[] = ["caretaker", "kitchen", "robots"];
+const HAS_ROOM: FlatKind[] = ["kitchen", "robots"];
 
 export const hasRoom = (flat: Flat) => HAS_ROOM.includes(flat.kind);
 
@@ -118,17 +116,10 @@ export function createFlats(random: () => number, { isNewHere }: Pick<Game, "isN
 
   const homeScript = isNewHere ? NOBODY_SCRIPT : HOME_SCRIPT;
   moveIn(flatAt(panelki, homeStairwell, HOME.storey, HOME.side), "home", homeScript);
-  moveIn(pick(homeStairwell, true, SOUP_STOREY, SOUP_STOREY), "kitchen", hostScript(SOUP), "soup");
-  moveIn(pick(caretakerStairwell, true, CARETAKER_FROM, top), "caretaker", CARETAKER_SCRIPT);
+  moveIn(pick(homeStairwell, false, SOUP_STOREY, SOUP_STOREY), "talks", SOUP_SCRIPT, "soup");
+  moveIn(pick(caretakerStairwell, false, CARETAKER_FROM, top), "caretaker", CARETAKER_SCRIPT);
 
-  /* One warm kitchen per house, and a few flats that aren't warm at all. */
-  const hosts = shuffle(Object.keys(HOSTS), random);
   for (const house of [homeHouse, caretakerHouse, ...otherHouses]) {
-    if (house !== homeHouse) {
-      const host = hosts.pop()!;
-      const stairwell = stairwellOf({ house, entrance: pickEntrance() });
-      moveIn(pick(stairwell, true, 0, top), "kitchen", hostScript(HOSTS[host]), host);
-    }
     const entrances = shuffle(countTo(PANELKI.entrances), random);
     for (const entrance of entrances.slice(0, PANELKI.robotFlatsPerHouse)) {
       moveIn(pick(stairwellOf({ house, entrance }), true, 1, top), "robots", ROBOTS_SCRIPT);

@@ -13,7 +13,8 @@ import {
 } from "./rooms";
 import { placeMetalDoors } from "./doorPlan";
 import type { Fan } from "./level";
-import type { Point } from "./types";
+import { OFFICE_SIZE } from "./officePlan";
+import type { Point, Prop } from "./types";
 import { breakCatwalk, carveVoid, isRoomInside, type Hallway, type TileArea } from "./voidRooms";
 
 const COLUMNS = 4;
@@ -54,26 +55,30 @@ export interface GeneratedLevel {
   fans: Fan[];
   /* Every way into this room has a closed metal door. */
   sealedRoom: TileArea | null;
+  rooms: Room[];
+  props: Prop[];
 }
 
-/* voidWidth is how many rooms wide the void is. */
-export function generateLevel(seed: number, voidWidth = 2): GeneratedLevel {
+/* voidWidth is how many rooms wide the void is. hasOffice: the first two rooms are one long hall, see
+   officePlan.ts. */
+export function generateLevel(seed: number, voidWidth = 2, hasOffice = false): GeneratedLevel {
   const random = createRandom(seed);
   const level = createLevel(COLUMNS * SLOT_SIZE + 1, ROWS * SLOT_SIZE + 1);
-  const builder: Builder = { level, random, treasures: [], fans: [] };
+  const builder: Builder = { level, random, treasures: [], fans: [], props: [] };
   const rooms = createRooms(random);
+  if (hasOffice) rooms[0] = rooms[1] = createHall(random);
 
   for (const room of rooms) digRoom(level, room);
   const connections = connectRooms(builder, rooms);
-  const area = pickVoidArea(random, voidWidth);
+  const area = pickVoidArea(random, voidWidth, hasOffice);
   const catwalks = addCatwalks(builder, rooms, connections, area);
   const [startRoom, exitRoom] = furthestRooms(rooms);
-  startRoom.theme = "office";
+  if (!hasOffice) startRoom.theme = "office";
   exitRoom.theme = "racks";
   carveVoid(builder, rooms, connections.map(({ hallway }) => hallway), area);
   for (const catwalk of catwalks) breakCatwalk(level, catwalk);
   const sealedRoom = placeMetalDoors({ level, random, rooms, connections });
-  for (const room of rooms) {
+  for (const room of new Set(rooms)) {
     const isLit = room === startRoom || (room.theme !== "maze" && random() < LIT_ROOM_CHANCE);
     setUpRoom(level, room, isLit);
     furnish(builder, room);
@@ -82,11 +87,13 @@ export function generateLevel(seed: number, voidWidth = 2): GeneratedLevel {
   /* The corners of a room are never furnished, except by a gallery, and these two have none. */
   return {
     level,
-    start: { x: startRoom.x + 0.5, y: startRoom.y + 0.5 },
+    start: { x: startRoom.x + 0.5, y: hasOffice ? startRoom.y + startRoom.height / 2 : startRoom.y + 0.5 },
     exit: { x: exitRoom.x + exitRoom.width - 1, y: exitRoom.y + exitRoom.height - 1 },
     treasures: builder.treasures,
     fans: builder.fans,
     sealedRoom,
+    rooms: [...new Set(rooms)],
+    props: builder.props,
   };
 }
 
@@ -111,6 +118,13 @@ function createRooms(random: () => number): Room[] {
       isIsland: false,
     };
   });
+}
+
+/* As wide as two rooms, and the lift stands at one end of it. */
+function createHall(random: () => number): Room {
+  const { width, height } = OFFICE_SIZE;
+  const y = 1 + Math.floor(random() * (SLOT_SIZE - height - 1));
+  return { x: 1, y, width, height, base: 0, theme: "hall", openings: new Set<RoomSide>(), isIsland: false };
 }
 
 function digRoom(level: Level, room: Room) {
@@ -165,8 +179,13 @@ function possibleConnections(): Connection[] {
 /* First enough hallways to reach every room, then a few more to make loops. */
 function connectRooms(builder: Builder, rooms: Room[]): UsedConnection[] {
   const { random } = builder;
-  const connections = shuffle(possibleConnections(), random);
-  const reached = new Set([0]);
+  /* The clock hangs on the wall at the other end of the hall, so there is no way out there. */
+  const isAllowed = ({ from, to }: Connection) => {
+    const isHall = rooms[from].theme === "hall";
+    return !isHall || to === from + COLUMNS;
+  };
+  const connections = shuffle(possibleConnections().filter(isAllowed), random);
+  const reached = new Set(rooms.flatMap((room, index) => (room === rooms[0] ? [index] : [])));
   const used = new Set<Connection>();
 
   while (reached.size < rooms.length) {
@@ -193,9 +212,10 @@ function connectRooms(builder: Builder, rooms: Room[]): UsedConnection[] {
 }
 
 /* Two rooms deep and somewhere on the grid. The outer walls stay where they are. */
-function pickVoidArea(random: () => number, width: number): TileArea {
+function pickVoidArea(random: () => number, width: number, hasOffice: boolean): TileArea {
   const column = Math.floor(random() * (COLUMNS - width + 1));
-  const row = Math.floor(random() * (ROWS - 1));
+  /* Never under the office. */
+  const row = hasOffice ? 1 : Math.floor(random() * (ROWS - 1));
   return {
     left: column * SLOT_SIZE + 1,
     top: row * SLOT_SIZE + 1,

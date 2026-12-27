@@ -1,13 +1,13 @@
 /* Old office phones. Now and then one of them rings, and every robot nearby goes to have a look. So
    letting it ring is a good distraction. Picking it up is a gamble: it can be anybody. */
 
-import { MISSING_ROBOT_NAME, PHONE, ROBOTS } from "./config";
+import { MISSING_ROBOT_NAME, LOUDNESS, PHONE, ROBOTS } from "./config";
 import { canReach, distanceBetween } from "./geometry";
 import { closedDoors, doorCentre, moveMetalDoor } from "./metalDoors";
 import { dropItem } from "./spawn";
 import { pickUpInLift } from "./stuckLift";
 import type { Game, Phone, Robot } from "./types";
-import { sendWave } from "./waves";
+import { makeNoise } from "./awareness";
 import { isJonasCalling, JONAS_LAST_CALL } from "./wayUp";
 
 export function updatePhones(game: Game, seconds: number) {
@@ -71,7 +71,7 @@ const helpfulChan: Caller = (game, phone) => {
 };
 
 const lyingChan: Caller = (game) => {
-  sendWave(game, PHONE.trapSize);
+  makeNoise(game, game.player, LOUDNESS.bigGun);
   return "it's me. stay right there, okay? nothing's coming. just keep standing there :)";
 };
 

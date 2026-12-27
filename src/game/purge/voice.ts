@@ -1,11 +1,15 @@
 /* What ISW-Chan says while you play. */
 
+import { colleagueOf } from "./colleagues";
 import { NEXUS_FLOOR } from "./config";
+import { distanceBetween } from "./geometry";
 import { dayAfter } from "./lastEnding";
 import { isPeaceful } from "./peace";
 import { isOutOfReach } from "./snowPlaces";
 import { SnowVoice } from "./snowVoice";
-import type { Game, GameEvent, HitMethod, LastEnding, RobotKind } from "./types";
+import { hasSentSomebodyHome, readCard } from "./timeCards";
+import { hasRope } from "./rope";
+import type { Belly, Game, GameEvent, HitMethod, LastEnding, Point, RobotKind } from "./types";
 
 const LINES = {
   badAim: [
@@ -32,26 +36,17 @@ const LINES = {
   ],
   goodAim: ["...okay that was good. don't tell anyone i said that.", "who are you and where's the other one."],
   playerFalls: [
-    "THE HOOK. USE THE HOOK. RIGHT MOUSE.",
-    "that's down. you want UP.",
-    "grab something. ANYTHING.",
+    "that was the only cable.",
+    "there's no second one. i looked.",
+    "...no.",
   ],
+  ropeCatches: ["it holds. [w]. pull. don't look down.", "it holds. it won't do that twice. climb."],
+  ropeTears: ["it's torn. next floor, new cable. until then: feet on the floor."],
+  /* On the first floor there's nothing to hold on to. */
+  fallsInBoots: ["oh.", "...i should have said something about the bridge."],
   fellIntoVoid: ["...how far down does it go? i never checked.", "you can still hear them falling, if you're quiet."],
-  hookYanks: ["get over he- no. legal said no.", "plugged in. pulled over. perfect."],
-  chanBored: [
-    "boring. BORING. here, have some friends.",
-    "i'm falling asleep. let me fix that for you.",
-    "do a flip or something. no? okay. robots, then.",
-  ],
-  rank3: ["oh? okay. keep going.", "...i'm watching now."],
-  rank4: ["WAIT. do that again.", "who TAUGHT you that.", "okay. okay okay okay."],
-  rank5: [
-    "YOU'RE INSANE. never leave.",
-    "THIS. THIS is why i keep the lights off.",
-    "i'm recording this. i'm keeping it FOREVER.",
-  ],
-  rankLost: ["aaand it's gone.", "you had it. you HAD it."],
   terminalOpens: ["you're TYPING? now?", "careful, they can hear that keyboard."],
+  dialUpHangsUp: ["it lost the connection. go. GO. quietly."],
   dialUpScreams: ["that's Dial-Up. it can't see you. stop. making. noise.", "shhh. SHHHHH. it's connecting."],
   yesterdayDies: ["you killed you. how was it?", "that was you. you know that was you, right?"],
   metalDoorHit: [
@@ -109,7 +104,10 @@ const LINES = {
   ],
   windRises: ["here comes the wind. you won't see them. they'll be fine.", "white. just white. good luck."],
   moonOpens: ["don't wave at it.", "that's not the moon. don't look so surprised.", "it can see you too, you know."],
-  freezing: ["your fingers are blue. find a heater. or break something warm.", "you're getting slow. and quiet. and cold."],
+  freezing: [
+    "your fingers are blue. find a heater. or break something warm.",
+    "you're getting slow. and quiet. and cold.",
+  ],
   panelki: ["wh-re did you g- ... th-t pipe isn't on my m-p. th-re's n-thing ther- ... -ello?"],
   duel: ["...i didn't make this room. there's no light in here. there's something next to the switch."],
   offClicks: ["that CLICK. behind you. TURN AROUND.", "it's behind you. it's always behind you."],
@@ -121,12 +119,6 @@ const LINES = {
   offPhase: ["there's more eyes now. only one of them is real.", "it's angry. can a light switch be angry?"],
   offDies: ["...you found the switch. that's all it was. a meeting room with the light off. booked until 2019."],
   windWarns: ["feel that breeze? hold on to something."],
-  waveComes: [
-    "hear that? they're coming. all of them. well. some of them.",
-    "you've been here too long. i called some friends.",
-    "more robots! you're welcome.",
-    "why would you stand still in a horror game. WHY.",
-  ],
   torchEmpty: ["battery's dead. so are you, probably.", "oh no. the dark. where i live."],
   ventOpens: ["behind you.", "don't look up. actually, DO look up.", "i forgot to mention the vents."],
   alarm: [
@@ -164,14 +156,82 @@ const LINES = {
     "good morning. it's the 31st of october. you look like you've heard that before.",
     "...you said happy birthday before i even said hi. who ARE you.",
   ],
-  floor1: ["labs. nobody's clocked out of here in months. there's someone on shift though."],
+  /* Counted from 0, so this is the second one. */
+  floor1: ["the canteen. ...i can't find the fuses. somebody ate them. i'm not joking."],
   floor2: ["the offices. the carpet hides your footsteps. it hides theirs too."],
-  floor3: ["biotech. if it's green, don't lick it. if it's breathing, don't tell me."],
-  floor4: ["last one before him. ...eat something."],
-  floor5: ["that's NEXUS. he's a good boy. he's also going to try to kill you."],
+  lunchGrabs: ["PULL."],
+  iceArrives: ["something came in with you. ...it used to be a firewall. somebody left it outside."],
+  iceWithPlayer: ["something came in with you. there are people in it. ...one of them has your jacket."],
+  sticksToIce: ["don't lick it. ...PULL."],
+  valveOpens: ["it HATES that. do it again."],
+  iceKnocks: ["...don't knock back."],
+  clubServers: ["the club's. for sale, sold as is. nobody picked them up. ...i keep them running. someone has to."],
+  printStarts: ["that's the club's printer. eight cents a gram. i'm putting it on your tab."],
+  printDone: ["it's done. ...it's a bit warped. so are you."],
+  iceIsThin: ["it's thin. hit it. hit it NOW."],
+  iceShatters: ["...it's in pieces. they're still in there."],
+  playerThawed: ["that was you. ...you're heavier than you look."],
+  lunchJams: ["you're not supposed to put staples in there. ...do it again."],
+  ateFuse: ["you put your ARM in there."],
+  ateShredder: ["you took its teeth. okay. okay. good."],
+  ateLeftovers: ["don't eat that. ...you ate that."],
+  copierStarts: ["somebody's printing. ...nobody's printing."],
+  copierDies: ["thank you. that thing's been going since october."],
+  nextToServers: ["it's so loud here. nobody can hear you. ...i like it here."],
+  floor3: ["biotech. three storeys, and somebody cut holes in the floor. if it's green, don't lick it."],
+  breakerPulled: [
+    "that was a fan. it's quieter now. ...he hears better when it's quiet.",
+    "one less. he's listening.",
+    "do you hear that? no? HE does.",
+  ],
+  nexusListens: ["he heard something. don't. move."],
+  rootTurns: ["it can't see you. it can see your LIGHT. turn it off."],
+  rootDrinks: ["it didn't want you. it wanted the battery."],
+  sudoDenied: ["permission denied. ...that one doesn't need sudo. it IS root."],
+  rootFalls: ["...somebody should water it. no. nobody should water it."],
+  cabinPasses: [
+    "that lift never stops. step in, step out. ...the sign says don't ride over the top. it never says why.",
+  ],
+  fallsThrough: ["that's one way down. crouch before you land. something down there listens."],
+  blownThrough: ["it blows you up. ...not like that. they can't follow you up there."],
+  ridesOver: ["wait. get out. that was the last floor. get OU-"],
+  metRider: ["there you are. ...who were you talking to. there's nobody up there. i checked."],
+  overTheTop: ["...you were gone. don't do that."],
+  ridesUnder: ["that's under the floor. there's nothing there. ...you looked anyway."],
+  riderHasIt: ["one fuse left. it's not on any storey. ...it's in the lift. somebody never got out."],
+  riderStillHasIt: ["the lift that goes up. storey three. and then you DON'T get out. i'm sorry."],
+  floor4: ["the helpdesk. they called in 2019. they're still on hold. ...i was the one who was supposed to pick up."],
+  musicStops: ["you cut the line. they noticed.", "the music stopped.", "...they're all looking at you."],
+  callerListens: ["slower. that one heard you."],
+  ticketPulled: ["412. they're at 37. it took them seven years to get to 37."],
+  numberCalled: ["you're calling them? ...okay. that one has been waiting for this."],
+  yourTurn: ["now serving: 412. ...that's you. they've been there since 2019, and it's YOUR turn. they can all read."],
+  turnGivenUp: ["413. ...you gave it up. i think that's the nicest thing anybody ever did for them."],
+  cordCut: ["you cut the cord. ...that was the only thing holding it."],
+  lineDies: ["click. ...that one's off the line."],
+  floor5: ["that's NEXUS. he's a good boy. he can't see you. he can hear your heart. four breakers. be quiet."],
   nexusReadsNotes: ["that's NEXUS. we gave him the notes about you too. he can't read. he ate them."],
+  looksInside: ["hold. your. breath."],
+  dayShiftRises: ["i keep turning them off. they keep turning back on. ...you have to pull the battery."],
+  firstBattery: ["...that one always said good morning."],
+  paula: ["...she wasn't hurting anybody."],
+  windowSeen: ["there's no window there. i have the plans. there isn't."],
+  leverThrown: ["they'll go back to work, when it's light. they always do."],
+  pipeAnswers: ["...that's not me."],
+  nobodyAnswers: ["nobody left to answer."],
+  hadACard: ["...did that one have a card?"],
+  everybodyOut: ["...listen. nothing. i've never heard it this quiet."],
+  clockedOutSelf: ["...okay. go home. you're not on the list any more."],
+  /* She can read the sign. She just doesn't want to say what it says about her building. */
+  liftRefuses: ["read the sign. ...right. it wants you to put something on. it's warmer than it looks."],
+  suitCloses: ["it closes at the back. hold still."],
+  suitClosesAgain: ["it closes at the- ...you're already standing still."],
+  suitOn: ["warm, right? and the cable on your back is a rope. it catches you once per floor. ONCE."],
   liftPowered: ["that's the last fuse. the lift's awake. so is everything else.", "ding. go."],
-  fuse: ["got one. and now EVERYONE knows you've got one.", "that hum? that's the fuse. those footsteps? not the fuse."],
+  fuse: [
+    "got one. and now EVERYONE knows you've got one.",
+    "that hum? that's the fuse. those footsteps? not the fuse.",
+  ],
   lowHealth: ["you're leaking.", "i can hear your heart from here. so can they."],
   playerDied: ["and that's that. i'll mop.", "you lasted longer than the intern.", "...hello?"],
   sudo: ["you typed that with your whole chest.", "rm -rf. the family recipe."],
@@ -188,7 +248,6 @@ const LINES = {
   nightShiftArrives: ["it's on this floor.", "do you hear that? no? good. ...now?"],
   nightShiftTouches: ["it let you go. it always lets you go. once."],
   nexusSits: ["he sat. he SAT. i've been trying that for years.", "good boy. ...not you."],
-  nexusPhase: ["now you've annoyed him.", "that sound is his good fan breaking."],
   nexusDown: ["he's done. leave him be, or don't. it's up to you."],
   spared: ["you patted him. he's wagging a cable. i'm not crying, it's coolant."],
   finished: ["...right. well. he was old."],
@@ -199,7 +258,6 @@ type LineId = keyof typeof LINES;
 
 const KILL_LINES: Partial<Record<HitMethod, string[]>> = {
   backstab: ["it never even turned around.", "quiet. i like quiet.", "goodnight."],
-  thrown: ["you threw it. and it came BACK."],
   reflect: ["return to sender."],
   explosion: ["two for one."],
   void: ["bye.", "it's still falling. i can hear it.", "gravity: undefeated."],
@@ -214,6 +272,9 @@ const KILL_LINES: Partial<Record<HitMethod, string[]>> = {
 
 /* Said the first time that kind of robot notices the player. */
 const WARNINGS: Partial<Record<RobotKind, string>> = {
+  dayshift: "that's the day shift. nobody ever told them they can go home.",
+  lunch: "that's the lunch break. they went to eat in 2019. they're not done.",
+  copy: "that's not a person. that's a copy. ...it isn't even a good one.",
   sweeper: "that's a vacuum with a knife on it. RUN when it beeps.",
   walker: "that server rack just stood up. check the other ones.",
   printer: "the printer finally works. of course it does.",
@@ -221,7 +282,9 @@ const WARNINGS: Partial<Record<RobotKind, string>> = {
   crawler: "cable crawler. it hates light. keep the flashlight on it. ...if you can.",
   mouse: "MICE. computer mice. don't let them get to your ankles.",
   vending: "the vending machine is throwing cola at you. it's warm cola. that's the worst part.",
-  firewall: "that's a Firewall. shooting the wall doesn't work. it's a WALL. get behind it, dash into it, or keep shooting until it falls apart.",
+  firewall:
+    "that's a Firewall. shooting the wall doesn't work. it's a WALL. " +
+    "get behind it, or keep shooting until it falls apart.",
   projector: "see the blue line? that's a projector. get out of the blue line.",
   auger: "that heap is moving. it's a drill. don't stand still, and hit it when it's out.",
   plow: "SNOWPLOW. let it hit a wall. then hit its back.",
@@ -243,7 +306,35 @@ const JACKET_SILENCE = 25;
 /* Seconds between two lines of the Cold Callers. */
 const CALL_PAUSE = 11;
 const KILL_COMMENT_CHANCE = 0.3;
+/* In tiles. Further away it's only a voice. */
+const MUTTER_IN_WORDS = 6;
 const LOW_HEALTH = 30;
+
+/* On the first two floors she doesn't make jokes about these. Nobody there is in the mood. */
+const KEEPS_TO_HERSELF: GameEvent["type"][] = [
+  "shotMissed",
+  "goodAim",
+  "robotKilled",
+  "robotDodges",
+  "outOfAmmo",
+  "doorBroken",
+  "cameraBroken",
+  "cableCut",
+  "metalDoorHit",
+  "terminalOpens",
+  "liftMoves",
+  "ventOpens",
+  "torchEmpty",
+  "playerHurt",
+  "pickup",
+  "sudo",
+];
+
+const WAS_IN_BELLY: Record<Belly, LineId> = {
+  fuse: "ateFuse",
+  shredder: "ateShredder",
+  leftovers: "ateLeftovers",
+};
 
 /* The rest is said by the player, as long as she can't reach them. */
 const HEARD_IN_THE_SNOW: GameEvent["type"][] = [
@@ -292,7 +383,7 @@ export class Voice {
     }
     if (game.time < this.silentUntil && event.type !== "phoneAnswered") return null;
 
-    if (event.type === "doorAnswers" || event.type === "intercomAnswers") {
+    if (event.type === "doorAnswers" || event.type === "intercomAnswers" || event.type === "serverAnswers") {
       this.quietUntil = game.time + PAUSE - 1;
       return event.line;
     }
@@ -304,16 +395,89 @@ export class Voice {
       return this.snowVoice.react(event);
     }
 
+    const isAlone = game.level.old !== null && game.wayUp === null;
+    if (isAlone && KEEPS_TO_HERSELF.includes(event.type)) return null;
+
     switch (event.type) {
       case "floorEntered":
         return this.greetFloor(game, event.floor);
+      case "looksInside":
+      case "dayShiftRises":
+      case "windowSeen":
+      case "leverThrown":
+        return this.sayOnce(game, event.type);
+      case "iceArrives":
+        return this.say(game, event.hasPlayerInside ? "iceWithPlayer" : "iceArrives");
+      case "iceShatters":
+        return this.say(game, event.hadPlayerInside ? "playerThawed" : "iceShatters");
+      case "iceIsThin":
+        return this.say(game, "iceIsThin");
+      case "ridesOut":
+        return this.afterRide(game, event);
+      case "cabinPasses":
+      case "fallsThrough":
+      case "blownThrough":
+      case "ridesOver":
+      case "iceKnocks":
+      case "printStarts":
+      case "printDone":
+      case "sticksToIce":
+      case "valveOpens":
+      case "lunchGrabs":
+      case "lunchJams":
+      case "copierStarts":
+      case "copierDies":
+        return this.sayOnce(game, event.type);
+      case "bellyEmptied":
+        return this.sayOnce(game, WAS_IN_BELLY[event.belly]);
+      case "copyWraps":
+        this.quietUntil = game.time + PAUSE;
+        return `that's ${colleagueOf(event.look).name.toLowerCase()}. get it off your face.`;
+      case "breakerPulled":
+        return event.left > 0 ? this.say(game, "breakerPulled") : null;
+      case "nexusListens":
+      case "rootTurns":
+      case "rootDrinks":
+      case "sudoDenied":
+      case "rootFalls":
+        return this.sayOnce(game, event.type);
+      case "musicStops":
+        return this.say(game, "musicStops");
+      case "callerListens":
+      case "ticketPulled":
+      case "yourTurn":
+      case "turnGivenUp":
+      case "cordCut":
+      case "lineDies":
+        return this.sayOnce(game, event.type);
+      case "numberCalled":
+        return event.isSomebodyThere ? this.sayOnce(game, "numberCalled") : null;
+      case "serversHum":
+        return event.isNextTo ? this.sayOnce(game, "nextToServers") : null;
+      case "batteryPulled":
+        this.quietUntil = game.time + PAUSE;
+        return readCard(event.look, false);
+      case "chanThinks":
+        return this.say(game, event.line);
+      case "clockedOut":
+        this.quietUntil = game.time + PAUSE;
+        return readCard(event.look, true);
+      case "achievement":
+        return null;
+      case "pipeIsDone":
+        return this.sayOnce(game, event.wasSilent ? "nobodyAnswers" : "pipeAnswers");
+      case "dayShiftMutters":
+        return this.understand(game, event);
+      case "suitCloses":
+        return this.say(game, game.day > 1 ? "suitClosesAgain" : "suitCloses");
+      case "liftRefuses":
+      case "suitOn":
       case "liftPowered":
       case "sudo":
       case "chanHelps":
       case "torchDies":
       case "torchReturns":
       case "nexusSits":
-      case "nexusPhase":
       case "nexusDown":
       case "nightShiftTouches":
         return this.say(game, event.type);
@@ -385,19 +549,21 @@ export class Voice {
       case "chanMovesDoor":
       case "notesRead":
       case "climbs":
+      case "chanPicksUp":
       case "yesterdayAppears":
         this.quietUntil = game.time + PAUSE * 2;
         return event.line;
-      case "styleRank":
-        return this.commentOnStyle(game, event.rank, event.wentUp);
+      case "dialUpHangsUp":
+        return this.sayOnce(game, "dialUpHangsUp");
       case "dialUpScreams":
         return this.say(game, "dialUpScreams");
       case "playerFalls":
-        return this.say(game, "playerFalls");
-      case "chanBored":
-        return this.say(game, "chanBored");
-      case "hookYanks":
-        return this.random() < 0.25 ? this.mention(game, "hookYanks") : null;
+        /* Not a word as long as the rope can still do something about it. */
+        if (hasRope(game)) return null;
+        return this.say(game, game.player.hasSuit ? "playerFalls" : "fallsInBoots");
+      case "ropeCatches":
+      case "ropeTears":
+        return this.say(game, event.type);
       case "terminalOpens":
         return this.mention(game, "terminalOpens");
       case "windWarns":
@@ -408,8 +574,6 @@ export class Voice {
         return this.mention(game, event.streak >= TERRIBLE_STREAK ? "terribleAim" : "badAim");
       case "goodAim":
       case "torchEmpty":
-      case "waveComes":
-      case "ventOpens":
         return this.mention(game, event.type);
       case "cameraBroken":
       case "liftMoves":
@@ -459,10 +623,22 @@ export class Voice {
         return this.warn(game, event.kind);
       case "robotKilled":
         if (event.kind === "echo") return this.say(game, "yesterdayDies");
+        /* One question, and after that nothing at all. */
+        if (hasSentSomebodyHome(game)) return this.sayOnce(game, "hadACard");
         return this.commentOnKill(game, event.method);
       default:
         return null;
     }
+  }
+
+  /* In the suit, on the way back up, the muttering turns into words. */
+  private understand(game: Game, { look, x, y }: Point & { look: number }): string | null {
+    const isTooSoon = game.time < this.quietUntil;
+    const canHear = distanceBetween(game.player, { x, y }) < MUTTER_IN_WORDS;
+    if (game.wayUp === null || isTooSoon || !canHear) return null;
+    this.quietUntil = game.time + PAUSE - 1;
+    const { name, says } = colleagueOf(look);
+    return `[${name}] ${this.pick(`says${look}`, says)}`;
   }
 
   /* They call all the time, but always the same line would only be annoying. */
@@ -489,18 +665,16 @@ export class Voice {
     return game.time < this.quietUntil ? null : this.say(game, id);
   }
 
+  private afterRide(game: Game, { isOverTheTop, hasMetRider }: Extract<GameEvent, { type: "ridesOut" }>) {
+    if (!isOverTheTop) return this.sayOnce(game, "ridesUnder");
+    return hasMetRider ? this.say(game, "metRider") : this.sayOnce(game, "overTheTop");
+  }
+
   private greetFloor(game: Game, floor: number): string | null {
     if (floor === 0) return null;
     const hasNotes = game.notes.learned.length > 0;
     if (floor === NEXUS_FLOOR && hasNotes) return this.say(game, "nexusReadsNotes");
     return this.say(game, `floor${floor}` as LineId);
-  }
-
-  private commentOnStyle(game: Game, rank: number, wentUp: boolean): string | null {
-    if (!wentUp) return rank === 1 ? this.mention(game, "rankLost") : null;
-    if (rank === 5) return this.say(game, "rank5");
-    if (rank === 4) return this.mention(game, "rank4");
-    return rank === 3 ? this.mention(game, "rank3") : null;
   }
 
   private announceNightShift(game: Game): string {

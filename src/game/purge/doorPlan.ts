@@ -52,7 +52,7 @@ export function placeMetalDoors(plan: DoorPlan): TileArea | null {
 function pickSealedRoom(plan: DoorPlan, usable: RoomConnection[]): number | null {
   const { rooms, connections, random } = plan;
   const candidates = rooms.flatMap((room, index) => {
-    const isEnd = index === 0 || index === rooms.length - 1;
+    const isEnd = room === rooms[0] || index === rooms.length - 1;
     const its = connections.filter(({ from, to }) => from === index || to === index);
     const canShutAll = its.every((connection) => usable.includes(connection));
     const isPassage = !areConnected(plan, index, its);
@@ -67,8 +67,8 @@ function areConnected(
   without: number | null,
   closed: RoomConnection[],
 ): boolean {
-  const reached = new Set([0]);
-  const queue = [0];
+  const queue = rooms.flatMap((room, index) => (room === rooms[0] ? [index] : []));
+  const reached = new Set(queue);
   for (const room of queue) {
     for (const connection of connections) {
       if (closed.includes(connection)) continue;

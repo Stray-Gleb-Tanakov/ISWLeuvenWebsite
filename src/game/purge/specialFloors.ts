@@ -19,6 +19,7 @@ import { setUpSnow } from "./snowLevel";
 import { updateSnowman } from "./snowman";
 import { updatePlaces } from "./snowPlaces";
 import { setUpStuckLift, updateStuckLift } from "./stuckLift";
+import { wearSuit } from "./suit";
 import type { Game, PassageKind, SpecialFloor } from "./types";
 import { updateWeather } from "./weather";
 import { hasWalkedThrough } from "./whiteout";
@@ -40,9 +41,10 @@ const SET_UP: Record<SpecialFloor, (game: Game) => void> = {
 
 export function enterSpecialFloor(game: Game, special: SpecialFloor) {
   clearFloor(game, game.floor);
+  /* It hangs a floor further down. */
+  if (special !== "lift") wearSuit(game.player);
   game.special = special;
   game.nextAmbushAt = Infinity;
-  game.nextPatrolAt = Infinity;
   game.nightShiftArrivesAt = Infinity;
   SET_UP[special](game);
   startFloor(game);

@@ -43,7 +43,7 @@ export function angleToChase(game: Game, robot: Robot, view: View): number | nul
 }
 
 export const scaleDamage = (game: Game, damage: number) =>
-  Math.round(damage * damageMultiplier(game.floor));
+  Math.round(damage * damageMultiplier(game));
 
 type ShotStats = Pick<Shot, "damage" | "radius"> & { speed: number };
 
@@ -56,7 +56,7 @@ export function shoot(
 ) {
   const centre = robotCentre(robot);
   const chest = chestOf(game.player);
-  const slope = slopeTo(centre, { ...chest, ...placeSeenFrom(game.level.seam, centre, chest) });
+  const slope = slopeTo(centre, { ...chest, ...placeSeenFrom(game.level, centre, chest) });
   const aim = angle + leadAngle(game, centre, speed);
   addRobotShot(game, robot, aim, {
     kind,

@@ -133,9 +133,11 @@ function fourthFloor(): Stage {
   game.level.light.fill(0.75);
   const lift = liftOf(game);
   const door = { ...lift, angle: wayInto(game, lift) };
+  /* He looks at whoever comes out. */
+  Object.assign(game.player, { x: lift.x, y: lift.y });
   game.props = [
     { kind: "nightShift", ...ahead(door, 0.5, 0) },
-    { kind: "mug", ...ahead(door, 0.45, 0.25), above: 0.33 },
+    { kind: "mug", ...ahead(door, 0.45, 0.19), above: 0.33 },
   ];
   return { game, door, number: 4, glow: 0.45 };
 }
@@ -153,8 +155,8 @@ function archive(): Stage {
   return { game, door: { x: heap.x - 2.9, y: heap.y, angle: 0 }, number: null, glow: 0.35 };
 }
 
-/* As big as he is in the dark. When he jumps, the lamp in the shaft shines in his face. */
-const SLEEPER = { size: 2.1, distance: 2.2, jumpsTo: 0.25 };
+/* Bigger than he really is. When he jumps, the lamp in the shaft shines in his face. */
+const SLEEPER = { size: 1.25, distance: 2.2, jumpsTo: 0.25 };
 const ALMOST_DARK = 0.015;
 const IN_HIS_FACE = 0.7;
 
@@ -163,7 +165,8 @@ function bottom(): Stage {
   Object.assign(game, { robots: [], items: [], events: [] });
   game.level.light.fill(ALMOST_DARK);
   const door = { x: 13.5, y: 15.5, angle: -Math.PI / 2 };
-  stand(game, "nexus", ahead(door, SLEEPER.distance, 0), { size: SLEEPER.size });
+  const facing = door.angle + Math.PI;
+  stand(game, "nexus", ahead(door, SLEEPER.distance, 0), { size: SLEEPER.size, action: "down", facing });
   return { game, door, number: null, glow: 0, size: { width: 2.7, height: 2.3 } };
 }
 
@@ -182,11 +185,11 @@ export function updatePlace(place: OpeningPlace, time: number, timeline: Timelin
   if (sleeper) wakeUp(sleeper, place, time, timeline);
 }
 
-/* One eye after the other would be a wink. He opens both, waits, and then he's here. */
+/* The lamps on his collar go on, and he lifts his head. He waits for a moment, and then he's here. */
 function wakeUp(sleeper: Robot, { door, game }: OpeningPlace, time: number, timeline: Timeline) {
   const { eyesOpenAt, jumpsAt, risesAt, isCalm } = timeline;
   if (time < eyesOpenAt) return;
-  sleeper.awareness = "hunting";
+  Object.assign(sleeper, { awareness: "hunting", action: "listen" });
   if (time < jumpsAt) return;
   sleeper.windup = 1;
   sleeper.action = "charge";

@@ -1,8 +1,10 @@
-/* The void, the hook, loose cables, ventilators, terminals and the style meter. */
+/* The void, loose cables, ventilators and terminals. */
 
 import { describe, expect, it } from "vitest";
 import { runCommand } from "./commands";
-import { CABLE, FAN, STYLE, TERMINAL, VOID } from "./config";
+import { isCanteen } from "./canteen";
+import { isHelpdesk } from "./helpdesk";
+import { CABLE, FAN, TERMINAL, VOID } from "./config";
 import { createGame } from "./game";
 import { bodyOf } from "./player";
 import { moveWithCollision } from "./geometry";
@@ -15,8 +17,8 @@ import {
   type Level,
   type SideFan,
 } from "./level";
-import { createStyle, RANKS } from "./style";
 import { addRobot, createEmptyRoom, hold, placeBlock, press, unaware } from "./testRoom";
+import { STOREY_FLOOR } from "./storeyConfig";
 import type { Game, GameEvent } from "./types";
 
 function digVoid(level: Level, fromX: number, toX: number) {
@@ -35,27 +37,12 @@ describe("the void", () => {
   it("kills whoever falls into it, after a warning", () => {
     const game = createEmptyRoom();
     digVoid(game.level, 7, 12);
-    hold(game, { forward: 1 }, 1);
+    hold(game, { forward: 1 }, 1.6);
     expect(eventsOfType(game, "playerFalls")).toHaveLength(1);
     expect(game.status).toBe("playing");
     hold(game, { forward: 1 }, 3);
     expect(game.status).toBe("dead");
     expect(game.killer).toBe("the void");
-  });
-
-  it("can be escaped with the hook", () => {
-    const game = createEmptyRoom();
-    digVoid(game.level, 7, 12);
-    hold(game, { forward: 1 }, 0.4);
-    while (game.player.z > -2) press(game, {});
-    /* Look back up at the edge. */
-    game.player.angle = Math.PI;
-    game.player.pitch = 1.1;
-    hold(game, { hook: true }, 1.2);
-    hold(game, { forward: 1 }, 0.5);
-    expect(game.status).toBe("playing");
-    expect(surfaceAt(game.level, game.player.x, game.player.y)).not.toBe("void");
-    expect(game.player.z).toBeGreaterThanOrEqual(0);
   });
 
   it("is where robots that get pushed off end up", () => {
@@ -99,43 +86,6 @@ it("nobody gets stuck with their head in a low ceiling", () => {
   Object.assign(player, { x: 6.5, z: 0.95 });
   moveWithCollision(level, player, 0.6, 0, bodyOf(player));
   expect(player.x + bodyOf(player).radius).toBeLessThanOrEqual(7);
-});
-
-describe("the hook", () => {
-  it("pulls the player to a wall", () => {
-    const game = createEmptyRoom();
-    hold(game, { hook: true }, 1.3);
-    expect(game.player.x).toBeGreaterThan(14);
-    expect(eventsOfType(game, "hookAttaches")).toHaveLength(1);
-  });
-
-  it("pulls the player on top of something that is too high to jump on", () => {
-    const game = createEmptyRoom();
-    for (let y = 1; y < 10; y++) {
-      for (let x = 10; x < 20; x++) placeBlock(game.level, x, y, 2);
-    }
-    game.player.pitch = 0.2;
-    hold(game, { hook: true, forward: 1 }, 1.5);
-    expect(game.player.z).toBe(2);
-  });
-
-  it("lets go when the button is released", () => {
-    const game = createEmptyRoom();
-    hold(game, { hook: true }, 0.3);
-    expect(game.player.hook).not.toBeNull();
-    press(game, {});
-    expect(game.player.hook).toBeNull();
-  });
-
-  it("pulls small robots to the player", () => {
-    const game = createEmptyRoom();
-    const robot = addRobot(game, "sweeper", 11.5, 5.5, { stunTime: 0 });
-    game.player.pitch = -0.08;
-    press(game, { hook: true });
-    hold(game, { hook: true }, 0.8);
-    expect(eventsOfType(game, "hookYanks")).toHaveLength(1);
-    expect(robot.x).toBeLessThan(8);
-  });
 });
 
 describe("loose cables", () => {
@@ -268,57 +218,16 @@ describe("terminals", () => {
   });
 });
 
-describe("the style meter", () => {
-  function killOne(game: Game, x: number) {
-    addRobot(game, "drone", x, 5.5, { health: 1 });
-    press(game, { attack: true });
-    hold(game, {}, 0.6);
-  }
-
-  it("gives less for doing the same thing again", () => {
-    const game = createEmptyRoom();
-    for (let count = 0; count < 3; count++) killOne(game, 6.4);
-    const kills = game.style.entries.filter((entry) => entry.label === "paperwork");
-    expect(kills.length).toBeGreaterThanOrEqual(2);
-    expect(kills[1].points).toBeLessThan(kills[0].points);
-  });
-
-  it("fades, and drops when the player gets hurt", () => {
-    const game = createEmptyRoom();
-    game.style.points = 400;
-    hold(game, {}, 1);
-    const { points } = game.style;
-    expect(points).toBeLessThan(400);
-    game.cables = [{ x: 5.5, y: 5.5, phase: -game.time, state: "off", alreadyHit: [] }];
-    press(game, {});
-    expect(game.style.points).toBeLessThan(points * STYLE.keptWhenHurt);
-  });
-
-  it("sends robots when it gets boring", () => {
-    const boring = createGame(5);
-    boring.robots = [];
-    boring.style = createStyle();
-    boring.nextPatrolAt = Infinity;
-    boring.nextAmbushAt = Infinity;
-    hold(boring, {}, STYLE.boredAfter + 1);
-    expect(eventsOfType(boring, "chanBored").length).toBeGreaterThan(0);
-  });
-
-  it("has ranks in the right order", () => {
-    const starts = RANKS.map((rank) => rank.from);
-    expect(starts).toEqual([...starts].sort((first, second) => first - second));
-  });
-});
-
-it("every floor has cables, terminals and a void, and starts on solid ground", () => {
+it("every floor has cables and terminals, most have a void, and they start on solid ground", () => {
   for (let floor = 0; floor < 5; floor++) {
     for (let seed = 1; seed <= 8; seed++) {
       const game = createGame(seed * 97, floor);
       const { level, player } = game;
       expect(game.cables.length).toBeGreaterThan(0);
       expect(game.terminals.length).toBeGreaterThan(0);
-      expect(level.surfaces).toContain("void");
-      expect(level.surfaces).toContain("bridge");
+      const hasVoid = !isCanteen(floor) && !isHelpdesk(game) && floor !== STOREY_FLOOR;
+      expect(level.surfaces.includes("void")).toBe(hasVoid);
+      expect(level.surfaces.includes("bridge")).toBe(!isCanteen(floor) && !isHelpdesk(game));
       expect(isWalkingSurface(surfaceAt(level, player.x, player.y))).toBe(true);
       for (const thing of [...game.robots, ...game.items, ...game.terminals, ...game.cables]) {
         expect(surfaceAt(level, thing.x, thing.y)).not.toBe("void");

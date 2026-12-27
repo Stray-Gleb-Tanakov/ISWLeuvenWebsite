@@ -1,16 +1,14 @@
-/* The dark, the vents, the new robots, the waves and ISW-Chan's comments on the player's aim. */
+/* The dark, the vents, the new robots and ISW-Chan's comments on the player's aim. */
 
 import { describe, expect, it } from "vitest";
-import { FIREWALL_SHIELD, PLAYER, TORCH, VENTS, WAVES } from "./config";
+import { FIREWALL_SHIELD, PLAYER, TORCH, VENTS } from "./config";
 import { damageRobot } from "./damage";
 import { createGame } from "./game";
-import { countStepsTo } from "./geometry";
 import { DARK } from "./level";
 import { takeItem } from "./player";
-import { addRobot, createEmptyRoom, hold, press, unaware } from "./testRoom";
+import { addRobot, aimAndFire, createEmptyRoom, hold, press, unaware } from "./testRoom";
 import { isLitByTorch, isTorchWorking } from "./torch";
 import type { Game, GameEvent, Vent } from "./types";
-import { sendWave } from "./waves";
 
 const awake = { stunTime: 0 };
 
@@ -53,7 +51,7 @@ describe("the flashlight", () => {
     expect(game.player.battery).toBeLessThanOrEqual(PLAYER.maxBattery);
   });
 
-  it("matters: most of every floor is dark, but never the first room", () => {
+  it("matters: most of every floor is dark, but there is always a light in the first room", () => {
     for (let floor = 0; floor < 5; floor++) {
       const game = createGame(42, floor);
       const { level, player } = game;
@@ -62,8 +60,10 @@ describe("the flashlight", () => {
       });
       const dark = open.filter((light) => light < DARK * 2);
       expect(dark.length / open.length).toBeGreaterThan(0.4);
-      const firstRoom = level.light[Math.floor(player.y) * level.width + Math.floor(player.x)];
-      expect(firstRoom).toBeGreaterThan(0.1);
+      /* On the first floor it's at the other end of the office, far away from the player. */
+      const start = Math.floor(player.y) * level.width + Math.floor(player.x);
+      const firstRoom = level.light.slice(start, start + (floor === 0 ? 27 : 1));
+      expect(Math.max(...firstRoom)).toBeGreaterThan(0.1);
     }
   });
 });
@@ -118,7 +118,7 @@ describe("vents", () => {
       game.player.torchOn = torchOn;
       const crawler = addRobot(game, "crawler", 12, 5.5, awake);
       let closest = Infinity;
-      for (let step = 0; step < 90; step++) {
+      for (let step = 0; step < 170; step++) {
         press(game, { turn: Math.atan2(crawler.y - 5.5, crawler.x - 5.5) - game.player.angle });
         closest = Math.min(closest, Math.hypot(crawler.x - 5.5, crawler.y - 5.5));
       }
@@ -155,13 +155,12 @@ describe("the new robots", () => {
     expect(game.player.health).toBeLessThan(100);
   });
 
-  it("projector burns whoever stays in the blue line, and misses whoever dashes out", () => {
-    const healthAfter = (dashes: boolean) => {
+  it("projector burns whoever stays in the blue line, and misses whoever steps out", () => {
+    const healthAfter = (dodges: boolean) => {
       const game = createEmptyRoom();
       const projector = addRobot(game, "projector", 15, 5.5, { ...awake, cooldown: 0 });
       while (countEvents(game, "beamFires") === 0) {
-        const mustDodge = dashes && projector.windup > 0 && projector.windup < 0.25;
-        press(game, { sideways: mustDodge ? 1 : 0, dash: mustDodge });
+        press(game, { sideways: dodges && projector.windup > 0 && projector.windup < 0.6 ? 1 : 0 });
       }
       return game.player.health;
     };
@@ -177,34 +176,13 @@ describe("the new robots", () => {
   });
 });
 
-describe("waves", () => {
-  it("come from where the player can't see them, already hunting", () => {
-    const game = createGame(3, 2);
-    game.robots = [];
-    game.events = [];
-    game.stepsToPlayer = countStepsTo(game.level, game.player);
-    sendWave(game, 5);
-    expect(game.robots).toHaveLength(5);
-    expect(game.robots.every((robot) => robot.awareness === "hunting")).toBe(true);
-    expect(countEvents(game, "waveComes")).toBe(1);
-  });
-
-  it("stop when there are already too many hunters", () => {
-    const game = createGame(3, 0);
-    game.robots = [];
-    for (let count = 0; count < 20; count++) sendWave(game, 5);
-    expect(game.robots).toHaveLength(WAVES.maxHunters);
-  });
-});
-
 describe("aim", () => {
   it("is mocked after four misses in a row, and a hit starts over", () => {
     const game = createEmptyRoom();
     game.player.weapon = "stapler";
     const shoot = (times: number) => {
-      const { staples } = game.player.ammo;
-      while (game.player.ammo.staples > staples - times) press(game, { attack: true });
-      hold(game, {}, 0.5);
+      for (let count = 0; count < times; count++) aimAndFire(game);
+      hold(game, {}, 0.8);
     };
     shoot(3);
     expect(countEvents(game, "shotMissed")).toBe(0);

@@ -3,7 +3,7 @@
    screen this works out where the player's look runs into the tube. */
 
 import { columnAtSide, columnDirection, project, rowAtHeight } from "./camera";
-import { floorAt, type Pipe, type Post } from "./level";
+import { floorAt, tileIndex, type Level, type Pipe, type Post } from "./level";
 import { isPipeWarm } from "./pipes";
 import { COLUMNS, ROWS, type Color } from "./screen";
 import { paletteOf } from "./snowPalette";
@@ -23,7 +23,13 @@ export function drawPipes(view: SnowView) {
   if (level.pipes.length === 0) return;
   const isWarm = isPipeWarm(view.game);
   for (const post of level.posts) drawPost(view, post);
-  for (const pipe of level.pipes) drawPipe(view, pipe, isWarm);
+  for (const pipe of level.pipes) drawPipe(view, pipe, isWarm && !isFrozen(level, pipe));
+}
+
+/* Only on the first floor. */
+function isFrozen(level: Level, { from, to }: Pipe): boolean {
+  const middle = tileIndex(level, (from.x + to.x) / 2, from.y);
+  return (level.old?.frost[middle] ?? 0) > 0.3;
 }
 
 /* The columns between two depths and sides, or all of them when a part is behind the player. */

@@ -1,8 +1,10 @@
 /* What LEGALLY DISTINCT.exe remembers in this browser: the best run, the mouse speed, and how the last
    run was played and how it ended. */
 
+import { FLOOR_COUNT } from "@/game/purge/config";
 import { describeClosing, type ClosedTab } from "@/game/purge/closedTab";
 import { NEXUS_FLOOR, WEAPON_ORDER } from "@/game/purge/config";
+import { describeRun } from "@/game/purge/diary";
 import {
   createYesterday,
   YESTERDAY_VERSION,
@@ -22,12 +24,14 @@ const ENDING_KEY = "purge_ending";
 const FOUND_KEY = "purge_found";
 const RUN_KEY = "purge_run";
 const CLOSED_KEY = "purge_closed";
+const DIARY_KEY = "purge_diary";
+const ICE_KEY = "purge_ice";
 const ENDINGS: Ending[] = ["home", "stayed", "early", "alone"];
 export const MOUSE_SPEED = { min: 0.3, max: 3, step: 0.1 };
 
 export interface BestRun {
-  score: number;
   floor: number;
+  isGoingUp: boolean;
   won: boolean;
   seconds: number;
 }
@@ -78,22 +82,26 @@ export function rememberOpening() {
 export function loadBestRun(): BestRun | null {
   try {
     const run = JSON.parse(read(BEST_RUN_KEY) ?? "null") as BestRun | null;
-    return typeof run?.score === "number" ? run : null;
+    return typeof run?.floor === "number" ? run : null;
   } catch {
     return null;
   }
 }
 
-/* Returns true if this run is the new best one. */
+/* How far that was: all the way down, and then back up again. */
+const depthOf = ({ floor, isGoingUp, won }: BestRun): number => {
+  if (won) return FLOOR_COUNT * 2 + 1;
+  return isGoingUp ? FLOOR_COUNT * 2 - floor : floor;
+};
+
+/* Returns true if nobody has ever been further on this computer. */
 export function saveIfBest(game: Game): boolean {
-  const bestScore = loadBestRun()?.score ?? 0;
-  if (game.dayOff || game.score <= bestScore) return false;
-  const run: BestRun = {
-    score: game.score,
-    floor: game.floor,
-    won: game.status === "won",
-    seconds: game.time,
-  };
+  const { floor, wayUp, status, time } = game;
+  const run: BestRun = { floor, isGoingUp: wayUp !== null, won: status === "won", seconds: time };
+  const best = loadBestRun();
+  const isFurther = !best || depthOf(run) > depthOf(best);
+  const isFaster = best !== null && run.won && best.won && run.seconds < best.seconds;
+  if (game.dayOff || (!isFurther && !isFaster)) return false;
   write(BEST_RUN_KEY, JSON.stringify(run));
   return true;
 }
@@ -143,6 +151,23 @@ export function saveClosedTab(game: Game) {
   if (loadRun() === null) return;
   write(CLOSED_KEY, JSON.stringify(describeClosing(game, loadClosedTab(), Date.now())));
 }
+
+/* ---------- whoever is still in the ICE ---------- */
+
+export const isInTheIce = (): boolean => read(ICE_KEY) !== null;
+
+export function rememberIce(isInside: boolean) {
+  if (isInside) write(ICE_KEY, "yes");
+  else remove(ICE_KEY);
+}
+
+/* ---------- the diary of the last run ---------- */
+
+export function saveDiary(game: Game) {
+  if (game.diary.length > 0) write(DIARY_KEY, describeRun(game));
+}
+
+export const loadDiary = (): string | null => read(DIARY_KEY);
 
 /* ---------- all endings the player has found ---------- */
 

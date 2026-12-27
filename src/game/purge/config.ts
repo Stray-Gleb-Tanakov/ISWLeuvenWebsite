@@ -2,6 +2,7 @@
 
 import type {
   AmmoType,
+  Game,
   ItemKind,
   RobotKind,
   ShotKind,
@@ -24,26 +25,161 @@ export const PLAYER = {
   health: 100,
   maxPlate: 100,
   maxBattery: 100,
-  crouchSpeed: 2,
-  quietSpeed: 2.9,
-  runSpeed: 5.4,
-  /* How quickly the running speed changes, on the ground and in the air. */
-  acceleration: 12,
   airAcceleration: 3.5,
-  /* Jumps about one tile high. */
-  jumpSpeed: 5.4,
   gravity: 14.5,
   /* A jump still counts this long after running off an edge or before landing. */
   jumpForgiveness: 0.12,
-  dashSpeed: 15,
-  dashTime: 0.18,
-  dashRecharge: 1,
-  dashes: 2,
   /* The steepest angle to look up or down, as a slope. */
   maxPitch: 1.1,
-  lungeWindow: 0.4,
   itemReach: 0.6,
   useReach: 1.4,
+};
+
+/* See walking.ts. In tiles per second, and shares of a full breath. */
+export const WALK = {
+  speed: 1.95,
+  runSpeed: 3.6,
+  sneakSpeed: 1.1,
+  backwards: 0.68,
+  sideways: 0.85,
+  acceleration: 6,
+  /* High enough for a table or a crate, and far enough for a gap in a bridge. */
+  jumpSpeed: 5,
+  strideLength: 0.98,
+  breathPerSecond: 0.19,
+  /* For somebody who trained: the same breath lasts a third longer. */
+  breathOnLegDay: 0.75,
+  breathBack: 0.15,
+  breathPerJump: 0.16,
+  canRunAgainFrom: 0.4,
+  pantsEvery: 0.95,
+};
+
+/* The Day Shift, see dayShift.ts. Distances in tiles, times in seconds. */
+export const DAY_SHIFT = {
+  /* The player survives two of these. */
+  damage: 34,
+  push: 2,
+  /* It starts to swing when it's this close, and throws itself forward. Stepping back doesn't help, stepping aside
+     does: it can't change its mind halfway. */
+  swingsWithin: 1.4,
+  lungeSpeed: 2.3,
+  closest: 0.5,
+  reach: 1.2,
+  arc: 0.7,
+  swingTime: 0.4,
+  pause: 0.85,
+  stepsPerSecond: 4.4,
+  screamTime: 0.9,
+  /* Nobody gets to hit it while it's screaming. If somebody is this close, it stops screaming. */
+  screamsBeyond: 1.9,
+  /* Any other one that is closer than this wakes up from it. */
+  wakesWithin: 8,
+  /* A staple or a heavy blow stops it for a moment. */
+  flinch: 0.42,
+  toWall: 0.12,
+  /* It talks to itself, and that can be heard from here. */
+  muttersEvery: 5.2,
+  mutterRange: 9,
+  liesFor: 38,
+  liesForSpread: 26,
+  twitchesFor: 7,
+  twitchesEvery: 0.7,
+  riseTime: 2.2,
+  healthAfter: 0.75,
+  /* If the player is still there when it gets up. */
+  remembersWithin: 7,
+  pullTime: 1.8,
+  pullReach: 0.95,
+  /* What's left in the battery is good for the flashlight. */
+  charge: 35,
+  apart: 6,
+  /* Seconds after the first fuse. */
+  nightShiftAfter: 16,
+};
+
+/* The two halves of the first floor, see wings.ts. */
+export const WINGS = {
+  toWall: 0.42,
+  elbowRoom: 1.3,
+  /* In steps from the lever. */
+  nearest: 16,
+  furthest: 44,
+  /* In tiles from the line between the wings. */
+  fromMiddle: 5,
+  dislikesCabinets: 14,
+  lamps: { apart: 5, reach: 3, light: 0.6, between: 0.3 },
+  /* Tiles per second, from the switch room outwards. */
+  lampsPerSecond: 17,
+  lampsTake: 3.2,
+  walksToWall: 6,
+  isAtWall: 0.35,
+};
+
+/* Next to the lift, see timeCards.ts. */
+export const PUNCH_CLOCK = { toWall: 0.42, nextToLift: 1.45, elbowRoom: 0.9, thinksFor: 3.4 };
+
+/* On the radiators, see radiators.ts. */
+export const KNOCKING = {
+  radiators: 5,
+  apart: 9,
+  elbowRoom: 1.1,
+  toWall: 0.42,
+  answersAfter: 2.1,
+  between: 0.62,
+  /* Until somebody knocks without being asked. */
+  first: 40,
+  pause: 55,
+  pauseSpread: 45,
+};
+
+/* Under the ground, see windowBelow.ts. */
+export const WINDOW = { fromStart: 16, elbowRoom: 1.2, seenFrom: 5, noticedFrom: 4.5, sill: 0.47 };
+
+/* In a locker. Distances in tiles, times in seconds. */
+export const HIDING = {
+  doorTime: 0.4,
+  turns: 0.5,
+  looks: 0.35,
+  breathEvery: 1.7,
+  /* From a full breath that's about six seconds. */
+  breathPerSecond: 0.165,
+  breathBack: 0.16,
+  canHoldAgainFrom: 0.3,
+  /* Whoever saw the player less than this long ago has seen them climb in. */
+  remembersFor: 0.35,
+  standsWithin: 1.05,
+  hearsWithin: 1.7,
+  searchSpeed: 0.5,
+  /* On its way there the time runs slower. */
+  walkingCounts: 0.3,
+  searchesFor: 3.4,
+  searchesLonger: 0.7,
+  othersSearchFor: 1.8,
+  /* Before it hits again. */
+  pauseAfter: 1.4,
+  nightShiftWaits: 13,
+  nightShiftIsNear: 5,
+};
+
+/* The suit at the end of the first floor. Distances in tiles, and moments in seconds after taking it. */
+export const SUIT = {
+  nextToLift: 1.45,
+  elbowRoom: 1,
+  againstWall: 0.3,
+  /* The one in its locker. */
+  lamp: { light: 0.62, range: 2.6 },
+  refusesEvery: 9,
+  turnSpeed: 7,
+  offTheHanger: 0.3,
+  /* The cloth comes down over the eyes, somebody does up the buckles, and then the eyes are free again. */
+  clothFrom: 0.55,
+  darkFrom: 1.15,
+  saysAt: 1.4,
+  /* The last one is tight. */
+  buckles: [2.5, 2.95, 3.4, 4.2],
+  lightFrom: 4.8,
+  time: 5.5,
 };
 
 export const TORCH = {
@@ -61,15 +197,18 @@ export const TORCH = {
 
 /* How far sounds carry, in tiles. */
 export const LOUDNESS = {
-  running: 4,
+  walking: 2,
+  running: 5.5,
+  panting: 2.6,
+  /* In a locker. */
+  breathing: 1.4,
+  gasp: 3.4,
   landing: 4.5,
-  dash: 4,
   bladeOnWall: 5,
   locker: 3.5,
   stapler: 7,
   knocking: 5.5,
   bigGun: 13,
-  hook: 3,
   typing: 2.5,
   door: 7,
   metalDoor: 9,
@@ -82,40 +221,28 @@ export const ALARMING_LOUDNESS = 6;
 interface WeaponConfig {
   name: string;
   description: string;
-  ammo: AmmoType | null;
-  cooldown: number;
 }
 
 export const WEAPONS: Record<WeaponId, WeaponConfig> = {
   cutter: {
     name: "Paper Cutter",
     description: "the arm off an office guillotine. quiet. from behind, it only takes one",
-    ammo: null,
-    cooldown: 0.34,
   },
   stapler: {
     name: "Stapler",
-    description: "better than nothing",
-    ammo: "staples",
-    cooldown: 0.17,
+    description: "for carpets and cables. six in a strip, and a lever after every one",
   },
   shredder: {
     name: "Shredder",
-    description: "loud. everyone will know",
-    ammo: "toner",
-    cooldown: 0.9,
+    description: "two cartridges. loud. everyone will know",
   },
   ping: {
     name: "Ping Cannon",
-    description: "bounces. hits harder every time it does",
-    ammo: "pings",
-    cooldown: 0.6,
+    description: "one shot. it takes a moment to think about it",
   },
   iswlibur: {
     name: "ISWlibur",
     description: "legally distinct from any other sword in any other stone",
-    ammo: null,
-    cooldown: 0.95,
   },
 };
 export const WEAPON_ORDER: WeaponId[] = ["cutter", "stapler", "shredder", "ping", "iswlibur"];
@@ -127,44 +254,15 @@ interface AmmoConfig {
 }
 
 export const AMMO: Record<AmmoType, AmmoConfig> = {
-  staples: { max: 90, perBox: 18, weapon: "stapler" },
-  toner: { max: 24, perBox: 6, weapon: "shredder" },
-  pings: { max: 18, perBox: 4, weapon: "ping" },
+  staples: { max: 24, perBox: 4, weapon: "stapler" },
+  toner: { max: 6, perBox: 2, weapon: "shredder" },
+  pings: { max: 3, perBox: 1, weapon: "ping" },
 };
 
-export const BLADE = {
-  damage: 40,
-  finisherDamage: 80,
-  finisherCooldown: 0.55,
-  comboWindow: 0.8,
-  reach: 1.7,
-  finisherReach: 2,
-  lungeReach: 2.6,
-  lungeMultiplier: 2,
-  /* Against a robot that hasn't noticed the player. */
-  backstabMultiplier: 6,
-  arc: 0.95,
-  finisherArc: 1.4,
-  /* How far above or below the player the blade still hits. */
-  verticalReach: 1.1,
-  parryReach: 2,
-  parryArc: 1.2,
-  parrySpeedMultiplier: 1.7,
-  parryDamageMultiplier: 4,
-  throwSpeed: 13,
-  throwTime: 0.75,
-  throwDamage: 45,
-  returnSpeed: 15,
-  /* The thrown blade can hit the same robot again after this many seconds. */
-  rehitTime: 0.28,
-};
-
-export const STAPLER = { damage: 15, spread: 0.05, push: 0.8 };
-export const SHREDDER = { damage: 15, pellets: 9, spread: 0.3, push: 1.6 };
-export const PING = { damage: 65, speed: 15, bounces: 6, bounceMultiplier: 1.25, radius: 0.12 };
+export const PING = { speed: 15, bounces: 3, bounceMultiplier: 1.25, radius: 0.12 };
 /* The hyper beam. */
-export const ISWLIBUR = { damage: 420, nexusDamage: 190, range: 45, width: 0.5, kick: 4 };
-export const SUDO = { range: 12, damage: 500, nexusDamage: 180 };
+export const ISWLIBUR = { damage: 420, nexusDamage: 190, range: 45, width: 0.5, kick: 4, recovery: 1.6 };
+export const SUDO = { range: 12, time: 4.5 };
 
 export const HEAL_AMOUNT = 20;
 export const PLATE_AMOUNT = 40;
@@ -176,7 +274,6 @@ interface RobotConfig {
   health: number;
   radius: number;
   speed: number;
-  score: number;
   /* Height of the robot, and how far it floats above the floor. */
   height: number;
   floats: number;
@@ -185,12 +282,21 @@ interface RobotConfig {
 }
 
 export const ROBOTS: Record<RobotKind, RobotConfig> = {
+  /* It takes five swings from the front. From behind it takes one, because that does exactly this much. */
+  dayshift: {
+    name: "the Day Shift",
+    health: 240,
+    radius: 0.24,
+    speed: 2.85,
+    height: 0.8,
+    floats: 0,
+    glows: true,
+  },
   sweeper: {
     name: "Sweeper",
     health: 26,
     radius: 0.3,
-    speed: 4.3,
-    score: 60,
+    speed: 2.7,
     height: 0.42,
     floats: 0,
     glows: false,
@@ -199,8 +305,7 @@ export const ROBOTS: Record<RobotKind, RobotConfig> = {
     name: "Security Drone",
     health: 45,
     radius: 0.32,
-    speed: 3.1,
-    score: 100,
+    speed: 1.9,
     height: 0.5,
     floats: 0.42,
     glows: true,
@@ -209,8 +314,7 @@ export const ROBOTS: Record<RobotKind, RobotConfig> = {
     name: "Rack Walker",
     health: 180,
     radius: 0.42,
-    speed: 1.7,
-    score: 250,
+    speed: 1.5,
     height: 0.96,
     floats: 0,
     glows: false,
@@ -220,7 +324,6 @@ export const ROBOTS: Record<RobotKind, RobotConfig> = {
     health: 80,
     radius: 0.38,
     speed: 0,
-    score: 120,
     height: 0.62,
     floats: 0,
     glows: true,
@@ -229,8 +332,7 @@ export const ROBOTS: Record<RobotKind, RobotConfig> = {
     name: "Courier Bot",
     health: 45,
     radius: 0.3,
-    speed: 4.6,
-    score: 200,
+    speed: 2.9,
     height: 0.55,
     floats: 0,
     glows: false,
@@ -239,8 +341,7 @@ export const ROBOTS: Record<RobotKind, RobotConfig> = {
     name: "Cable Crawler",
     health: 42,
     radius: 0.27,
-    speed: 4.9,
-    score: 140,
+    speed: 3,
     height: 0.42,
     floats: 0,
     glows: false,
@@ -249,8 +350,7 @@ export const ROBOTS: Record<RobotKind, RobotConfig> = {
     name: "Mouse",
     health: 8,
     radius: 0.14,
-    speed: 4.6,
-    score: 20,
+    speed: 2.9,
     height: 0.18,
     floats: 0,
     glows: false,
@@ -260,7 +360,6 @@ export const ROBOTS: Record<RobotKind, RobotConfig> = {
     health: 170,
     radius: 0.4,
     speed: 0,
-    score: 220,
     height: 1.15,
     floats: 0,
     glows: true,
@@ -269,8 +368,7 @@ export const ROBOTS: Record<RobotKind, RobotConfig> = {
     name: "Firewall",
     health: 120,
     radius: 0.36,
-    speed: 2.1,
-    score: 200,
+    speed: 1.3,
     height: 1,
     floats: 0,
     glows: false,
@@ -280,7 +378,6 @@ export const ROBOTS: Record<RobotKind, RobotConfig> = {
     health: 45,
     radius: 0.26,
     speed: 0,
-    score: 160,
     height: 0.36,
     floats: 0,
     glows: false,
@@ -289,9 +386,55 @@ export const ROBOTS: Record<RobotKind, RobotConfig> = {
     name: "Dial-Up",
     health: 420,
     radius: 0.32,
-    speed: 5.4,
-    score: 600,
+    speed: 2.8,
     height: 1.35,
+    floats: 0,
+    glows: false,
+  },
+  /* It can't be broken for good, see lunch.ts. */
+  lunch: {
+    name: "the Lunch Break",
+    health: 310,
+    radius: 0.34,
+    speed: 1.42,
+    height: 0.86,
+    floats: 0,
+    glows: false,
+  },
+  onhold: {
+    name: "somebody on hold",
+    health: 230,
+    radius: 0.24,
+    speed: 1.6,
+    height: 0.78,
+    floats: 0,
+    glows: false,
+  },
+  root: {
+    name: "ROOT",
+    health: 420,
+    radius: 0.24,
+    speed: 1.62,
+    height: 0.95,
+    floats: 0,
+    glows: false,
+  },
+  copy: {
+    name: "a copy of somebody",
+    health: 18,
+    radius: 0.14,
+    speed: 1.6,
+    height: 0.74,
+    floats: 0,
+    glows: false,
+  },
+  /* It melts, see iceWall.ts. */
+  ice: {
+    name: "the ICE",
+    health: 900,
+    radius: 0.42,
+    speed: 1.3,
+    height: 1.4,
     floats: 0,
     glows: false,
   },
@@ -300,7 +443,6 @@ export const ROBOTS: Record<RobotKind, RobotConfig> = {
     health: 230,
     radius: 0.24,
     speed: 5,
-    score: 1000,
     height: 0.86,
     floats: 0,
     glows: false,
@@ -309,18 +451,16 @@ export const ROBOTS: Record<RobotKind, RobotConfig> = {
     name: "the Night Shift",
     health: Infinity,
     radius: 0.28,
-    speed: 4.6,
-    score: 0,
+    speed: 2.3,
     height: 1,
     floats: 0,
     glows: false,
   },
   off: {
     name: "OFF",
-    health: 1500,
+    health: 1900,
     radius: 0.3,
     speed: 0,
-    score: 0,
     height: 1.3,
     floats: 0,
     glows: true,
@@ -330,7 +470,6 @@ export const ROBOTS: Record<RobotKind, RobotConfig> = {
     health: 420,
     radius: 0.24,
     speed: 0,
-    score: 1500,
     height: 2,
     floats: 0,
     glows: true,
@@ -340,7 +479,6 @@ export const ROBOTS: Record<RobotKind, RobotConfig> = {
     health: 1000,
     radius: 0.7,
     speed: 1.5,
-    score: 3000,
     height: 1.6,
     floats: 0,
     glows: true,
@@ -350,7 +488,6 @@ export const ROBOTS: Record<RobotKind, RobotConfig> = {
     health: 6600,
     radius: 0.75,
     speed: 2.5,
-    score: 5000,
     height: 1.25,
     floats: 0,
     glows: true,
@@ -359,8 +496,7 @@ export const ROBOTS: Record<RobotKind, RobotConfig> = {
     name: "Ice Auger",
     health: 70,
     radius: 0.28,
-    speed: 4.2,
-    score: 180,
+    speed: 2.6,
     height: 1.1,
     floats: 0,
     glows: false,
@@ -369,8 +505,7 @@ export const ROBOTS: Record<RobotKind, RobotConfig> = {
     name: "Snowplow",
     health: 260,
     radius: 0.5,
-    speed: 2.6,
-    score: 500,
+    speed: 1.8,
     height: 1.1,
     floats: 0,
     glows: true,
@@ -379,8 +514,7 @@ export const ROBOTS: Record<RobotKind, RobotConfig> = {
     name: "Cold Caller",
     health: 34,
     radius: 0.24,
-    speed: 3.2,
-    score: 130,
+    speed: 2,
     height: 0.56,
     floats: 0.45,
     glows: true,
@@ -389,8 +523,7 @@ export const ROBOTS: Record<RobotKind, RobotConfig> = {
     name: "Kettle",
     health: 36,
     radius: 0.24,
-    speed: 4.4,
-    score: 80,
+    speed: 2.7,
     height: 0.5,
     floats: 0,
     glows: false,
@@ -399,8 +532,7 @@ export const ROBOTS: Record<RobotKind, RobotConfig> = {
     name: "Radiator",
     health: 130,
     radius: 0.34,
-    speed: 2.1,
-    score: 240,
+    speed: 1.4,
     height: 0.7,
     floats: 0,
     glows: false,
@@ -428,6 +560,9 @@ interface FloorConfig {
   /* How many rooms wide the void is. It is always two rooms deep. */
   voidWidth: number;
   robots: Partial<Record<RobotKind, number>>;
+  /* What lies around, if it's something else than on the other floors, and how much is in a box of staples. */
+  looseItems?: ItemKind[];
+  staplesPerBox?: number;
 }
 
 /* mouse counts packs, not single mice. */
@@ -435,107 +570,64 @@ export const FLOORS: FloorConfig[] = [
   {
     fuses: 2,
     lockers: 7,
+    cameras: 1,
+    vents: 1,
+    cables: 2,
+    terminals: 3,
+    voidWidth: 2,
+    looseItems: ["heal", "heal", "staples", "plate", "battery", "battery"],
+    staplesPerBox: 6,
+    /* Every one of them is a problem, not a target. */
+    robots: { dayshift: 5, sweeper: 2 },
+  },
+  /* The canteen. It has its own rooms, see canteenPlan.ts, and the fuses have been eaten. */
+  {
+    fuses: 2,
+    lockers: 6,
+    cameras: 0,
+    vents: 0,
+    cables: 2,
+    terminals: 2,
+    voidWidth: 0,
+    looseItems: ["staples", "staples", "heal", "heal", "plate", "battery", "battery"],
+    staplesPerBox: 6,
+    robots: { lunch: 4 },
+  },
+  /* Warm, and something in it is very cold. The ICE counts for a few of them, see iceWall.ts. */
+  {
+    fuses: 2,
+    lockers: 7,
     cameras: 2,
-    vents: 7,
-    cables: 6,
-    terminals: 3,
-    voidWidth: 2,
-    /* About two in twelve should die here, and the test player does: 11 of 60. It's the crowd and the holes that
-       do it, not how hard the robots hit. */
-    robots: {
-      sweeper: 9,
-      drone: 9,
-      printer: 2,
-      walker: 2,
-      mouse: 1,
-      vending: 1,
-      firewall: 1,
-      projector: 1,
-      courier: 3,
-    },
-  },
-  {
-    fuses: 2,
-    lockers: 7,
-    cameras: 3,
-    vents: 7,
-    cables: 7,
-    terminals: 3,
-    voidWidth: 2,
-    robots: {
-      sweeper: 9,
-      drone: 9,
-      printer: 3,
-      walker: 2,
-      mouse: 1,
-      vending: 2,
-      firewall: 2,
-      projector: 1,
-      courier: 2,
-    },
-  },
-  {
-    fuses: 2,
-    lockers: 7,
-    cameras: 4,
-    vents: 7,
-    cables: 9,
+    vents: 3,
+    cables: 3,
     terminals: 3,
     voidWidth: 3,
-    robots: {
-      sweeper: 9,
-      drone: 10,
-      printer: 4,
-      walker: 4,
-      mouse: 2,
-      vending: 2,
-      firewall: 3,
-      projector: 2,
-      dialup: 1,
-      courier: 2,
-    },
+    looseItems: ["heal", "heal", "heal", "staples", "staples", "plate", "battery", "battery"],
+    robots: { dayshift: 2, walker: 1, dialup: 1, vending: 1 },
   },
+  /* Three storeys on top of each other: it has to be quiet enough to hear them walk upstairs. */
   {
     fuses: 3,
     lockers: 8,
-    cameras: 5,
-    vents: 7,
-    cables: 11,
+    cameras: 2,
+    vents: 3,
+    cables: 3,
     terminals: 4,
     voidWidth: 3,
-    robots: {
-      sweeper: 10,
-      drone: 11,
-      printer: 5,
-      walker: 5,
-      mouse: 2,
-      vending: 3,
-      firewall: 4,
-      projector: 3,
-      dialup: 1,
-      courier: 3,
-    },
+    looseItems: ["heal", "heal", "heal", "staples", "staples", "toner", "plate", "battery", "battery", "battery"],
+    robots: { dayshift: 2, walker: 1, dialup: 1 },
   },
+  /* The helpdesk. Everybody who is on hold comes with the chairs, see helpdesk.ts. */
   {
     fuses: 3,
-    lockers: 8,
-    cameras: 6,
-    vents: 9,
-    cables: 13,
-    terminals: 4,
-    voidWidth: 4,
-    robots: {
-      sweeper: 12,
-      drone: 13,
-      printer: 5,
-      walker: 6,
-      mouse: 2,
-      vending: 4,
-      firewall: 5,
-      projector: 4,
-      dialup: 2,
-      courier: 3,
-    },
+    lockers: 6,
+    cameras: 0,
+    vents: 0,
+    cables: 2,
+    terminals: 2,
+    voidWidth: 0,
+    looseItems: ["heal", "heal", "staples", "staples", "toner", "pings", "plate", "battery", "battery"],
+    robots: { dayshift: 2 },
   },
 ];
 export const MICE_PER_PACK = 3;
@@ -554,7 +646,10 @@ export const LOCKED_ROOM_ITEMS: ItemKind[] = ["plate", "toner", "heal"];
 
 /* Robots get tougher, hit harder and act faster on deeper floors. */
 export const healthMultiplier = (floor: number) => 1 + Math.min(floor, FLOOR_COUNT) * 0.06;
-export const damageMultiplier = (floor: number) => 0.96 + Math.min(floor, FLOOR_COUNT) * 0.07;
+/* There are only a few of them, so every single one hurts. Most of all where the player has nothing yet. */
+export const damageMultiplier = ({ floor, special }: Pick<Game, "floor" | "special">): number => {
+  return special === null && floor < 2 ? 1.7 : 1;
+};
 export const delayMultiplier = (floor: number) => 0.96 - Math.min(floor, FLOOR_COUNT) * 0.03;
 
 export const AWARENESS = {
@@ -566,6 +661,7 @@ export const AWARENESS = {
   sightAngle: 1,
   /* Closer than this it notices the player whichever way it looks, unless they crouch. */
   touchRange: 1.3,
+  touchHeight: 2,
   suspicious: 0.35,
   noiseSuspicion: 0.45,
   givesUpAfter: 6,
@@ -585,25 +681,9 @@ export const VENTS = {
   /* The rattling is the player's warning. */
   rattleTime: 0.85,
   doubleChance: 0.25,
-  firstAmbush: 25,
-  minPause: 9,
-  extraPause: 9,
-};
-
-export const WAVES = {
-  /* How far away they start, in steps. */
-  minSteps: 9,
-  maxSteps: 26,
-  /* Never more hunters than this at once on the first floor, and on every floor after it. */
-  maxHunters: 9,
-  extraHuntersPerFloor: 1,
-  maxFirewalls: 4,
-  fuseSize: 4,
-  extraPerFloor: 1,
-  firstPatrol: 50,
-  patrolPause: 46,
-  shorterPerFloor: 1,
-  patrolSize: 2,
+  firstAmbush: 50,
+  minPause: 45,
+  extraPause: 45,
 };
 
 /* The bottomless part of a floor. */
@@ -611,7 +691,7 @@ export const VOID = {
   /* Too deep for any light. */
   floor: -40,
   ceiling: 7,
-  /* Falling this far is the end. From panicHeight on there's just enough time for the hook. */
+  /* Falling this far is the end. From panicHeight on the player starts to scream. */
   deathHeight: -13,
   panicHeight: -0.8,
   pillars: 3,
@@ -630,7 +710,7 @@ export const CABLE = {
   radius: 0.95,
   /* Jumping higher than this is safe. */
   height: 0.5,
-  damage: 45,
+  damage: 20,
   robotDamage: 110,
 };
 
@@ -645,44 +725,6 @@ export const FAN = {
   robotWindSpeed: 5.5,
   bladeRadius: 0.8,
   bladeDamage: 60,
-};
-
-export const HOOK = {
-  range: 16,
-  /* Makes robots easier to hit. */
-  extraWidth: 0.25,
-  cooldown: 0.55,
-  /* It lets go by itself after this many seconds. */
-  maxTime: 1.8,
-  speed: 13,
-  acceleration: 9,
-  swingSpeed: 4,
-  arrivalDistance: 0.75,
-  /* A little jump at the end, to get onto the ledge. */
-  arrivalHop: 3.2,
-  jumpSpeed: 5.8,
-  aboveLedge: 0.55,
-  /* Robots wider than this don't move. The player does. */
-  maxPulledRadius: 0.35,
-  pullsUpTo: 1.1,
-  stunTime: 0.9,
-};
-
-export const STYLE = {
-  /* A move that was used recently is worth this much less every time. */
-  repeatMultiplier: 0.6,
-  remembersMoves: 5,
-  hookedTime: 2,
-  multipleKillTime: 1.2,
-  keptWhenHurt: 0.75,
-  fadePerSecond: 5,
-  extraFadePerRank: 4,
-  /* From this rank on, every kill gives a bit of health. */
-  healingRank: 4,
-  healPerKill: 3,
-  /* Seconds at the lowest rank before she sends somebody. */
-  boredAfter: 40,
-  boredWave: 4,
 };
 
 export const TERMINAL = {
@@ -730,18 +772,22 @@ export const PHONE = {
   reach: 1.4,
   /* How long the map shows every robot. */
   knownFor: 20,
-  trapSize: 5,
 };
 export const MISSING_ROBOT_NAME = "something";
 
 export const INTERN = {
   body: { radius: 0.15, height: 0.4 },
   health: 5,
-  speed: 5.3,
+  hurtByBlast: 2,
+  /* It keeps up with somebody who runs. */
+  speed: 3.8,
   damage: 6,
   reach: 1.1,
   copyDelay: 0.45,
   followDistance: 1.35,
+  /* It hides behind the player when something comes this close. */
+  hidesFrom: 4.5,
+  hidesBehind: 1,
   /* After this long, this far away, it takes a shortcut. */
   lostDistance: 11,
   lostTime: 5,
@@ -769,8 +815,6 @@ export const LAST_ENDING = { lampsFor: 80 };
 export const WAY_UP = {
   /* Seconds after NEXUS. */
   stairsOpenAfter: 6,
-  scorePerFloor: 750,
-  scoreAtTheEnd: 4000,
   healPerFloor: 20,
   /* Dial-Up doesn't wait closer to the stairs than this. */
   quietAroundStairs: 18,
@@ -795,6 +839,7 @@ export const WAY_UP = {
 
 /* NEXUS, on the player's side. */
 export const DOG = {
+  turnSpeed: 9,
   body: { radius: 0.4, height: 0.7 },
   speed: 5.7,
   followDistance: 1.7,
@@ -823,12 +868,9 @@ export const NOTES = {
 export const LESSON = {
   dodgePause: 1.5,
   stepsBackWithin: 2.6,
-  stepBackSpeed: 8,
-  sideSpeed: 8.5,
-  cutsCableAfter: 0.3,
-  cutsCableWithin: 7,
-  /* Seconds before the hook works again. */
-  cableIsCutFor: 2.5,
+  stepBackSpeed: 6,
+  slowStepBack: 4,
+  sideSpeed: 6,
   looksBehindWithin: 11,
   lookPause: 4,
   looksFor: 1.1,
@@ -840,13 +882,16 @@ export const LESSON = {
 
 export const DIAL_UP = {
   /* It hears this many times better than other robots. */
-  hearing: 2.6,
+  hearing: 1.9,
   screamTime: 1.3,
   listenTime: 3,
-  chaseSpeed: 5.4,
-  wanderSpeed: 1.2,
+  /* Faster than somebody who walks, and slower than somebody who runs. */
+  chaseSpeed: 2.6,
+  wanderSpeed: 0.8,
   reach: 0.95,
-  damage: 48,
+  damage: 36,
+  /* After it has hit the player. */
+  offlineFor: 3.6,
   robotDamage: 300,
   cooldown: 1.1,
 };
@@ -870,8 +915,6 @@ export const YESTERDAY = {
   bladeDamage: 32,
   shootingRange: 11,
   shotsPerBurst: 4,
-  dashSpeed: 13,
-  dashPause: 1.1,
 };
 export const ACCURACY_IS_BAD = 0.35;
 
@@ -892,7 +935,7 @@ export const MISSES_BEFORE_MOCKING = 4;
 export const HITS_BEFORE_PRAISE = 12;
 
 /* Chance of a tougher version of an ordinary robot. */
-export const OVERCLOCKED = { chancePerFloor: 0.04, health: 1.5, score: 2 };
+export const OVERCLOCKED = { chancePerFloor: 0.04, health: 1.5 };
 
 export const CAMERA = {
   range: 8,
@@ -908,7 +951,6 @@ export const CAMERA = {
   /* Robots this many steps away come running. */
   alarmSteps: 34,
   cooldown: 9,
-  score: 75,
 };
 
 export const NIGHT_SHIFT = {
@@ -920,25 +962,49 @@ export const NIGHT_SHIFT = {
   damage: 30,
   damagePerFloor: 4,
   /* Seconds before it comes back after touching the player, or after sudo. */
-  backAfterTouch: 25,
+  backAfterTouch: 70,
   backAfterSudo: 60,
   firstArrival: 30,
-  firstArrivalSpread: 25,
 };
 
 export const NEXUS = {
-  touchDamage: 30,
-  chargeDamage: 50,
-  chargeSpeed: 11,
-  ringDamage: 22,
-  sprayDamage: 18,
-  sitTime: 2.8,
-  sitCooldown: 14,
-  dazedTime: 2,
-  /* Damage multiplier while he sits or is dazed. */
-  helplessMultiplier: 1.5,
+  /* One on every side of the chamber. */
+  breakers: [
+    { x: 13.5, y: 1.08, angle: Math.PI / 2 },
+    { x: 25.92, y: 9.5, angle: Math.PI },
+    { x: 13.5, y: 18.92, angle: -Math.PI / 2 },
+    { x: 1.08, y: 9.5, angle: 0 },
+  ],
+  breakerLoudness: 11,
+  darkerEveryTime: 0.62,
+  /* How many times better he hears than others. */
+  hearing: 1.7,
+  hearsMoreEveryTime: 0.4,
+  /* From this loudness on he doesn't have to hear it twice. */
+  sureFrom: 5,
+  listenTime: 2.4,
+  crouchTime: 0.62,
+  chargeSpeed: 8.8,
+  longestCharge: 2.2,
+  turns: 2.6,
+  stepsPerSecond: 2.6,
+  changesGoalAfter: 9,
+  feelsWithin: 1.25,
+  bites: 1.15,
+  /* After a charge he goes after the scent, and this close he's sure. */
+  followsWithin: 7,
+  smellsWithin: 1.9,
+  sniffSpeed: 1.5,
+  wavers: 0.9,
+  sniffTime: 6.5,
+  damage: 38,
+  push: 9,
+  pause: 2.6,
+  chews: 1.9,
+  sitTime: 3.2,
+  sitCooldown: 22,
+  dazedTime: 2.4,
   mercyRange: 2.4,
-  spareBonus: 2500,
 };
 
 interface UpgradeConfig {
@@ -952,9 +1018,9 @@ export const UPGRADES: Record<UpgradeId, UpgradeConfig> = {
   bikeLight: { name: "Bike light", effect: "your flashlight lasts twice as long" },
   coffee: { name: "Night-shift coffee", effect: "40 more health" },
   staples: { name: "Industrial staples", effect: "every staple hits twice as hard" },
-  rebound: { name: "Rebound", effect: "the thrown blade hits twice as hard and returns faster" },
+  grip: { name: "Work gloves with grip", effect: "weapons come up faster and kick less" },
   vest: { name: "Laminated vest", effect: "you take a fifth less damage" },
-  legDay: { name: "Leg day", effect: "a third dash, and you jump higher" },
+  legDay: { name: "Leg day", effect: "you can run a third longer, and jump higher" },
   lightFingers: { name: "Light fingers", effect: "every locker holds something extra" },
 };
 
@@ -981,12 +1047,5 @@ export const ARENA = [
   "#######.............#######",
   "###########################",
 ];
-export const ARENA_CENTRE = { x: 13.5, y: 9.8 };
 export const ARENA_PLAYER_START = { x: 13.5, y: 17.5 };
 export const ARENA_NEXUS_START = { x: 13.5, y: 6.5 };
-export const ARENA_SUPPLY_POINTS = [
-  { x: 5, y: 10 },
-  { x: 22, y: 10 },
-  { x: 11.5, y: 4.5 },
-  { x: 11.5, y: 15.5 },
-];

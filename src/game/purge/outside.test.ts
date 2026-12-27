@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { createGame, updateGame } from "./game";
 import { isFreeFalling } from "./shaft";
 import { enterSpecialFloor } from "./specialFloors";
-import { addRobot, FRAME, hold } from "./testRoom";
+import { HANDS } from "./handlingConfig";
+import { addRobot, aimAndFire, FRAME, hold } from "./testRoom";
 import { TestPlayer } from "./testPlayer";
 import type { Game, GameEvent, SpecialFloor } from "./types";
 import { SHAFT } from "./specialConfig";
@@ -22,22 +23,14 @@ const happened = (game: Game, type: GameEvent["type"]) =>
 describe("the bridge", () => {
   it("holds until the player is halfway, then falls apart", () => {
     const game = enter("shaft");
-    hold(game, { forward: 1 }, 3.5);
+    hold(game, { forward: 1 }, 7);
     expect(game.shaft!.brokenAt).toBeNull();
     expect(game.player.isOnGround).toBe(true);
-    hold(game, { forward: 1 }, 4);
+    hold(game, { forward: 1 }, 10);
     expect(happened(game, "plateFalls")).toBe(true);
     expect(happened(game, "bridgeBreaks")).toBe(true);
     expect(isFreeFalling(game)).toBe(true);
     expect(game.status).toBe("playing");
-  });
-
-  it("can't be crossed with the hook either", () => {
-    const game = enter("shaft");
-    game.player.x = SHAFT.breaksAt - 1;
-    hold(game, { forward: 1 }, 0.5);
-    hold(game, { hook: true, forward: 1 }, 3);
-    expect(isFreeFalling(game)).toBe(true);
   });
 
   it("doesn't kill somebody who jumps off", () => {
@@ -81,7 +74,10 @@ describe("the fall", () => {
     drone.id = 1003;
     game.player.angle = 0;
     game.player.pitch = 0;
-    hold(game, { weapon: "stapler", attack: true }, 1.5);
+    game.player.weapons = ["cutter", "stapler"];
+    game.player.hands.loaded.staples = 6;
+    hold(game, { weapon: "stapler" }, HANDS.switchTime + 0.1);
+    aimAndFire(game);
     expect(drone.health).toBeLessThanOrEqual(0);
   });
 

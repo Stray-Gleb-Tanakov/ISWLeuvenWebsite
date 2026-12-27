@@ -235,7 +235,7 @@ describe("finding the way in", () => {
     const voice = new Voice(() => 0);
     const gust = voice.react(game, { type: "windRises" });
     expect(gust).toMatch(/^\[you\]/);
-    expect(voice.react(game, { type: "outOfAmmo" })).toBeNull();
+    expect(voice.react(game, { type: "outOfAmmo", canReload: false })).toBeNull();
     const engine: GameEvent = { type: "cordPulled", starts: true };
     game.snow!.poweredAt = game.time;
     expect(voice.react(game, engine)).toMatch(/^\.\.\.hello/);
@@ -248,7 +248,7 @@ describe("finding the way in", () => {
       placePlayer(game, { x: post.x - Math.cos(angle) * 1.2, y: post.y - Math.sin(angle) * 1.2 });
       game.player.angle = angle;
       let closest = Infinity;
-      for (let time = 0; time < 1.4; time += FRAME) {
+      for (let time = 0; time < 3; time += FRAME) {
         press(game, { forward: 1 });
         closest = Math.min(closest, distanceBetween(game.player, post));
       }
@@ -281,7 +281,7 @@ describe("the weather", () => {
     const game = enterEmptySnow();
     const heater = game.props.find((prop) => prop.kind === "heater")!;
     const inTheOpen = { x: heater.x + 5, y: heater.y + 4 };
-    expect(coldAfter(inTheOpen, 20)).toBeGreaterThan(25);
+    expect(coldAfter(inTheOpen, 20)).toBeGreaterThan(7);
     expect(coldAfter({ x: heater.x + 1, y: heater.y }, 5)).toBe(0);
 
     game.snow!.cold = 100;

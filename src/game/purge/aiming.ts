@@ -1,4 +1,4 @@
-/* What the player is aiming at. Used by the guns and by the hook. */
+/* What the player is aiming at. Used by the guns. */
 
 import { CAMERA, ROBOTS } from "./config";
 import { eyesOf } from "./player";
@@ -16,7 +16,7 @@ interface LinePosition {
 /* Where a point is compared to a line from the player's eyes. */
 function positionOnLine(game: Game, point: Point3, angle: number, slope: number): LinePosition {
   const eyes = eyesOf(game.player);
-  const place = placeSeenFrom(game.level.seam, eyes, point);
+  const place = placeSeenFrom(game.level, eyes, point);
   const offsetX = place.x - eyes.x;
   const offsetY = place.y - eyes.y;
   const along = offsetX * Math.cos(angle) + offsetY * Math.sin(angle);

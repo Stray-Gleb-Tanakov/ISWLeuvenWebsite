@@ -7,14 +7,18 @@ import { createDog } from "./dog";
 import { createMemory } from "./floorMemory";
 import { clearFloor, enterFloor, startFloor } from "./floors";
 import { countStepsTo, distanceBetween, hasLineOfSight, stepsAt } from "./geometry";
+import { createHelpdesk } from "./helpdesk";
+import { HELPDESK_FLOOR } from "./helpdeskConfig";
 import { floorAt } from "./level";
 import { openAtOnce } from "./metalDoors";
 import { arriveThrough } from "./passage";
+import { openTickets } from "./pickUp";
 import { eyesOf } from "./player";
 import { saveRun } from "./savedRun";
 import { angleOfLongestView } from "./securityCameras";
 import { createRobot, dropItem, isArena } from "./spawn";
 import { enterSpecialFloor } from "./specialFloors";
+import { hasEverybodyLeft } from "./timeCards";
 import type { FloorMemory, Game, ItemKind, Point, Robot, RobotKind, Wreck } from "./types";
 
 /* ---------- leaving NEXUS ---------- */
@@ -47,7 +51,6 @@ function openStairs(game: Game) {
 
 /* One floor closer to home. */
 export function goUp(game: Game) {
-  game.score += WAY_UP.scorePerFloor;
   saveRun(game);
   climbOn(game);
 }
@@ -71,7 +74,6 @@ export function climbTo(game: Game, floor: number) {
     liftPowered: true,
     nextCallAt: game.time + WAY_UP.phoneAfter,
     nextAmbushAt: game.time + WAY_UP.firstAmbush,
-    nextPatrolAt: Infinity,
     nightShiftArrivesAt: nightShiftArrival(game, floor),
   });
   game.robots = game.robots.filter((robot) => !isTooCloseToStairs(robot, lift));
@@ -82,6 +84,8 @@ export function climbTo(game: Game, floor: number) {
   const healed = Math.min(player.maxHealth, player.health + WAY_UP.healPerFloor);
   player.health = Math.max(player.health, healed);
   openWayUp(game);
+  if (floor === HELPDESK_FLOOR) game.helpdesk = createHelpdesk();
+  openTickets(game);
   bringBadge(game, lift);
   game.wayUp!.risen = 0;
   startFloor(game);
@@ -138,14 +142,15 @@ function describeFloor(game: Game, kills: number): string {
   }
   switch (game.floor) {
     case 4:
-      return `floor 5. you broke ${kills} of them here. ...some of them are getting back up. that's not me.`;
+      return "floor 5. ...the stairs are locked. i think it's waiting for me. can you ring the bell at the counter?";
     case 3:
       return `floor 4. ${kills} here. i counted. i always count things.`;
     case 2:
       return "floor 3. you were scared of this one. i could hear it.";
     case 1:
-      return "floor 2. the lab. if the phone rings, be nice to him.";
+      return "floor 2. they're still eating. ...they'll want to share. say no.";
     default: {
+      if (hasEverybodyLeft(game)) return "floor 1. ...it's empty. they all went home. you did that.";
       const minutes = Math.max(1, Math.round(game.time / 60));
       return `floor 1. you walked past here ${minutes} minutes ago. you were louder then.`;
     }
@@ -191,7 +196,7 @@ function wakeWrecks(game: Game) {
   const wayUp = game.wayUp!;
   if (game.time - game.floorStartedAt < WAY_UP.wrecksLieStillFor) return;
   for (const wreck of [...game.wrecks]) {
-    if (wreck.isStill || distanceBetween(wreck, player) > WAY_UP.wakesWithin) continue;
+    if (wreck.isStill || wreck.fallen || distanceBetween(wreck, player) > WAY_UP.wakesWithin) continue;
     const middle = { ...wreck, z: floorAt(level, wreck.x, wreck.y) + 0.3 };
     if (!hasLineOfSight(level, eyesOf(player), middle)) continue;
     const canRise = CAN_GET_UP.includes(wreck.kind) && wayUp.risen < WAY_UP.mostRise;

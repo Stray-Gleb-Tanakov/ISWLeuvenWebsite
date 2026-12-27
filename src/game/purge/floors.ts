@@ -6,24 +6,26 @@ import {
   CABLE,
   CAMERA,
   CHAN_DOORS,
+  DAY_SHIFT,
   FLOORS,
+  KNOCKING,
   LOCKED_ROOM_ITEMS,
   LOOSE_ITEMS,
   MICE_PER_PACK,
   NEXUS_FLOOR,
-  NIGHT_SHIFT,
   PHONE,
   PLAYER,
   TERMINAL,
   VENTS,
-  WAVES,
 } from "./config";
 import {
   countStepsFrom,
+  countStepsOfRobots,
   countStepsTo,
   createRandom,
   distanceBetween,
   hasLineOfSight,
+  shuffle,
   wallBeside,
 } from "./geometry";
 import {
@@ -33,40 +35,69 @@ import {
   isWalkingSurface,
   surfaceAt,
   tileAt,
+  type Surface,
 } from "./level";
+import { furnishCanteen, isCanteen } from "./canteen";
+import { CANTEEN_FLOOR, LUNCH } from "./canteenConfig";
+import { ruinCanteen } from "./canteenLook";
+import { generateCanteen } from "./canteenPlan";
 import { bringDogAlong } from "./dog";
+import { ICE } from "./iceConfig";
 import { bringInternAlong } from "./intern";
 import { createArena, generateLevel, type GeneratedLevel } from "./levelGenerator";
 import { holdMeeting, placeWhiteboard } from "./notes";
-import { eyesOf, maxDashes } from "./player";
+import { eyesOf } from "./player";
 import { createStory } from "./quietFloor";
 import { startRecording } from "./recording";
+import { COLLEAGUES } from "./colleagues";
+import { sendToWork } from "./dayShift";
+import { hangUpRadiators } from "./radiators";
+import { hangUpPunchClock } from "./timeCards";
+import { putInWindow } from "./windowBelow";
+import { wireUp } from "./wings";
+import { ruinFloor } from "./ruins";
+import { STOREY_FLOOR } from "./storeyConfig";
+import { storeyOf } from "./storeys";
+import { generateStoreys } from "./storeyPlan";
+import { hangUpSuit, wearSuit } from "./suit";
 import { addSnowDrifts } from "./snowDrifts";
 import { angleOfLongestView } from "./securityCameras";
 import { createRobot, dropItem } from "./spawn";
+import { hangUpValves } from "./valves";
 import { createVent } from "./vents";
 import type { TileArea } from "./voidRooms";
+import { placeClubThings } from "./clubThings";
+import { createRope } from "./rope";
+import { furnishHelpdesk, isReserved } from "./helpdesk";
+import { HELPDESK_FLOOR } from "./helpdeskConfig";
+import { generateHelpdesk } from "./helpdeskPlan";
+import { plantRoots } from "./root";
+import { placeBreakers } from "./nexus";
 import type { Game, ItemKind, LockerContent, Point, RobotKind } from "./types";
 
 const MAX_LEVEL_ATTEMPTS = 60;
+/* The first one is much older than the others, see ruins.ts. So is the second, see canteen.ts. */
+const OLD_FLOOR = 0;
 const ROOM_SIZE = 15;
 /* Better loot, for places that take some climbing. */
-const TREASURES: ItemKind[] = ["plate", "heal", "toner", "pings"];
+const TREASURES: ItemKind[] = ["plate", "heal", "staples"];
 
 interface Spot extends Point {
   /* Steps to the player's start. */
   steps: number;
 }
 
+/* On the others there's nobody who can read. */
+const HAS_MEETINGS = [ICE.floor, STOREY_FLOOR];
+
 export function enterFloor(game: Game, floor: number) {
   clearFloor(game, floor);
   const isArena = floor === NEXUS_FLOOR;
   game.nextAmbushAt = game.time + VENTS.firstAmbush;
-  game.nextPatrolAt = isArena ? Infinity : game.time + WAVES.firstPatrol;
   if (isArena) {
     setUpArena(game);
   } else {
-    if (floor > 0) holdMeeting(game);
+    if (HAS_MEETINGS.includes(floor)) holdMeeting(game);
     setUpFloor(game);
     placeWhiteboard(game);
     game.recording = startRecording(game);
@@ -98,7 +129,6 @@ export function clearFloor(game: Game, floor: number) {
     openTerminal: null,
     deal: null,
     chanMovesDoorAt: game.time + CHAN_DOORS.first,
-    blade: null,
     fusesFound: 0,
     fusesNeeded: 0,
     liftPowered: false,
@@ -110,6 +140,19 @@ export function clearFloor(game: Game, floor: number) {
     lightsUntil: 0,
     special: null,
     passage: null,
+    wiring: null,
+    knocking: null,
+    hiding: null,
+    grab: null,
+    wrapped: null,
+    stuckToIce: null,
+    iceArrivesAt: Infinity,
+    ride: null,
+    riderHintAt: null,
+    riderHints: 0,
+    pulledFor: 0,
+    dressing: null,
+    liftRefusedAt: null,
     morning: null,
     heap: null,
     vault: null,
@@ -121,14 +164,16 @@ export function clearFloor(game: Game, floor: number) {
     story: createStory([]),
     isRepeatedLevel: false,
     isFalling: false,
+    rope: createRope(),
+    helpdesk: null,
     floorStartedAt: game.time,
     draught: 0,
   });
-  game.style.boredSince = game.time;
 
   const { player } = game;
-  Object.assign(player, { speedX: 0, speedY: 0, speedZ: 0, dashTime: 0, pitch: 0, hook: null, size: 1 });
-  player.dashesLeft = maxDashes(player);
+  Object.assign(player, { speedX: 0, speedY: 0, speedZ: 0, pitch: 0, size: 1 });
+  /* It hangs at the lift of the second floor, and nobody gets any further without it. */
+  if (floor > CANTEEN_FLOOR || game.wayUp) wearSuit(player);
   player.sudoReady = true;
   player.sitCooldown = 0;
   player.torchOn = true;
@@ -141,7 +186,7 @@ export function startFloor(game: Game) {
   player.z = floorAt(level, player.x, player.y);
   player.isOnGround = true;
   game.lastSafePlace = { x: player.x, y: player.y, z: player.z };
-  game.stepsToPlayer = countStepsTo(level, player);
+  game.stepsToPlayer = countStepsOfRobots(level, player);
   game.stepsUpdatedAt = game.time;
   bringInternAlong(game);
   bringDogAlong(game);
@@ -152,24 +197,25 @@ function setUpArena(game: Game) {
   game.level = createArena();
   game.exit = { x: -1, y: -1 };
   game.nightShiftArrivesAt = Infinity;
-  game.nextSupplyAt = game.time + 4;
   Object.assign(player, ARENA_PLAYER_START, { angle: -Math.PI / 2 });
   game.entrance = { ...ARENA_PLAYER_START };
-  player.ammo.staples = Math.max(player.ammo.staples, 40);
-  if (player.weapons.includes("shredder")) {
-    player.ammo.toner = Math.max(player.ammo.toner, 8);
-  }
 
   const nexus = createRobot(game, "nexus", ARENA_NEXUS_START, "hunting");
-  nexus.actionTime = 2.2;
+  nexus.awareness = "patrol";
   game.robots.push(nexus);
+  placeBreakers(game);
+  for (const x of [5, 22]) dropItem(game, "heal", { x, y: 10 });
 }
 
 function setUpFloor(game: Game) {
   chooseLevelSeed(game);
   /* So everything is in the same place when a day repeats, whatever the player did on the floors before. */
   game.random = createRandom(game.levelSeed * 31 + game.floor);
-  const { level, start, exit, treasures, fans, sealedRoom } = findGoodLevel(game);
+  const generated = findGoodLevel(game);
+  const { level, start, exit, treasures, fans, sealedRoom, props } = generated;
+  if (game.floor === OLD_FLOOR) ruinFloor(generated, props, game.levelSeed);
+  if (isCanteen(game.floor)) ruinCanteen(generated, game.levelSeed);
+  game.props = props;
   const { player } = game;
   game.level = level;
   game.exit = exit;
@@ -177,9 +223,13 @@ function setUpFloor(game: Game) {
   game.entrance = start;
   Object.assign(player, start, { z: floorAt(level, start.x, start.y) });
 
+  /* Before anything else, so that nothing stands on a bench. */
+  if (game.floor === HELPDESK_FLOOR) furnishHelpdesk(game);
   const spots = new SpotPicker(game);
   if (sealedRoom) fillSealedRoom(game, sealedRoom);
-  placeFuses(game, spots);
+  /* On the first floor they are in the fuse boxes. On the second somebody has eaten them. */
+  const hasOwnFuses = game.floor === OLD_FLOOR || isCanteen(game.floor) || game.floor === HELPDESK_FLOOR;
+  if (!hasOwnFuses) placeFuses(game, spots);
   placeLockers(game, spots);
   placeItems(game, spots, treasures);
   placeCameras(game, spots);
@@ -188,11 +238,44 @@ function setUpFloor(game: Game) {
   placeTerminals(game, spots);
   placePhones(game, spots);
   placeRobots(game, spots);
+  if (game.floor === OLD_FLOOR) finishOldFloor(game, generated);
+  if (game.floor === ICE.floor) {
+    /* The same here. It's hard enough without wind. */
+    game.fansOffUntil = Infinity;
+    hangUpValves(game);
+    game.iceArrivesAt = game.time + ICE.arrivesAfter;
+  }
+  if (game.floor === STOREY_FLOOR) plantRoots(game);
+  if (isCanteen(game.floor)) {
+    hangUpSuit(game);
+    furnishCanteen(game, generated);
+  }
+  placeClubThings(game);
 
   player.angle = angleOfLongestView(game, eyesOf(player));
-  const isFirstFloor = game.floor === 0;
-  const delay = NIGHT_SHIFT.firstArrival + game.random() * NIGHT_SHIFT.firstArrivalSpread;
-  game.nightShiftArrivesAt = isFirstFloor ? Infinity : game.time + delay;
+  /* He only comes when he's sent for. See takeFuse in player.ts. */
+  game.nightShiftArrivesAt = Infinity;
+}
+
+/* Everything that hangs on a wall down there, and everybody who works there. */
+function finishOldFloor(game: Game, { sealedRoom, rooms }: GeneratedLevel) {
+  hangUpPunchClock(game);
+  const [{ x, y, width, height }] = rooms;
+  wireUp(game, sealedRoom, { left: x, top: y, right: x + width, bottom: y + height });
+  hangUpRadiators(game);
+  /* Nothing has turned there for years, and without the suit nobody survives being blown off a bridge. */
+  game.fansOffUntil = Infinity;
+  putInWindow(game, sealedRoom);
+  game.shift = giveNames(game);
+  game.knocking = { left: 0, nextAt: game.time + KNOCKING.first, isAnswer: false };
+}
+
+/* Nobody is there twice. Returns the numbers of everybody. */
+function giveNames({ robots, random }: Game): number[] {
+  const numbers = shuffle(COLLEAGUES.map((_, index) => index), random);
+  const shift = robots.filter(({ kind }) => kind === "dayshift");
+  for (const robot of shift) if (!robot.isAtWindow) robot.look = numbers.pop() ?? 0;
+  return shift.map(({ look }) => look);
 }
 
 /* On the floor where the last run ended, everything looks the same as back then. */
@@ -207,10 +290,18 @@ function chooseLevelSeed(game: Game) {
 function findGoodLevel(game: Game): GeneratedLevel {
   for (let attempt = 0; attempt < MAX_LEVEL_ATTEMPTS; attempt++) {
     const seed = game.levelSeed + game.floor * 7919 + attempt * 104729;
-    const generated = generateLevel(seed, FLOORS[game.floor].voidWidth);
+    const generated = generateFor(game.floor, seed);
     if (isGoodLevel(generated)) return generated;
   }
   throw new Error("no level with a route to everywhere");
+}
+
+/* Two of the floors have a plan of their own. */
+function generateFor(floor: number, seed: number): GeneratedLevel {
+  if (isCanteen(floor)) return generateCanteen(seed);
+  if (floor === STOREY_FLOOR) return generateStoreys(seed);
+  if (floor === HELPDESK_FLOOR) return generateHelpdesk();
+  return generateLevel(seed, FLOORS[floor].voidWidth, floor === OLD_FLOOR);
 }
 
 /* With every metal door open, everything can be reached. With the doors as they are, everything
@@ -250,18 +341,22 @@ function isInArea({ left, top, right, bottom }: TileArea, { x, y }: Point): bool
   return isBesideX && isBesideY;
 }
 
+const NOT_A_PLACE: Surface[] = ["lift", "fan", "hole", "cabin", "furniture"];
+
 /* Hands out random free tiles that can be walked to, never the same one twice. */
 class SpotPicker {
   private spots: Spot[] = [];
 
-  constructor({ level, exit, player, random }: Game) {
+  constructor(game: Game) {
+    const { level, exit, player, random } = game;
     const steps = countStepsTo(level, player);
     for (let y = 0; y < level.height; y++) {
       for (let x = 0; x < level.width; x++) {
         const tileSteps = steps[y * level.width + x];
         const isExit = x === exit.x && y === exit.y;
         const surface = surfaceAt(level, x, y);
-        if (isExit || tileSteps < 0 || surface === "lift" || surface === "fan") continue;
+        const isNoPlace = NOT_A_PLACE.includes(surface);
+        if (isExit || tileSteps < 0 || isNoPlace || isReserved(game, { x, y })) continue;
         this.spots.push({ x: x + 0.5, y: y + 0.5, steps: tileSteps });
       }
     }
@@ -297,7 +392,8 @@ function canReturnFrom(game: Game, spot: Point): boolean {
 function placeFuses(game: Game, spots: SpotPicker) {
   const usedRooms = new Set<string>();
   game.fusesNeeded = FLOORS[game.floor].fuses;
-  const alreadyPlaced = game.items.filter((item) => item.kind === "fuse").length;
+  const inHands = game.props.filter(({ kind }) => kind === "rider").length;
+  const alreadyPlaced = game.items.filter((item) => item.kind === "fuse").length + inHands;
   for (let count = alreadyPlaced; count < game.fusesNeeded; count++) {
     const isInNewRoom = (spot: Spot) => spot.steps > 24 && !usedRooms.has(roomOf(spot));
     const spot =
@@ -310,8 +406,8 @@ function placeFuses(game: Game, spots: SpotPicker) {
 }
 
 /* One of the fuses, some good loot, and somebody who has been waiting in there. */
-const SEALED_ITEMS: ItemKind[] = ["fuse", "plate", "heal", "pings"];
-const SEALED_ROBOTS: RobotKind[] = ["walker", "walker", "crawler"];
+const SEALED_ITEMS: ItemKind[] = ["plate", "heal", "staples", "battery"];
+const SEALED_ROBOTS: RobotKind[] = ["dayshift"];
 
 function fillSealedRoom(game: Game, { left, top, right, bottom }: TileArea) {
   const { level, random } = game;
@@ -324,6 +420,8 @@ function fillSealedRoom(game: Game, { left, top, right, bottom }: TileArea) {
   }
   const takeSpot = () => spots.splice(Math.floor(random() * spots.length), 1)[0];
   for (const kind of SEALED_ITEMS) dropItem(game, kind, takeSpot());
+  /* On the first floor they are in the fuse boxes. */
+  if (game.floor !== OLD_FLOOR) dropItem(game, "fuse", takeSpot());
   for (const kind of SEALED_ROBOTS) {
     game.robots.push(createRobot(game, kind, takeSpot(), "asleep"));
   }
@@ -359,28 +457,44 @@ function pickLockerContent(game: Game, index: number): LockerContent {
   const isFirstLocker = index === 0;
   if (index === 1 && !game.hasMetIntern) return "intern";
   if (index === 2 && game.floor === 0 && game.isNewHere) return "jacket";
-  /* The two big guns are always in the first locker of floors 1 and 2. */
-  if (isFirstLocker && game.floor === 0) return "toner";
-  if (isFirstLocker && game.floor === 1) return "pings";
+  /* On the first two floors there is hardly anything to fight with. The big guns are always in the same lockers
+     of the third. The shredder can also be found in somebody's belly. */
+  /* Without a staple nobody stops a shredder, so the first one is close to where the player starts. */
+  if (isFirstLocker && isCanteen(game.floor)) return "staples";
+  if (isFirstLocker && game.floor === CANTEEN_FLOOR + 1) return "toner";
+  if (index === 2 && game.floor === CANTEEN_FLOOR + 1) return "pings";
+  if (game.floor <= CANTEEN_FLOOR) return pickPoorContent(game);
 
-  const isDeeper = game.floor > 0;
   const roll = game.random();
-  if (roll < 0.28) return "heal";
+  if (roll < 0.3) return "heal";
   if (roll < 0.52) return "staples";
-  if (roll < 0.68) return "toner";
-  if (roll < 0.76 && isDeeper) return "pings";
-  if (roll < 0.86) return "plate";
-  if (roll < 0.94 && isDeeper) return "sweeper";
+  if (roll < 0.62) return "toner";
+  if (roll < 0.66) return "pings";
+  if (roll < 0.78) return "plate";
+  if (roll < 0.88) return "sweeper";
   return "nothing";
 }
 
+function pickPoorContent(game: Game): LockerContent {
+  const roll = game.random();
+  if (roll < 0.3) return "heal";
+  if (roll < 0.5) return "staples";
+  if (roll < 0.68) return "battery";
+  return roll < 0.76 ? "plate" : "nothing";
+}
+
 function placeItems(game: Game, spots: SpotPicker, treasures: Point[]) {
-  for (const kind of [...LOOSE_ITEMS, ...LOCKED_ROOM_ITEMS]) {
+  const { looseItems } = FLOORS[game.floor];
+  for (const kind of looseItems ?? [...LOOSE_ITEMS, ...LOCKED_ROOM_ITEMS]) {
     const spot = spots.take(({ steps }) => steps > 6);
     if (spot) dropItem(game, kind, spot);
   }
+  /* Somebody left a stapler next to the cake. */
+  const cake = game.props.find(({ kind }) => kind === "oldCake");
+  if (cake) dropItem(game, "staples", { x: cake.x - 0.34, y: cake.y + 0.5 });
   for (const { x, y } of treasures) {
-    const kind = TREASURES[Math.floor(game.random() * TREASURES.length)];
+    const kinds = TREASURES;
+    const kind = kinds[Math.floor(game.random() * kinds.length)];
     dropItem(game, kind, { x: x + 0.5, y: y + 0.5 });
   }
 }
@@ -473,9 +587,20 @@ function placePhones(game: Game, spots: SpotPicker) {
 function isSpotFor(game: Game, kind: RobotKind, spot: Point): boolean {
   const surface = surfaceAt(game.level, spot.x, spot.y);
   if (kind === "walker" || kind === "vending") return isAgainstWall(game, spot);
+  /* Not on the tables. */
+  if (kind === "lunch") return surface === "ground";
+  /* It sits at the very bottom and listens to who falls down. */
+  if (kind === "dialup" && game.level.storeys) return storeyOf(game.level, spot) === 0;
   /* High up, where it can see the whole room. */
   if (kind === "projector") return surface === "platform" || surface === "crate";
   return true;
+}
+
+/* One of them is enough at a time. */
+function isApart({ robots }: Game, kind: RobotKind, spot: Point): boolean {
+  const apart = kind === "lunch" ? LUNCH.apart : DAY_SHIFT.apart;
+  if (kind !== "dayshift" && kind !== "lunch") return true;
+  return robots.every((robot) => robot.kind !== kind || distanceBetween(robot, spot) > apart);
 }
 
 /* Out of sight of the start. Walkers stand against a wall, like any other server rack. */
@@ -486,7 +611,7 @@ function placeRobots(game: Game, spots: SpotPicker) {
     for (let index = 0; index < count; index++) {
       const spot = spots.take((candidate) => {
         if (candidate.steps <= 9) return false;
-        if (!isSpotFor(game, kind, candidate)) return false;
+        if (!isSpotFor(game, kind, candidate) || !isApart(game, kind, candidate)) return false;
         const z = floorAt(game.level, candidate.x, candidate.y) + 0.5;
         return !hasLineOfSight(game.level, { ...candidate, z }, eyes);
       });
@@ -496,7 +621,11 @@ function placeRobots(game: Game, spots: SpotPicker) {
         const offset = amount > 1 ? (member % 2) * 0.4 - 0.2 : 0;
         const otherOffset = amount > 1 ? Math.floor(member / 2) * 0.4 - 0.2 : 0;
         const position = { x: spot.x + offset, y: spot.y + otherOffset };
-        game.robots.push(createRobot(game, kind, position));
+        const robot = createRobot(game, kind, position);
+        if (kind === "dayshift") sendToWork(game, robot);
+        /* These never sleep. */
+        if (kind === "lunch") robot.awareness = "patrol";
+        game.robots.push(robot);
       }
     }
   }

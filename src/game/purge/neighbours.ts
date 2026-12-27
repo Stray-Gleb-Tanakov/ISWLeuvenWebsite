@@ -2,6 +2,9 @@
    voices. All of them are kind. Some come back in the endings, so what they say has to fit those
    (novella.txt and the others).
 
+   Almost nobody opens. It's the middle of the night, there are robots on the stairs, and they're afraid. Who does
+   open, and when, is in hosts.ts.
+
    A script runs by itself from line to line, once somebody has knocked. The commands in it:
    [waits]   nothing more happens until the next knock
    [opens]   the door opens
@@ -9,6 +12,7 @@
    [clue]    they know something about the key to the basement
    [light]   they switch off the light and go to bed
    [cups]    somebody puts two cups on a table
+   [key]     a key comes out under the door
    [nobody]  nobody lives there
    [robots]  something else does */
 
@@ -81,6 +85,19 @@ export const TALKERS: Record<string, string[]> = {
     "nobody remembers whose. so we made a cake, just in case.",
   ],
   bus: ["did you see a bus out there? line 2?", "it's a bit late. only since 2019."],
+  latch: [
+    "i can't open. the chain's on, and i'm not taking it off.",
+    "it's nothing against you. you sound nice.",
+  ],
+  before: ["the last one who knocked said they were cold too.", "...i'm sorry. i really am."],
+  whisper: ["not so loud. they come up when it's loud."],
+  gloves: [
+    "somebody left their gloves on the stairs. weeks ago. i took them in.",
+    "they're on my radiator. they're warm. if you see them, tell them that.",
+  ],
+  halfOpen: ["i've got my hand on the lock. i have. give me a moment.", "...no. i'm sorry. i can't."],
+  shoes: ["it's open! ...no. wait. it isn't. i thought you were somebody else."],
+  bread: ["did you bring the bread? ...then who are you?"],
   window: [
     "i saw you from the window. you were standing in the snow for ages.",
     "were you counting the lights? i do that too.",
@@ -95,39 +112,45 @@ export const WRONG_DOOR = [
 
 /* They let the player in. The first line is through the door, the rest comes from the next room. */
 export const HOSTS: Record<string, string[]> = {
+  /* Always the first one. */
+  saw: [
+    "wait. ...it's you, isn't it. i saw you going from door to door.",
+    "we all did. everybody stood at the window, and nobody opened.",
+    "sit down. i'm sorry it took me so long.",
+  ],
   cat: [
     "come in. quick, or the cat gets out.",
     "sit by the radiator. don't mind the cat.",
     "...there's no cat. there used to be.",
-  ],
-  shoes: [
-    "it's open. shoes off.",
-    "...okay. leave them on.",
-    "take whatever you want. i'm never hungry at this hour.",
-  ],
-  chairs: [
-    "come in, come in. you're letting the stairs in.",
-    "take the chair that doesn't wobble.",
-    "...they both wobble.",
   ],
   daughter: [
     "it's open! ...oh. i thought you were my daughter.",
     "sit down anyway. you're cold.",
     "she'll come. she said before new year.",
   ],
-  bread: ["finally. did you bring the bread?", "no bread. okay. sit down anyway, it's warm in here."],
+  chairs: [
+    "come in, come in. you're letting the stairs in.",
+    "take the chair that doesn't wobble.",
+    "...they both wobble.",
+  ],
 };
-/* On the second floor of the player's own house. Somebody there is always making soup. */
-export const SOUP = ["who is it? it's open, it's open. where's your HAT.", "there's soup. eat. you're blue."];
+
+/* On the second floor of the player's own house. It smells of soup on the stairs, and the light stays on. */
+export const SOUP_SCRIPT = [
+  "who is it? ...no. no, it's late. i don't open when it's dark.",
+  "that's only soup, what you're smelling. go home. where's your HAT.",
+  "[clue]",
+];
 
 export const CARETAKER_SCRIPT = [
   "nobody's home.",
   "[waits]",
   "...fine. it's about the basement, isn't it. it's always about the basement.",
-  "[opens]",
-  "[inside]",
-  "it's on the table. bring it back. nobody ever brings it back.",
+  "[key]",
+  "there. bring it back. nobody ever brings it back.",
+  "[light]",
 ];
+
 /* The third floor of the player's own house. It doesn't open. */
 export const HOME_SCRIPT = [
   "[cups]",

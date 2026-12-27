@@ -30,9 +30,9 @@ function recordRun(seed: number, seconds = 25): { game: Game; yesterday: Yesterd
 
 describe("Yesterday's You", () => {
   it("remembers where the player walked and what they did", () => {
-    const { game, yesterday } = recordRun(12);
+    const { game, yesterday } = recordRun(12, 60);
     const { steps } = yesterday;
-    expect(steps.length).toBeCloseTo(25 / RECORDING.interval, -1);
+    expect(steps.length).toBeCloseTo(60 / RECORDING.interval, -1);
     expect(distanceBetween(steps[steps.length - 1], game.player)).toBeLessThan(1.5);
     expect(steps.some((step) => step.actions & ACTIONS.attack)).toBe(true);
   });
@@ -42,7 +42,6 @@ describe("Yesterday's You", () => {
     const game = createGame(999, 0, "curious", yesterday);
     expect(game.level.tiles).toEqual(first.level.tiles);
     game.robots = [];
-    game.nextPatrolAt = Infinity;
     game.nextAmbushAt = Infinity;
     game.player.health = 1_000_000;
 
@@ -115,7 +114,7 @@ describe("Dial-Up", () => {
     expect(game.events).toContainEqual(expect.objectContaining({ type: "dialUpScreams" }));
     hold(game, {}, DIAL_UP.screamTime - 0.2);
     expect(dialUp.x).toBeCloseTo(9.5, 1);
-    hold(game, {}, 2.2);
+    hold(game, {}, 3.2);
     expect(distanceBetween(dialUp, { x: 16.5, y: 8.5 })).toBeLessThan(1);
     hold(game, {}, DIAL_UP.listenTime + 0.2);
     expect(dialUp.awareness).toBe("patrol");

@@ -5,10 +5,11 @@ import { CABLE, FAN, VOID } from "./config";
 import { damagePlayer, damageRobot, destroyRobot, pushPlayer, removeNightShift } from "./damage";
 import { angleTo, distanceBetween, moveAtAngle } from "./geometry";
 import { catchPlayer } from "./dayOff";
-import { floorAt, isVoid, type Fan, type SideFan, type UpFan } from "./level";
+import { catchWithRope } from "./rope";
+import { floorAt, isWalkingSurface, surfaceAt, type Fan, type SideFan, type UpFan } from "./level";
 import { bodyOf } from "./player";
 import { moveRobot } from "./robotBody";
-import type { Cable, Game, Point, Robot } from "./types";
+import type { Cable, Game, Point, Robot, RobotKind } from "./types";
 
 export function updateHazards(game: Game, seconds: number) {
   for (const cable of game.cables) updateCable(game, cable);
@@ -49,6 +50,8 @@ function updateCable(game: Game, cable: Cable) {
 }
 
 const PLAYER_ID = 0;
+/* The Night Shift, and a wall of ice. */
+const CANT_BE_HURT: RobotKind[] = ["night", "ice"];
 
 function shockEverythingNear(game: Game, cable: Cable) {
   const { player, level } = game;
@@ -57,13 +60,13 @@ function shockEverythingNear(game: Game, cable: Cable) {
   const isTouching = (target: Point & { z: number }) =>
     distanceBetween(cable, target) < CABLE.radius && target.z < floor + CABLE.height;
 
-  if (isTouching(player) && !cable.alreadyHit.includes(PLAYER_ID) && player.dashTime <= 0) {
+  if (isTouching(player) && !cable.alreadyHit.includes(PLAYER_ID)) {
     cable.alreadyHit.push(PLAYER_ID);
     damagePlayer(game, CABLE.damage, cable, "a loose cable");
     pushPlayer(game, angleTo(cable, player), 5);
   }
   for (const robot of [...game.robots]) {
-    /* Robots on patrol know where the cables are. Robots in a hurry forget. */
+    /* Robots that take their time know where the cables are. Robots in a hurry forget. */
     const canBeShocked = robot.awareness === "hunting" && robot.health > 0;
     if (!canBeShocked || cable.alreadyHit.includes(robot.id) || !isTouching(robot)) continue;
     cable.alreadyHit.push(robot.id);
@@ -103,7 +106,7 @@ function updateVentilator(game: Game, fan: SideFan, seconds: number) {
   }
   for (const robot of game.robots) {
     const isAffected = isInArea(fan, robot) && isAtHeightOf(fan, robot.z);
-    if (isAffected && robot.kind !== "night") {
+    if (isAffected && !CANT_BE_HURT.includes(robot.kind)) {
       moveRobot(game, robot, fan.angle, FAN.robotWindSpeed * seconds);
     }
   }
@@ -123,7 +126,7 @@ function chopEverythingNear(game: Game, fan: SideFan) {
     pushPlayer(game, angleTo(fan.machine, game.player), 12);
   }
   for (const robot of [...game.robots]) {
-    if (robot.health > 0 && robot.kind !== "night" && isTouching(robot)) {
+    if (robot.health > 0 && !CANT_BE_HURT.includes(robot.kind) && isTouching(robot)) {
       destroyRobot(game, robot, "fan");
     }
   }
@@ -131,19 +134,23 @@ function chopEverythingNear(game: Game, fan: SideFan) {
 
 /* ---------- the void ---------- */
 
-/* More than anybody has. The player has a hook for this. */
+/* More than anybody has. */
 const FALL_DAMAGE = 100_000;
 
 function dropIntoVoid(game: Game) {
   const { player } = game;
   /* Down there is something else than the end. */
   if (game.shaft) return;
-  if (player.isOnGround && !isVoid(game.level, player.x, player.y)) {
+  /* Not on top of a pillar in the middle of nowhere. */
+  const isOnTheWay = isWalkingSurface(surfaceAt(game.level, player.x, player.y));
+  if (player.isOnGround && isOnTheWay) {
     game.lastSafePlace = { x: player.x, y: player.y, z: player.z };
   }
-  const isFalling = player.z < VOID.panicHeight && player.speedZ < 0;
+  /* Walking down into a pit doesn't count. */
+  const isOverVoid = floorAt(game.level, player.x, player.y) < VOID.deathHeight;
+  const isFalling = isOverVoid && player.z < VOID.panicHeight && player.speedZ < 0;
   if (isFalling && !game.isFalling) game.events.push({ type: "playerFalls" });
-  game.isFalling = isFalling;
+  game.isFalling = isFalling && !catchWithRope(game);
   if (player.z < VOID.deathHeight) dropPlayer(game);
 
   for (const robot of [...game.robots]) {
@@ -154,7 +161,6 @@ function dropIntoVoid(game: Game) {
 function dropPlayer(game: Game) {
   const { player } = game;
   if (catchPlayer(game)) return;
-  player.dashTime = 0;
   damagePlayer(game, FALL_DAMAGE, player, "the void");
   if (game.status !== "playing") return;
   /* Only happens in tests, where the player can't die. */

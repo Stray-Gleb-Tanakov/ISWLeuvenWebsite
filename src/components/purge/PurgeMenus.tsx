@@ -1,15 +1,19 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import PhotosensitivityWarning from "@/components/PhotosensitivityWarning";
+import { ACHIEVEMENT_IDS, ACHIEVEMENTS, type AchievementId } from "@/game/purge/achievements";
 import { UPGRADES } from "@/game/purge/config";
 import { KEYS } from "@/game/purge/controls";
 import type { DayOffChoice } from "@/game/purge/dayOff";
+import { describeRun } from "@/game/purge/diary";
 import { houseOf } from "@/game/purge/flats";
+import { formatTime } from "@/game/purge/formatTime";
 import { visitedFlat } from "@/game/purge/indoors";
 import { HELPLINES, STORIES, STORY_TITLES, type Story } from "@/game/purge/novella";
 import type { Place } from "@/game/purge/savedRun";
 import type { Game, SpecialFloor, UpgradeId } from "@/game/purge/types";
-import { formatTime } from "./PurgeHud";
+import CopyDiary from "./CopyDiary";
 import { MOUSE_SPEED, type BestRun } from "./storage";
+import { useShrinkToFit } from "./use-shrink-to-fit";
 
 const PRIMARY_BUTTON =
   "border border-primary px-4 py-2 text-primary hover:bg-primary hover:text-primary-foreground";
@@ -42,13 +46,19 @@ export const Settings = ({ mouseSpeed, onMouseSpeed, muted, onToggleSound }: Set
   </div>
 );
 
-const Overlay = ({ children }: { children: ReactNode }) => (
-  <div className="game-log-scroll fixed inset-0 bg-black/80 overflow-y-auto">
-    <div className="min-h-full flex flex-col items-center justify-center gap-4 text-center p-6">
-      {children}
+const Overlay = ({ children }: { children: ReactNode }) => {
+  const contentRef = useShrinkToFit<HTMLDivElement>();
+  return (
+    <div className="game-log-scroll fixed inset-0 bg-black/80 overflow-y-auto">
+      <div
+        ref={contentRef}
+        className="min-h-full flex flex-col items-center justify-center gap-4 text-center p-6"
+      >
+        {children}
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 /* The special floors have no number. */
 const PLACE_NAMES: Record<SpecialFloor, string> = {
@@ -111,6 +121,9 @@ interface TitleMenuProps {
   dayOff: DayOffChoice | null;
   onDayOffChange: (everybodyDies: boolean) => void;
   found: Story[];
+  achievements: AchievementId[];
+  /* Of the last run. */
+  diary: string | null;
   keyLabel: (code: string) => string;
   settings: ReactNode;
   onStart: () => void;
@@ -121,27 +134,31 @@ interface TitleMenuProps {
 
 export const TitleMenu = (props: TitleMenuProps) => {
   const { best, saved, found, keyLabel, settings, onStart, onCarryOn, onIntro, onExit } = props;
-  const { dayOff, onDayOffChange } = props;
+  const { dayOff, onDayOffChange, achievements, diary } = props;
+  const contentRef = useShrinkToFit<HTMLDivElement>();
   const walkKeys = [KEYS.forward, KEYS.left, KEYS.back, KEYS.right].map(keyLabel).join("");
   const controls = [
-    [walkKeys, "run"],
+    [walkKeys, "walk"],
     ["mouse", "look around, up and down too"],
     ["space", "jump. onto tables, crates, whatever"],
-    ["shift", "dash, also in the air. nothing can hit you while you do"],
+    ["shift", "run, until you're out of breath. everybody hears it"],
     [keyLabel(KEYS.crouch), "hold to sneak. on a snowy slope: slide"],
-    ["left click", "attack (or enter)"],
-    ["right click", `ethernet hook, hold it (or ${keyLabel(KEYS.hook)}). also grabs robots`],
-    [keyLabel(KEYS.throwBlade), "throw the blade. it comes back"],
-    [keyLabel(KEYS.torch), "flashlight. the battery runs out, and they see it too"],
-    [keyLabel(KEYS.use), "open lockers, type on terminals, answer phones"],
+    ["left click", "swing, or fire what you have lifted (or enter)"],
+    ["right click", `hold to lift the weapon (or ${keyLabel(KEYS.raise)}). keep it still before you fire`],
+    [keyLabel(KEYS.reload), "reload. it takes a while"],
+    [keyLabel(KEYS.torch), "flashlight. they can see it too"],
+    [keyLabel(KEYS.use), "use things, hide in lockers. hold: pull a battery"],
     ["1-4 / wheel", "weapons"],
-    [keyLabel(KEYS.sudo), "sudo rm -rf. once per floor"],
+    [keyLabel(KEYS.sudo), "sudo stop. once per floor, everything stands still"],
     ["tab", "map"],
   ];
 
   return (
     <div className="game-log-scroll fixed inset-0 bg-black/70 overflow-y-auto">
-      <div className="min-h-full flex flex-col justify-center gap-3 px-[5%] py-3 max-w-5xl mx-auto">
+      <div
+        ref={contentRef}
+        className="min-h-full flex flex-col justify-center gap-3 px-[5%] py-3 max-w-6xl mx-auto"
+      >
         <div>
           <h1 className="text-4xl md:text-6xl font-bold text-primary">LEGALLY DISTINCT.exe</h1>
           <p className="mt-2 w-fit border border-amber-400 px-2 text-sm font-bold text-amber-300">
@@ -152,8 +169,8 @@ export const TitleMenu = (props: TitleMenuProps) => {
             our lawyer. (We don't have a lawyer.)
           </p>
           <p className="text-foreground mt-2">
-            The power is out and the robots still do their rounds. Find the fuses, get the lift
-            running, go down. Don't look down. Kill things in creative ways, she likes that.
+            The power is out and the robots are still at work. Nobody ever told them it's five
+            o'clock. Find the fuses, get the lift running, go down. Don't look down.
           </p>
           <p className="text-pink-300 text-sm mt-1">
             [ISW-Chan] if one hasn't seen you yet, one good swing is enough. so be quiet.
@@ -189,11 +206,18 @@ export const TitleMenu = (props: TitleMenuProps) => {
           {settings}
           {best && (
             <p className="text-xs text-muted-foreground">
-              your best: {best.score.toLocaleString("en")} ·{" "}
-              {best.won ? "finished" : `floor ${best.floor + 1}`} · {formatTime(best.seconds)}
+              the furthest you got: {placeOf(best)} · {formatTime(best.seconds)}
             </p>
           )}
           {found.length > 0 && <FoundEndings found={found} />}
+          {achievements.length > 0 && <Achievements ids={achievements} />}
+          {diary && (
+            <CopyDiary
+              text={diary}
+              label="copy the diary of your last run"
+              className="w-fit text-xs text-muted-foreground underline hover:text-primary"
+            />
+          )}
         </div>
       </div>
     </div>
@@ -205,6 +229,13 @@ const FoundEndings = ({ found }: { found: Story[] }) => (
   <p className="text-xs text-muted-foreground">
     endings, {found.length} of {STORIES.length}:{" "}
     {STORIES.map((ending) => (found.includes(ending) ? STORY_TITLES[ending] : "???")).join(" · ")}
+  </p>
+);
+
+const Achievements = ({ ids }: { ids: AchievementId[] }) => (
+  <p className="text-xs text-amber-300/80">
+    achievements, {ids.length} of {ACHIEVEMENT_IDS.length}:{" "}
+    {ids.map((id) => `${ACHIEVEMENTS[id].title} (${ACHIEVEMENTS[id].text})`).join(" · ")}
   </p>
 );
 
@@ -288,6 +319,7 @@ interface GameOverMenuProps {
 export const GameOverMenu = (props: GameOverMenuProps) => {
   const { game, line, isNewBest, seenStory, onRestart, onExit } = props;
   const helpline = seenStory && HELPLINES[seenStory];
+  const [showsDiary, setShowsDiary] = useState(false);
   const { title, description } = seenStory ? { title: STORY_TITLES[seenStory] } : describeEnding(game);
   /* Nobody gets points for these, and ISW-Chan has nothing to say about them. */
   const isOnlyTitle = seenStory === "glass" || game.ending === "alone";
@@ -297,7 +329,8 @@ export const GameOverMenu = (props: GameOverMenuProps) => {
     <Overlay>
       <h2 className={`text-4xl font-bold ${titleColor}`}>{title}</h2>
       {description && <p className="max-w-2xl text-foreground">{description}</p>}
-      {!isOnlyTitle && <Score game={game} line={line} isNewBest={isNewBest} />}
+      {!isOnlyTitle && !showsDiary && <Result game={game} line={line} isNewBest={isNewBest} />}
+      {showsDiary && <Diary text={describeRun(game)} />}
       <div className="flex gap-3">
         <button onClick={onRestart} className={PRIMARY_BUTTON}>
           Again
@@ -305,21 +338,36 @@ export const GameOverMenu = (props: GameOverMenuProps) => {
         <button onClick={onExit} className={SECONDARY_BUTTON}>
           Back to the terminal
         </button>
+        {!isOnlyTitle && (
+          <button onClick={() => setShowsDiary(!showsDiary)} className={SECONDARY_BUTTON}>
+            {showsDiary ? "Back" : "Run diary"}
+          </button>
+        )}
       </div>
       {helpline && <p className="max-w-2xl text-xs text-muted-foreground">{helpline}</p>}
     </Overlay>
   );
 };
 
-const Score = ({ game, line, isNewBest }: Pick<GameOverMenuProps, "game" | "line" | "isNewBest">) => (
+/* For whoever wants to know what happened. */
+const Diary = ({ text }: { text: string }) => (
+  <div className="max-w-5xl text-left text-xs text-muted-foreground">
+    <p className="whitespace-pre-wrap select-text">{text}</p>
+    <CopyDiary text={text} label="copy" className="mt-2 text-primary underline" />
+  </div>
+);
+
+const placeOf = ({ won, isGoingUp, floor }: BestRun): string => {
+  if (won) return "home";
+  return isGoingUp ? `floor ${floor + 1}, on the way back up` : `floor ${floor + 1}`;
+};
+
+const Result = ({ game, line, isNewBest }: Pick<GameOverMenuProps, "game" | "line" | "isNewBest">) => (
   <>
     {line && !line.startsWith("[") && (
       <p className="text-pink-300 text-sm">[ISW-Chan] {line}</p>
     )}
-    <p className="text-3xl">
-      {game.score.toLocaleString("en")}
-      {isNewBest && <span className="text-amber-300 text-base"> your best yet</span>}
-    </p>
+    {isNewBest && <p className="text-xl text-amber-300">you never got this far before</p>}
     <p className="text-sm text-muted-foreground">
       robots broken: {game.kills}, never saw you: {game.silentKills} · {formatTime(game.time)}
     </p>

@@ -67,7 +67,7 @@ function makeBridge(level: Level, x: number, y: number) {
   level.surfaces[tileIndex(level, x, y)] = "bridge";
 }
 
-/* Takes two tiles out of the middle of a catwalk. Crossing it takes a jump, a dash or the hook. */
+/* Takes two tiles out of the middle of a catwalk. Crossing it takes a run and a jump. */
 export function breakCatwalk(level: Level, hallway: Hallway) {
   const { x, y, width, height, isHorizontal } = hallway;
   const length = isHorizontal ? width : height;
@@ -136,7 +136,7 @@ function findOpenVoid({ level, random }: Builder, area: TileArea, distance: numb
   return spots[Math.floor(random() * spots.length)] ?? null;
 }
 
-/* Lonely pillars with something good on top. Only the hook gets there. */
+/* Lonely pillars in the void. Nobody has ever been there. */
 function addPillars(builder: Builder, area: TileArea) {
   const { level, random, treasures } = builder;
   for (let count = 0; count < VOID.pillars; count++) {

@@ -65,21 +65,22 @@ export const SHAFT = {
   noCeiling: 500,
   /* In tiles per second, and in seconds. */
   speed: 15,
-  duration: 44,
-  staples: 60,
-  staplesPerKill: 3,
-  healPerKill: 6,
+  duration: 30,
+  /* In the pocket at least. */
+  staples: 12,
+  staplesPerKill: 4,
+  healPerKill: 12,
   halfLength: 7,
   light: 0.12,
   extraLight: 0.3,
-  robotPause: 2.2,
-  maxRobots: 7,
-  robotFloatSpeed: 2.6,
-  debrisPause: 1.5,
+  robotPause: 7,
+  maxRobots: 2,
+  robotFloatSpeed: 1.6,
+  debrisPause: 1.7,
   debrisStart: 16,
   debrisDamage: 14,
   /* The share that comes straight at the player. */
-  aimedDebris: 0.35,
+  aimedDebris: 0.25,
   landingDepth: 52,
   floatRange: 2.4,
   floatSpeed: 4.5,
@@ -107,26 +108,26 @@ export const SNOW_FLOOR = {
   lampLight: 0.4,
   lampRange: 5,
   /* Walking through deep snow, as a share of the normal speed. */
-  walkingSpeed: 0.76,
-  /* Cold per second: 100 is too much. */
-  coolsDown: 1.05,
+  walkingSpeed: 0.85,
+  /* Cold per second, in the suit: 100 is too much. */
+  coolsDown: 0.42,
   extraColdInGust: 0.9,
   lessColdInShelter: 0.55,
   warmsUp: 24,
   pipeWarmsUp: 5,
   /* In the storm at the end, without a warm pipe. Twice, three times as cold, and so on. */
-  extraColdInStorm: 5,
+  extraColdInStorm: 9,
   warmthPerKill: 7,
   warnsAt: 72,
   biteDamage: 4,
-  robots: { auger: 6, caller: 3, plow: 1 },
+  robots: { auger: 4, caller: 2, plow: 1 },
 };
 
 export const WIND = {
   /* Its strength when there is no gust, from 0 to 1. */
   breeze: 0.3,
   /* How hard it pushes somebody who walks, in tiles per second. */
-  push: 1.35,
+  push: 0.55,
   /* How fast the snow flies, in a breeze and extra in a gust. */
   slowest: 1.6,
   extraSpeed: 7.5,
@@ -204,13 +205,13 @@ export const ARCHIVE = { ceiling: 4.5, light: 0.13 };
 
 export const HEAP = {
   /* With fewer broken robots than this it is only sad. */
-  tinyBelow: 25,
+  tinyBelow: 8,
   tinyHealth: 140,
   tinyScale: 0.24,
   /* From this many on it doesn't get any bigger. */
-  biggestFrom: 280,
-  health: 1100,
-  extraHealth: 3200,
+  biggestFrom: 45,
+  health: 900,
+  extraHealth: 1300,
   parts: 16,
   assembleTime: 4.5,
   /* Seconds of its rhythm: crawling, getting ready, attacking, and lying on the floor. */
@@ -287,7 +288,7 @@ export const PANELKI = {
 
   /* On the stairs: at least, and at most. */
   stairRobots: [2, 3],
-  robotFlatsPerHouse: 2,
+  robotFlatsPerHouse: 3,
   yardRobots: { auger: 3, caller: 2, plow: 1 },
   /* What is waiting outside, once the player has the key. */
   keyRobots: { auger: 4, caller: 2, kettle: 4, plow: 2 },
@@ -308,7 +309,6 @@ export const FLATS = {
 export const MORNING = {
   light: 0.95,
   sight: 40,
-  walkingSpeed: 2.8,
   firstLineAfter: 2.5,
   pause: 0.8,
   seesHomeFrom: 16,
@@ -328,24 +328,22 @@ export const OFF = {
   lurkDistance: 5,
   lurkSpeed: 3.6,
   /* For its three phases: how long after the click it comes, and the pause between two strikes. */
-  clickTimes: [0.85, 0.7, 0.55],
+  clickTimes: [1, 0.85, 0.7],
   strikePause: [2.6, 2.1, 1.6],
   lungeTime: 0.7,
   lungeSpeed: 12,
   reach: 0.85,
-  damage: 24,
+  damage: 25,
   /* Seconds without a flashlight after a hit, from the second phase on. */
   switchesOffFor: 2.4,
   /* When it's caught in the light. */
   lightDamage: 40,
-  stunTime: 2.4,
+  stunTime: 3.2,
   stunDistance: 2.6,
   /* How far beside the middle of the view it ends up. Just outside of the light. */
   besideLight: 0.55,
   stunMultiplier: 2.2,
-  sudoDamage: 150,
   decoys: [0, 2, 3],
   lightAtTheEnd: 0.6,
-  score: 2500,
   supplyPause: 10,
 };

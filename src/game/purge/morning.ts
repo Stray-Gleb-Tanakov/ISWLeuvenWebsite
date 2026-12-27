@@ -33,7 +33,7 @@ export function setUpMorning(game: Game) {
   game.level = level;
   game.exit = { x: Math.floor(DOOR.x), y: Math.floor(DOOR.y) };
   Object.assign(game.player, { x: DOOR.x + 1.6, y: DOOR.y, angle: 0, torchOn: false });
-  game.props = placeProps();
+  game.props = [...placeProps(), ...placeColleagues(game)];
   game.snow = createSnow(game, [], []);
   Object.assign(game.snow.bus, { comesAt: Infinity });
   game.morning = {
@@ -93,6 +93,19 @@ function placeProps(): Prop[] {
   return props;
 }
 
+/* Everybody the player has clocked out is waiting for the bus too. In a row, like people who don't talk much. */
+function placeColleagues({ timeCards }: Game): Prop[] {
+  const left = timeCards.filter(({ isClockedOut }) => isClockedOut);
+  return left.map(({ look }, index) => ({
+    kind: "colleague",
+    look,
+    x: BUS_STOP.x + 2.1 + index * 0.85,
+    y: BUS_STOP.y + 0.75 + Math.sin(look * 2.3) * 0.22,
+    /* They look at the road, and down it, to where the bus would come from. */
+    angle: Math.PI / 2 + 0.35 + Math.sin(look * 1.7) * 0.3,
+  }));
+}
+
 /* NEXUS is dead, the Intern is dead, and its badge is still lying where it died. */
 export function hasNobodyLeft({ dayOff, sparedNexus, hasMetIntern, intern, wayUp }: Game): boolean {
   if (dayOff?.everybodyDies) return true;
@@ -108,11 +121,22 @@ function writeStory(game: Game): string[] {
     lineAboutNexus(game),
     lineAboutIntern(game),
     "the door was never locked, by the way. nobody ever tried it.",
-    "that's the night shift, at the stop. he's waiting for line 2. it stopped in 2019. don't tell him.",
+    lineAboutBusStop(game),
     hasNobodyLeft(game)
       ? "...that's you. third floor. ...it's dark."
       : "...that's you. third floor. you left the light on.",
   ];
+}
+
+function lineAboutBusStop({ timeCards }: Game): string {
+  const isAnybodyElseThere = timeCards.some(({ isClockedOut }) => isClockedOut);
+  if (isAnybodyElseThere) {
+    return (
+      "that's the night shift, at the stop. and the day shift. they've never met. " +
+      "line 2 stopped in 2019. don't tell them."
+    );
+  }
+  return "that's the night shift, at the stop. he's waiting for line 2. it stopped in 2019. don't tell him.";
 }
 
 function lineAboutNexus({ wayUp }: Game): string {
@@ -123,7 +147,12 @@ function lineAboutNexus({ wayUp }: Game): string {
 function lineAboutIntern({ intern, wayUp, hasMetIntern }: Game): string {
   if (intern) return "the small one wants to know if there are lockers where you live. say yes.";
   if (wayUp?.hasBadge) return "you kept its badge. ...it always wanted to see where you live.";
-  if (hasMetIntern) return "there were two of you, for a while. you didn't look for its badge. it's okay. i know where it is.";
+  if (hasMetIntern) {
+    return (
+      "there were two of you, for a while. you didn't look for its badge. " +
+      "it's okay. i know where it is."
+    );
+  }
   return "i can see you until the front door. after that it's only curtains.";
 }
 

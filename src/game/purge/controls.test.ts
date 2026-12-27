@@ -46,11 +46,16 @@ it("the mouse does nothing while the game doesn't have it", () => {
   expect(controls.readInput(createPlayer(), STEP).look).toBeCloseTo(0);
 });
 
-it("space jumps and shift dashes", () => {
-  createControls(true);
-  pressKey("Space");
-  expect(controls.readInput(createPlayer(), STEP)).toMatchObject({ jump: true, dash: false });
-  controls.clear();
-  pressKey("ShiftLeft");
-  expect(controls.readInput(createPlayer(), STEP)).toMatchObject({ jump: false, dash: true });
+it("space jumps, shift runs, and G lifts the weapon like the right mouse button", () => {
+  const readKey = (code: string) => {
+    createControls(true);
+    pressKey(code);
+    const input = controls.readInput(createPlayer(), STEP);
+    controls.detach();
+    return input;
+  };
+  expect(readKey("Space")).toMatchObject({ jump: true, run: false, raise: false });
+  expect(readKey("ShiftLeft")).toMatchObject({ jump: false, run: true });
+  expect(readKey("KeyG")).toMatchObject({ raise: true });
+  expect(readKey("KeyR")).toMatchObject({ reload: true });
 });

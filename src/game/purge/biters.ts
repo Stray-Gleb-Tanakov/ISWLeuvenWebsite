@@ -10,11 +10,12 @@ import type { Game, Robot } from "./types";
 
 const CRAWLER = {
   biteReach: 0.75,
+  stopsWithin: 0.42,
   biteDamage: 9,
   biteCooldown: 0.9,
   leapDistance: 2.6,
-  leapWindup: 0.26,
-  leapSpeed: 10,
+  leapWindup: 0.45,
+  leapSpeed: 7.5,
   leapHeight: 2.6,
   /* It doesn't come closer than this while the flashlight is on it. */
   lightDistance: 1.7,
@@ -58,7 +59,8 @@ export function updateCrawler(game: Game, robot: Robot, view: View, seconds: num
     robot.windup = CRAWLER.leapWindup;
     return;
   }
-  walk(game, robot, angleToChase(game, robot, view), seconds);
+  /* At the ankles, and not in them. */
+  if (view.distance > CRAWLER.stopsWithin) walk(game, robot, angleToChase(game, robot, view), seconds);
 }
 
 function leap(robot: Robot, angle: number) {

@@ -4,6 +4,9 @@ import { stopHunting, updateUnawareRobot } from "./awareness";
 import { updateCrawler, updateMouse } from "./biters";
 import { AWARENESS, ROBOTS, delayMultiplier } from "./config";
 import { updateCaller, updateKettle, updateRadiator } from "./coldRobots";
+import { LUNCH } from "./canteenConfig";
+import { updateCopy } from "./copies";
+import { mutter, updateDayShift } from "./dayShift";
 import { updateDialUp } from "./dialUp";
 import { damagePlayer, explode, pushPlayer } from "./damage";
 import {
@@ -13,6 +16,9 @@ import {
   hasLineOfSight,
 } from "./geometry";
 import { updateHeapBody } from "./heap";
+import { searchForHidden } from "./hiding";
+import { updateIce } from "./iceWall";
+import { updateLunch } from "./lunch";
 import { updateNexus } from "./nexus";
 import { updateNightShift } from "./nightShift";
 import {
@@ -30,6 +36,9 @@ import { updateAuger, updatePlow } from "./snowRobots";
 import { isArena } from "./spawn";
 import { huntAsYesterday, repeatYesterday } from "./yesterday";
 import type { Game, Robot, RobotKind } from "./types";
+import { updateOnHold } from "./onHold";
+import { updateRoot } from "./root";
+import { minePlace } from "./wings";
 
 const SIGHT_RANGE = 16;
 
@@ -44,6 +53,10 @@ export function updateRobot(game: Game, robot: Robot, seconds: number) {
     updateOff(game, robot, seconds);
     return;
   }
+  if (robot.kind === "ice") {
+    updateIce(game, robot, seconds);
+    return;
+  }
   /* stuckLift.ts moves this one. */
   if (robot.kind === "roof") return;
   if (robot.kind === "heap") {
@@ -54,6 +67,24 @@ export function updateRobot(game: Game, robot: Robot, seconds: number) {
     updateDialUp(game, robot, seconds);
     return;
   }
+  if (robot.kind === "nexus") {
+    applyPush(game, robot, seconds);
+    updateRobotHeight(game, robot, seconds);
+    if (robot.stunTime > 0) robot.stunTime -= seconds;
+    else updateNexus(game, robot, seconds);
+    return;
+  }
+  if (robot.kind === "root") {
+    applyPush(game, robot, seconds);
+    updateRobotHeight(game, robot, seconds);
+    updateRoot(game, robot, seconds);
+    return;
+  }
+  if (robot.kind === "onhold") {
+    applyPush(game, robot, seconds);
+    updateOnHold(game, robot, seconds);
+    return;
+  }
   const isRepeating = robot.kind === "echo" && robot.awareness !== "hunting";
   if (isRepeating) {
     if (game.special !== "quiet") repeatYesterday(game, robot, seconds);
@@ -62,30 +93,43 @@ export function updateRobot(game: Game, robot: Robot, seconds: number) {
 
   applyPush(game, robot, seconds);
   updateRobotHeight(game, robot, seconds);
+  const canRise = robot.kind === "dayshift" || robot.kind === "lunch";
+  const isGettingUp = canRise && robot.risesUntil > game.time;
+  if (isGettingUp) return;
   if (robot.awareness !== "hunting") {
+    if (robot.kind === "dayshift") mutter(game, robot, seconds);
+    if (robot.isAtWindow) return;
+    const { walked } = robot;
     updateUnawareRobot(game, robot, seconds);
+    if (!canRise) return;
+    if (robot.kind === "dayshift") minePlace(game, robot);
+    if (robot.walked > walked) makeStepSounds(game, robot, seconds);
     return;
   }
 
-  const player = placeSeenFrom(game.level.seam, robot, game.player);
+  const player = placeSeenFrom(game.level, robot, game.player);
   const distance = distanceBetween(robot, player);
   const angle = angleTo(robot, player);
   if (robot.kind === "firewall") turnFirewall(robot, angle, seconds);
   /* A snowplow turns by itself, and slowly. */
   else if (robot.kind !== "plow") robot.facing = angle;
-  if (robot.kind === "nexus") {
-    updateNexus(game, robot, seconds);
-    return;
-  }
   if (robot.stunTime > 0) {
     robot.stunTime -= seconds;
     return;
   }
 
+  /* It has its hands full, see updateGrab(). */
+  if (game.grab?.robotId === robot.id) return;
+
   const eyes = robotCentre(robot);
   const isInRange = distance < SIGHT_RANGE;
   const canSee = isInRange && hasLineOfSight(game.level, eyes, chestOf(game.player));
   robot.cooldown -= seconds;
+  const { walked } = robot;
+  if (searchForHidden(game, robot, { distance, angle, canSee }, seconds)) {
+    if (robot.walked > walked) makeStepSounds(game, robot, seconds);
+    return;
+  }
   robot.lostFor = canSee ? 0 : robot.lostFor + seconds;
   if (hasLostPlayer(game, robot, distance)) {
     stopHunting(game, robot);
@@ -101,6 +145,8 @@ export function updateRobot(game: Game, robot: Robot, seconds: number) {
 const STEP_SOUND_RANGE = 9;
 const ENGINE_SOUND_RANGE = 15;
 const STEP_INTERVALS: Partial<Record<RobotKind, number>> = {
+  dayshift: 0.36,
+  lunch: 0.81,
   sweeper: 0.5,
   walker: 0.55,
   crawler: 0.16,
@@ -116,7 +162,7 @@ const STEP_INTERVALS: Partial<Record<RobotKind, number>> = {
 function makeStepSounds(game: Game, robot: Robot, seconds: number) {
   const interval = STEP_INTERVALS[robot.kind];
   const range = robot.kind === "plow" ? ENGINE_SOUND_RANGE : STEP_SOUND_RANGE;
-  const { distance } = heardFrom(game.level.seam, game.player, robot);
+  const { distance } = heardFrom(game.level, game.player, robot);
   if (!interval || distance > range) return;
   const steps = Math.floor(robot.age / interval);
   const stepsBefore = Math.floor((robot.age - seconds) / interval);
@@ -126,11 +172,18 @@ function makeStepSounds(game: Game, robot: Robot, seconds: number) {
 
 function hasLostPlayer(game: Game, robot: Robot, distance: number): boolean {
   if (isArena(game) || robot.kind === "echo") return false;
-  return robot.lostFor > AWARENESS.givesUpAfter && distance > AWARENESS.givesUpBeyond;
+  const { givesUpAfter, givesUpBeyond } = robot.kind === "lunch" ? LUNCH : AWARENESS;
+  return robot.lostFor > givesUpAfter && distance > givesUpBeyond;
 }
 
 function hunt(game: Game, robot: Robot, view: View, seconds: number) {
   switch (robot.kind) {
+    case "dayshift":
+      return updateDayShift(game, robot, view, seconds);
+    case "lunch":
+      return updateLunch(game, robot, view, seconds);
+    case "copy":
+      return updateCopy(game, robot, view, seconds);
     case "sweeper":
       return updateSweeper(game, robot, view, seconds);
     case "drone":
@@ -304,5 +357,5 @@ function canBePushed(robot: Robot): boolean {
   const isFurniture = robot.kind === "walker" || robot.kind === "radiator";
   if (isFurniture) return robot.awareness !== "asleep";
   const isFixed = ROBOTS[robot.kind].speed === 0;
-  return !isFixed && !["nexus", "night", "off", "heap"].includes(robot.kind);
+  return !isFixed && !["nexus", "night", "ice", "off", "heap"].includes(robot.kind);
 }

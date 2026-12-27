@@ -284,7 +284,6 @@ function addKitchen({ level, props }: Stairwell, flat: Flat) {
   );
   level.obstacles.push(boxAround(stove, STOVE.width, STOVE.width), boxAround(table, 0.62, 0.62));
   if (flat.isLit) props.push({ kind: "radiator", ...placeInKitchen(flat, 1.5, 1.4) });
-  if (flat.kind === "caretaker") props.push({ kind: "key", ...placeInKitchen(flat, 2.19, -0.15) });
 }
 
 /* The apartment whose kitchen this point is in. */

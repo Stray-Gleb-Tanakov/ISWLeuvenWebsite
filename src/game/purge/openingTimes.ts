@@ -1,7 +1,8 @@
-/* When everything happens in the opening, the animation before the first run. All times are in seconds since it began.
+/* When everything happens in the opening, the animation before the first run. All times are in seconds since it
+   began.
 
-   It is one shot: through the office on an ordinary afternoon until somebody pulls the plug, down the lift shaft past
-   every floor, and all the way up again. */
+   It is one shot: through the office on an ordinary afternoon until somebody pulls the plug, down the lift
+   shaft past every floor, and all the way up again. */
 
 /* From 0 to 1 between two moments, slow at both ends. */
 export function shareBetween(time: number, from: number, until: number): number {

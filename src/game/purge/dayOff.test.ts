@@ -9,7 +9,6 @@ import { enterSpecialFloor } from "./specialFloors";
 import { FRAME, hold, press } from "./testRoom";
 import { TestPlayer } from "./testPlayer";
 import type { Game } from "./types";
-import { sendWave } from "./waves";
 import { VOID } from "./config";
 import { damagePlayer, killPlayer } from "./damage";
 
@@ -24,8 +23,6 @@ describe("the day off", () => {
     for (const floor of [0, 2, 4]) {
       const before = createGame(5, floor).robots.length;
       const game = createEasyGame(5, false, floor);
-      press(game, {});
-      sendWave(game, 8);
       press(game, {});
       expect(game.robots.length).toBeLessThan(before * 0.35);
       expect(game.robots.some(({ kind }) => kind === "night" || kind === "dialup")).toBe(false);

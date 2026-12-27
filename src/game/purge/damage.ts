@@ -3,43 +3,49 @@
 import { makeNoise, startHunting } from "./awareness";
 import {
   damageMultiplier,
-  ARENA_CENTRE,
-  BLADE,
+  DAY_SHIFT,
+  INTERN,
   LOUDNESS,
-  NEXUS,
   NIGHT_SHIFT,
-  OVERCLOCKED,
   PLATE_ABSORBS,
   ROBOTS,
-  TURN,
 } from "./config";
+import { LUNCH } from "./canteenConfig";
 import { boilOver } from "./coldRobots";
+import { pinDown } from "./copies";
+import { fallDown } from "./dayShift";
 import { angleTo, distanceBetween, hasLineOfSight, normalizeAngle } from "./geometry";
-import { isSolid, isVoid, setTile, tileAt } from "./level";
+import { isVoid, setTile, tileAt } from "./level";
 import { startDying } from "./dying";
 import { hurtInternNear } from "./intern";
 import { catchPlayer, damageOnDayOff } from "./dayOff";
 import { heapDamageMultiplier } from "./heap";
+import { leaveLocker } from "./hiding";
+import { breakIce, damageToIce } from "./iceWall";
 import { hurtTorch } from "./lessons";
+import { jam, lunchFalls, throughArmour } from "./lunch";
 import { noteKill } from "./notes";
 import { hurtOff } from "./off";
 import { isPeaceful } from "./peace";
 import { chestOf } from "./player";
 import { isBehindFirewall } from "./officeRobots";
+import { FROM_BEHIND, HEAVY_HIT } from "./handlingConfig";
 import { heightOf, robotCentre } from "./robotBody";
 import { placeSeenFrom } from "./seam";
 import { breakCamerasNear } from "./securityCameras";
-import { isBehindBlade, isUnderSnow } from "./snowRobots";
-import { createRobot, dropLoot } from "./spawn";
-import { addKillStyle, loseStyle } from "./style";
+import { damageToPlow, isBehindBlade, isUnderSnow } from "./snowRobots";
+import { dropLoot } from "./spawn";
 import { dropYesterdaysThings } from "./yesterday";
+import { hangUp } from "./helpdesk";
+import { hurtOnHold } from "./onHold";
+import { damageToRoot, rootIsHit } from "./root";
+import { nexusIsHit } from "./nexus";
 import type { Game, HitMethod, Point, Point3, Robot, RobotKind } from "./types";
 
-const BLADE_SWINGS: HitMethod[] = ["blade", "lunge"];
-/* What a Firewall can stop. Explosions, sudo and a lunge out of a dash go through. */
-const BLOCKABLE: HitMethod[] = ["blade", "thrown", "staple", "shred", "ping", "reflect"];
+/* What a Firewall can stop. Explosions go through. */
+const BLOCKABLE: HitMethod[] = ["blade", "shove", "staple", "shred", "ping", "reflect"];
 /* Hits hardly move these. */
-const HEAVY: RobotKind[] = ["walker", "radiator", "plow"];
+const HEAVY: RobotKind[] = ["walker", "radiator", "plow", "lunch", "onhold", "root"];
 const NIGHT_SHIFT_STUNNERS: HitMethod[] = ["shred", "ping", "explosion", "beam"];
 
 /* ---------- robots ---------- */
@@ -58,13 +64,18 @@ export function damageRobot(
     return;
   }
 
+  if (robot.kind === "nexus") {
+    nexusIsHit(game, robot, source);
+    return;
+  }
+
   if (robot.kind === "off") {
     hurtOff(game, robot, baseDamage);
     return;
   }
 
   const isCovered = isBehindBlade(robot, source) || isUnderSnow(robot);
-  if (isCovered && BLOCKABLE.concat("backstab", "lunge").includes(method)) {
+  if (isCovered && BLOCKABLE.concat("backstab").includes(method)) {
     game.events.push({ type: "clang", ...robotCentre(robot) });
     if (robot.awareness !== "hunting") startHunting(game, robot);
     return;
@@ -76,14 +87,25 @@ export function damageRobot(
     return;
   }
 
+  if (method === "staple" && robot.kind === "copy") {
+    pinDown(game, robot);
+    return;
+  }
   const heapMultiplier = robot.kind === "heap" ? heapDamageMultiplier(game) : 1;
   if (heapMultiplier === 0) return;
 
   const caughtUnaware = robot.awareness !== "hunting";
-  const isBackstab = caughtUnaware && BLADE_SWINGS.includes(method);
+  const isBackstab = caughtUnaware && method === "blade";
   let damage = baseDamage * heapMultiplier;
-  if (isBackstab) damage *= BLADE.backstabMultiplier;
-  if (robot.action === "sit" || robot.action === "dazed") damage *= NEXUS.helplessMultiplier;
+  if (isBackstab) damage *= FROM_BEHIND;
+  if (robot.kind === "lunch") damage = throughArmour(robot, source, damage);
+  if (robot.kind === "ice") damage = damageToIce(robot, damage);
+  if (robot.kind === "plow") damage = damageToPlow(robot, damage);
+  if (robot.kind === "onhold") hurtOnHold(game, robot, method);
+  if (robot.kind === "root") {
+    damage = damageToRoot(damage, method);
+    rootIsHit(game, robot);
+  }
 
   robot.health -= damage;
   robot.hurtTime = 0.12;
@@ -95,17 +117,15 @@ export function damageRobot(
     damage,
   });
 
-  if (robot.kind === "nexus") {
-    reactToNexusHit(game, robot);
-    return;
-  }
   if (robot.health <= 0) {
     destroyRobot(game, robot, isBackstab ? "backstab" : method);
     return;
   }
+  /* Nothing pushes something that heavy. */
+  if (robot.kind === "ice") return;
   if (caughtUnaware) startHunting(game, robot);
-  pushRobot(robot, placeSeenFrom(game.level.seam, robot, source), push);
-  staggerRobot(game, robot, damage);
+  pushRobot(robot, placeSeenFrom(game.level, robot, source), push);
+  staggerRobot(game, robot, damage, method);
 }
 
 /* The bricks take the damage instead, until the wall falls apart. */
@@ -132,7 +152,19 @@ function pushRobot(robot: Robot, source: Point, push: number) {
 
 /* Hard hits always interrupt a robot, light ones sometimes. A beeping sweeper can't be stopped, and
    neither can a whistling kettle. */
-function staggerRobot(game: Game, robot: Robot, damage: number) {
+function staggerRobot(game: Game, robot: Robot, damage: number, method: HitMethod) {
+  if (robot.kind === "dayshift") {
+    /* Just hitting it doesn't stop it. */
+    if (method !== "staple" && damage < HEAVY_HIT) return;
+    robot.stunTime = DAY_SHIFT.flinch;
+    robot.windup = 0;
+    return;
+  }
+  if (robot.kind === "lunch") {
+    if (method === "staple") jam(game, robot);
+    else if (damage >= HEAVY_HIT) robot.stunTime = Math.max(robot.stunTime, LUNCH.finisherStun);
+    return;
+  }
   const isStaggered = damage >= 20 || game.random() < 0.25;
   if (!isStaggered || robot.kind === "plow") return;
   const stunTime = HEAVY.includes(robot.kind) ? 0.12 : 0.3;
@@ -142,18 +174,34 @@ function staggerRobot(game: Game, robot: Robot, damage: number) {
 }
 
 export function destroyRobot(game: Game, robot: Robot, method: HitMethod) {
+  if (robot.kind === "dayshift") {
+    fallDown(game, robot, method);
+    return;
+  }
+  if (robot.kind === "lunch") {
+    lunchFalls(game, robot, method);
+    return;
+  }
+  if (robot.kind === "ice") {
+    breakIce(game, robot);
+    return;
+  }
+  if (robot.kind === "onhold") {
+    hangUp(game, robot);
+    return;
+  }
   robot.health = 0;
   const isSilent = method === "backstab";
-  const score = ROBOTS[robot.kind].score * (robot.isOverclocked ? OVERCLOCKED.score : 1);
   game.kills++;
   if (isSilent) game.silentKills++;
-  game.score += isSilent ? score * 1.5 : score;
-  addKillStyle(game, robot, method);
   noteKill(game, method);
   /* Nothing is thrown away here. See archive.ts. */
   if (robot.kind !== "heap") game.broken[robot.kind] = (game.broken[robot.kind] ?? 0) + 1;
   const isOverVoid = isVoid(game.level, robot.x, robot.y);
-  if (!isOverVoid) game.wrecks.push({ x: robot.x, y: robot.y, kind: robot.kind });
+  const withered = robot.kind === "root" ? { facing: robot.facing, isMirrored: robot.id % 2 === 1 } : undefined;
+  if (withered) game.events.push({ type: "rootFalls", x: robot.x, y: robot.y });
+  const look = robot.kind === "copy" ? robot.look : undefined;
+  if (!isOverVoid) game.wrecks.push({ x: robot.x, y: robot.y, kind: robot.kind, look, withered });
   game.events.push({
     type: "robotKilled",
     x: robot.x,
@@ -190,48 +238,6 @@ function hitNightShift(game: Game, robot: Robot, method: HitMethod) {
 /* ---------- NEXUS ---------- */
 
 /* At the end he lies down instead of dying, so the player can choose what happens to him. */
-function reactToNexusHit(game: Game, nexus: Robot) {
-  if (nexus.action === "sit") {
-    nexus.action = "stalk";
-    nexus.actionTime = 0.8;
-  }
-  const healthLeft = nexus.health / nexus.maxHealth;
-  if (nexus.phase === 0 && healthLeft < 2 / 3) startNexusPhase(game, nexus, 1);
-  else if (nexus.phase === 1 && healthLeft < 1 / 3) startNexusPhase(game, nexus, 2);
-  if (nexus.health <= 1) knockDownNexus(game, nexus);
-}
-
-function startNexusPhase(game: Game, nexus: Robot, phase: number) {
-  nexus.phase = phase;
-  nexus.action = "stalk";
-  nexus.actionTime = 1.2;
-  game.events.push({ type: "nexusPhase", phase });
-
-  const helperCount = phase + 1;
-  for (let index = 0; index < helperCount; index++) {
-    /* On the sides of the chamber, where there are no blocks or pillars. */
-    const angle = (index / helperCount) * TURN;
-    const position = {
-      x: ARENA_CENTRE.x + Math.cos(angle) * 11,
-      y: ARENA_CENTRE.y + Math.sin(angle) * 7,
-    };
-    const kind = phase === 2 && index % 2 === 1 ? "drone" : "sweeper";
-    if (!isSolid(game.level, position.x, position.y)) {
-      game.robots.push(createRobot(game, kind, position, "hunting"));
-    }
-  }
-}
-
-function knockDownNexus(game: Game, nexus: Robot) {
-  nexus.health = 1;
-  nexus.action = "down";
-  game.shots = game.shots.filter((shot) => shot.fromPlayer);
-  for (const robot of game.robots) {
-    if (robot !== nexus) robot.health = 0;
-  }
-  game.events.push({ type: "nexusDown" });
-}
-
 /* ---------- explosions and doors ---------- */
 
 const EXPLOSION_TO_ROBOTS = 1.6;
@@ -252,13 +258,13 @@ export function explode(
 
   const reach = radius + 0.2;
   const isInBlast = (target: Point3) => {
-    const place = placeSeenFrom(game.level.seam, centre, target);
+    const place = placeSeenFrom(game.level, centre, target);
     const distance = Math.hypot(distanceBetween(centre, place), target.z - centre.z);
     return distance < reach && hasLineOfSight(game.level, centre, target);
   };
   breakCamerasNear(game, centre, reach, "explosion");
-  /* They are only gentle with the player on the first floors, not with each other. */
-  const toRobots = hurtsPlayer ? (damage / damageMultiplier(game.floor)) * TO_EACH_OTHER : damage;
+  /* On the first floors the player gets more than everybody else. */
+  const toRobots = hurtsPlayer ? (damage / damageMultiplier(game)) * TO_EACH_OTHER : damage;
 
   for (const robot of [...game.robots]) {
     if (robot.health > 0 && isInBlast(robotCentre(robot))) {
@@ -266,11 +272,11 @@ export function explode(
     }
   }
   if (hurtsPlayer && isInBlast(chestOf(game.player))) {
-    const place = placeSeenFrom(game.level.seam, centre, game.player);
+    const place = placeSeenFrom(game.level, centre, game.player);
     const falloff = 1 - (distanceBetween(centre, place) / reach) * 0.5;
     damagePlayer(game, Math.round(damage * falloff), centre, killer);
   }
-  hurtInternNear(game, centre, reach);
+  hurtInternNear(game, centre, reach, INTERN.hurtByBlast);
   breakDoorsAround(game, centre, radius);
 }
 
@@ -298,8 +304,7 @@ export function breakDoor(game: Game, tileX: number, tileY: number) {
 
 export function damagePlayer(game: Game, baseDamage: number, source: Point, killer: string) {
   const { player } = game;
-  const isDashing = player.dashTime > 0;
-  if (isDashing || game.status !== "playing") return;
+  if (game.status !== "playing") return;
 
   const hasVest = player.upgrades.includes("vest");
   const damage = damageOnDayOff(game, hasVest ? Math.ceil(baseDamage * 0.8) : baseDamage);
@@ -308,13 +313,15 @@ export function damagePlayer(game: Game, baseDamage: number, source: Point, kill
   player.plate -= absorbed;
   player.health -= damage - absorbed;
   game.damageTaken += damage;
-  loseStyle(game);
+  game.pulledFor = 0;
+  leaveLocker(game);
   hurtTorch(game);
-  const place = placeSeenFrom(game.level.seam, player, source);
+  const place = placeSeenFrom(game.level, player, source);
   game.events.push({
     type: "playerHurt",
     damage,
     fromAngle: normalizeAngle(angleTo(player, place) - player.angle),
+    by: killer,
   });
 
   if (player.health <= 0) killPlayer(game, source, killer);

@@ -2,6 +2,7 @@
 
 import type { Seam } from "./seam";
 import { terrainHeight, type Terrain } from "./terrain";
+import type { LabLook } from "./labView";
 import type { Point, Point3 } from "./types";
 
 /* What a tile's floor is made of. It decides how the tile looks and sounds. */
@@ -30,6 +31,16 @@ export type Surface =
   | "kiosk"
   | "stairwell"
   | "linoleum"
+  /* A wall that is a computer, as big as a wardrobe. */
+  | "cabinet"
+  /* The new ones: thin, black, and they hum. */
+  | "servers"
+  /* No floor. On a level with storeys the one below is under it, see storeys.ts. */
+  | "hole"
+  /* Ground with furniture on it. Whoever is there can walk away, but no route goes through it. */
+  | "furniture"
+  /* The floor of a cabin that never stops, see paternoster.ts. */
+  | "cabin"
   /* Small steps that go up to the east or to the west. floors has the height at the bottom of the tile. */
   | "stairEast"
   | "stairWest"
@@ -106,6 +117,63 @@ export interface Level {
   pipes: Pipe[];
   posts: Post[];
   platforms: Platform[];
+  /* Null for the floors that are all server racks. */
+  old: OldBuilding | null;
+  /* Only on the fourth floor. */
+  storeys: Storeys | null;
+  links: Link[];
+  /* Tiles and moss, on the fourth floor. */
+  lab: LabLook | null;
+}
+
+/* See storeys.ts. */
+export interface Storeys {
+  count: number;
+  /* From one storey to the next: in rows on the map, and in height. */
+  pitch: number;
+  rise: number;
+}
+
+/* A way between two tiles that aren't next to each other. Both are indexes. */
+export interface Link {
+  from: number;
+  to: number;
+  /* They only take holes. */
+  forRobots: boolean;
+}
+
+/* A floor with painted walls, see oldWalls.ts. */
+export interface OldBuilding {
+  /* 0 is an ordinary afternoon in 2019, and 1 is now. */
+  wear: number;
+  /* How much ice there is on every tile, 0 to 1. */
+  frost: Float32Array;
+  signs: WallSign[];
+  /* The colour of the oil paint. Green if it isn't given. */
+  paint?: "blue" | "plum";
+}
+
+export type SignKind =
+  | "exit"
+  | "keepOut"
+  | "quiet"
+  | "switchRoom"
+  | "floor"
+  | "warm"
+  | "workClothes"
+  | "window"
+  /* On the second floor. */
+  | "secondFloor"
+  | "canteen"
+  | "lunchBreak"
+  | "dontTouch";
+
+/* On the wall at x and y, for somebody who stands on the open tile in front of it. */
+export interface WallSign extends Point {
+  /* Null keeps the wall empty, because something else hangs there. */
+  kind: SignKind | null;
+  openX: number;
+  openY: number;
 }
 
 /* A straight piece of the heating pipe. The heights are those of its middle. */
@@ -157,6 +225,10 @@ export function createLevel(width: number, height: number): Level {
     pipes: [],
     posts: [],
     platforms: [],
+    old: null,
+    storeys: null,
+    links: [],
+    lab: null,
   };
 }
 

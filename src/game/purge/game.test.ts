@@ -4,12 +4,25 @@ import { ARENA, FLOOR_COUNT, HEAL_AMOUNT, NEXUS_FLOOR, ROBOTS, UPGRADES } from "
 import { damagePlayer, damageRobot } from "./damage";
 import { enterFloor } from "./floors";
 import { chooseUpgrade, createGame, updateGame } from "./game";
-import { countStepsFrom, countStepsTo, distanceBetween, stepsAt } from "./geometry";
+import { countStepsFrom, countStepsTo, stepsAt } from "./geometry";
+import { HELPDESK_FLOOR } from "./helpdeskConfig";
 import { floorAt, isSolid, setTile } from "./level";
 import { moveMetalDoor } from "./metalDoors";
 import { eyesOf } from "./player";
 import { TestPlayer } from "./testPlayer";
-import { addRobot, createEmptyRoom, FRAME, hold, placeBlock, press, unaware } from "./testRoom";
+import {
+  addRobot,
+  aimAndFire,
+  blow,
+  createEmptyRoom,
+  FRAME,
+  hold,
+  placeBlock,
+  press,
+  swing,
+  unaware,
+} from "./testRoom";
+import { placeForRider } from "./testPlayerStoreys";
 import type { Game, Input, Point, UpgradeId } from "./types";
 
 describe("floors", () => {
@@ -23,10 +36,21 @@ describe("floors", () => {
         const steps = countStepsTo(game.level, game.player);
         const stepsTo = (point: Point) => stepsAt(game.level, steps, point);
         const stepsFrom = countStepsFrom(game.level, game.player);
-        const fuses = game.items.filter((item) => item.kind === "fuse");
+        /* On the first floor they are in boxes on the wall, and on the second in somebody's belly. */
+        const boxes = game.props.filter(({ kind }) => kind === "fuseBox");
+        const inFront = boxes.map(({ x, y, angle = 0 }) => ({
+          x: x + Math.cos(angle) * 0.42,
+          y: y + Math.sin(angle) * 0.42,
+        }));
+        const guests = game.robots.filter(({ belly }) => belly === "fuse");
+        /* On the fourth one of them is in the lift that never stops. */
+        const onTop = game.props.filter(({ kind }) => kind === "rider").map(() => placeForRider(game)!);
+        const fuses = [...game.items.filter((item) => item.kind === "fuse"), ...inFront, ...guests, ...onTop];
 
         expect(isSolid(game.level, game.player.x, game.player.y)).toBe(false);
-        expect(stepsTo(game.exit), `lift, seed ${seed} floor ${floor}`).toBeGreaterThan(10);
+        /* On the helpdesk both lifts are in the same lobby, and only the fuses are far away. */
+        const isFar = floor !== HELPDESK_FLOOR;
+        expect(stepsTo(game.exit), `lift, seed ${seed} floor ${floor}`).toBeGreaterThan(isFar ? 10 : 2);
         expect(fuses).toHaveLength(game.fusesNeeded);
         for (const fuse of fuses) {
           expect(stepsTo(fuse)).toBeGreaterThan(8);
@@ -82,11 +106,11 @@ describe("floors", () => {
 });
 
 describe("moving", () => {
-  it("never goes through walls, not even when dashing", () => {
+  it("never goes through walls, not even when running", () => {
     const game = createEmptyRoom();
     for (let frame = 0; frame < 600; frame++) {
       const sideways = Math.sin(frame / 9);
-      press(game, { forward: 1, sideways, turn: 0.03, dash: frame % 20 === 0 });
+      press(game, { forward: 1, sideways, turn: 0.03, run: true });
       expect(isSolid(game.level, game.player.x, game.player.y)).toBe(false);
     }
   });
@@ -106,8 +130,8 @@ describe("moving", () => {
       heights.forEach((height, index) => {
         for (let y = 1; y < 10; y++) placeBlock(game.level, 8 + index, y, height);
       });
-      hold(game, { forward: 1 }, 0.35);
-      for (let frame = 0; frame < 40; frame++) press(game, { forward: 1, jump: jump && frame === 1 });
+      hold(game, { forward: 1 }, 0.9);
+      for (let frame = 0; frame < 110; frame++) press(game, { forward: 1, jump: jump && frame === 1 });
       return game.player;
     };
     expect(walkInto([0.3, 0.6, 0.9, 0.9, 0.9, 0.9], false).z).toBeCloseTo(0.9);
@@ -120,7 +144,7 @@ describe("moving", () => {
     const game = createEmptyRoom();
     for (let x = 1; x < 8; x++) placeBlock(game.level, x, 5, 1.5);
     game.player.z = 1.5;
-    hold(game, { forward: 1 }, 1.2);
+    hold(game, { forward: 1 }, 2.4);
     expect(game.player.z).toBe(0);
     expect(game.player.isOnGround).toBe(true);
     expect(game.events.some((event) => event.type === "landed")).toBe(true);
@@ -132,30 +156,10 @@ describe("moving", () => {
     game.level.lifts = [{ tiles, low: 0, high: 2.5, state: "low", waitTime: 0.1 }];
     hold(game, {}, 3);
     expect(game.player.z).toBeCloseTo(2.5);
-    hold(game, { forward: 1 }, 1);
+    hold(game, { forward: 1 }, 2);
     expect(game.player.z).toBe(0);
     hold(game, {}, 8);
     expect(floorAt(game.level, 5, 5)).toBe(0);
-  });
-
-  it("can dash in the air without falling during it", () => {
-    const game = createEmptyRoom();
-    hold(game, { jump: true }, 0.3);
-    const { z } = game.player;
-    expect(z).toBeGreaterThan(0.5);
-    press(game, { forward: 1, dash: true });
-    hold(game, { forward: 1 }, 0.1);
-    expect(game.player.z).toBeCloseTo(z, 1);
-  });
-
-  it("lets the player dash through attacks, and dashes come back", () => {
-    const game = createEmptyRoom();
-    press(game, { forward: 1, dash: true });
-    damagePlayer(game, 50, { x: 0, y: 0 }, "test");
-    expect(game.player.health).toBe(100);
-    expect(game.player.dashesLeft).toBe(1);
-    hold(game, {}, 3);
-    expect(game.player.dashesLeft).toBe(2);
   });
 });
 
@@ -175,20 +179,20 @@ describe("sneaking", () => {
   });
 
   it("fails when running, works when crouching", () => {
-    expect(isNoticed({ forward: 1 }, 0, 5, false)).toBe(true);
+    expect(isNoticed({ forward: 1, run: true }, 0, 5, false)).toBe(true);
     expect(isNoticed({ forward: 1, crouch: true }, 0, 4, false)).toBe(false);
   });
 
   it("makes one swing enough, but only if the robot hasn't noticed", () => {
     const surprised = createEmptyRoom();
     addRobot(surprised, "walker", 6.7, 5.5, unaware);
-    press(surprised, { attack: true });
+    swing(surprised);
     expect(surprised.robots).toHaveLength(0);
     expect(surprised.silentKills).toBe(1);
 
     const alert = createEmptyRoom();
     addRobot(alert, "walker", 6.7, 5.5);
-    press(alert, { attack: true });
+    swing(alert);
     expect(alert.robots).toHaveLength(1);
   });
 
@@ -205,17 +209,17 @@ describe("sneaking", () => {
 });
 
 describe("weapons", () => {
-  it("cutter hits what's in front and not what's behind, and the third swing is the hardest", () => {
-    const game = createEmptyRoom();
-    const front = addRobot(game, "walker", 6.6, 5.5);
-    const back = addRobot(game, "walker", 4.4, 5.5);
-    press(game, { attack: true });
-    const firstHit = front.maxHealth - front.health;
-    expect(firstHit).toBeGreaterThan(0);
-    expect(back.health).toBe(back.maxHealth);
-
-    hold(game, { attack: true }, 0.8);
-    expect(front.maxHealth - front.health).toBeCloseTo(firstHit * 4);
+  it("cutter hits what's in front and not what's behind, and hardest from above", () => {
+    const damageOf = (strike: (game: Game) => void) => {
+      const game = createEmptyRoom();
+      const front = addRobot(game, "walker", 6.6, 5.5);
+      const back = addRobot(game, "walker", 4.4, 5.5);
+      strike(game);
+      expect(back.health).toBe(back.maxHealth);
+      return front.maxHealth - front.health;
+    };
+    expect(damageOf(swing)).toBeGreaterThan(0);
+    expect(damageOf(blow)).toBeGreaterThan(damageOf(swing) * 2);
   });
 
   it("cutter sends shots back", () => {
@@ -224,7 +228,7 @@ describe("weapons", () => {
     game.shots.push({
       id: 1,
       kind: "bolt",
-      x: 7,
+      x: 8.7,
       y: 5.5,
       z: 0.4,
       speedX: -7,
@@ -236,60 +240,56 @@ describe("weapons", () => {
       timeLeft: 5,
       bouncesLeft: 0,
     });
-    press(game, { attack: true });
-    expect(game.shots[0].fromPlayer).toBe(true);
+    /* It has to be on its way when the blade comes around. */
+    swing(game);
+    expect(game.events.some(({ type }) => type === "reflect")).toBe(true);
     hold(game, {}, 0.5);
     expect(game.robots).toHaveLength(0);
     expect(game.player.health).toBe(100);
   });
 
-  it("thrown cutter goes through robots and comes back", () => {
-    const game = createEmptyRoom();
-    addRobot(game, "sweeper", 8.5, 5.5);
-    addRobot(game, "drone", 11.5, 5.5);
-    press(game, { throwBlade: true });
-    expect(game.blade).not.toBeNull();
-    hold(game, {}, 2);
-    expect(game.blade).toBeNull();
-    expect(game.robots).toHaveLength(0);
-  });
-
-  it("shredder is strongest up close, and empty guns switch back to the cutter", () => {
+  it("shredder is strongest up close, and there is nothing in it after the second shot", () => {
     const shootFrom = (distance: number) => {
       const game = createEmptyRoom();
       const target = addRobot(game, "walker", 5.5 + distance, 5.5);
       game.player.weapons.push("shredder");
       game.player.weapon = "shredder";
-      game.player.ammo.toner = 1;
-      press(game, { attack: true });
+      game.player.ammo.toner = 0;
+      game.player.hands.loaded.toner = 1;
+      aimAndFire(game);
       return { game, damage: target.maxHealth - target.health };
     };
     const near = shootFrom(1.5);
-    const far = shootFrom(13);
-    expect(near.damage).toBeGreaterThan(far.damage * 2);
-
-    hold(near.game, { attack: true }, 1.5);
-    expect(near.game.player.ammo.toner).toBe(0);
-    expect(near.game.player.weapon).toBe("cutter");
+    expect(near.damage).toBeGreaterThan(shootFrom(13).damage * 2);
+    aimAndFire(near.game);
+    expect(near.game.events.filter(({ type }) => type === "shoot")).toHaveLength(1);
+    expect(near.game.events.some(({ type }) => type === "outOfAmmo")).toBe(true);
   });
 
   it("ping hits harder after a bounce", () => {
-    const game = createEmptyRoom();
-    const target = addRobot(game, "walker", 5.5, 8.5);
-    game.player.weapon = "ping";
-    game.player.ammo.pings = 1;
-    game.player.angle = -Math.PI / 2;
-    press(game, { attack: true });
-    hold(game, {}, 1);
-    expect(target.maxHealth - target.health).toBeGreaterThan(65);
+    const damageAt = (angle: number) => {
+      const game = createEmptyRoom();
+      const target = addRobot(game, "walker", 5.5, 8.5, { health: 9999, maxHealth: 9999 });
+      Object.assign(game.player, { weapon: "ping", weapons: ["cutter", "ping"], angle });
+      game.player.hands.loaded.pings = 1;
+      aimAndFire(game);
+      hold(game, { raise: true }, 2.5);
+      return target.maxHealth - target.health;
+    };
+    const straight = damageAt(Math.PI / 2);
+    expect(straight).toBeGreaterThan(100);
+    expect(damageAt(-Math.PI / 2)).toBeGreaterThan(straight);
   });
 
-  it("sudo clears the room, once per floor", () => {
+  it("sudo stops everybody for a moment, breaks nobody, and works once per floor", () => {
     const game = createEmptyRoom();
-    addRobot(game, "walker", 9, 5.5);
-    addRobot(game, "drone", 9, 3.5);
+    const robots = [
+      addRobot(game, "walker", 9, 5.5, { stunTime: 0 }),
+      addRobot(game, "drone", 9, 3.5, { stunTime: 0 }),
+    ];
     press(game, { sudo: true });
-    expect(game.kills).toBe(2);
+    expect(game.kills).toBe(0);
+    for (const robot of robots) expect(robot.stunTime).toBeGreaterThan(3);
     expect(game.player.sudoReady).toBe(false);
     enterFloor(game, 1);
     expect(game.player.sudoReady).toBe(true);
@@ -304,7 +304,7 @@ describe("aiming up and down", () => {
       const target = addRobot(game, "walker", 10.5, 5.5);
       game.player.weapon = "stapler";
       game.player.pitch = pitch;
-      press(game, { attack: true });
+      aimAndFire(game);
       return target.maxHealth - target.health;
     };
     expect(shootAt(0)).toBe(0);
@@ -344,12 +344,14 @@ describe("security cameras", () => {
     const game = createEmptyRoom();
     const camera = addCamera(game);
     game.player.weapon = "stapler";
-    press(game, { attack: true });
+    camera.cooldown = 99;
+    aimAndFire(game);
     expect(camera.isBroken).toBe(false);
 
     const eyes = eyesOf(game.player);
+    hold(game, {}, 1);
     game.player.pitch = (camera.z - eyes.z) / (camera.x - eyes.x);
-    hold(game, { attack: true }, 0.5);
+    aimAndFire(game);
     expect(camera.isBroken).toBe(true);
     hold(game, {}, 3);
     expect(game.events.some((event) => event.type === "alarm")).toBe(false);
@@ -409,62 +411,17 @@ describe("robots", () => {
     expect(game.nightShiftArrivesAt).toBeGreaterThan(game.time + 10);
   });
 
-  it("Night Shift stays away from the first floor and visits the others", () => {
+  it("Night Shift only comes to whoever takes the first fuse of the first floor", () => {
     const visits = (floor: number) => {
       const game = createGame(8, floor);
-      game.robots = [];
-      game.nextPatrolAt = Infinity;
-      game.nextAmbushAt = Infinity;
-      game.style.boredSince = Infinity;
-      for (let time = 0; time < 90; time += FRAME) {
-        press(game, {});
-        if (game.robots.some((robot) => robot.kind === "night")) return true;
-      }
-      return false;
+      Object.assign(game, { robots: [], iceArrivesAt: Infinity, nextAmbushAt: Infinity });
+      game.items = [{ id: 1, kind: "fuse", x: game.player.x, y: game.player.y }];
+      hold(game, {}, 60);
+      return game.events.some(({ type }) => type === "nightShiftArrives");
     };
-    expect(visits(0)).toBe(false);
-    expect(visits(1)).toBe(true);
-    expect(visits(4)).toBe(true);
-  });
-});
-
-describe("NEXUS", () => {
-  it.each([true, false])("sits, goes down instead of dying, and can be spared: %s", (spare) => {
-    const game = createGame(3, NEXUS_FLOOR);
-    const nexus = game.robots[0];
-    press(game, { sit: true });
-    expect(nexus.action).toBe("sit");
-    const { x } = nexus;
-    hold(game, {}, 1);
-    expect(nexus.x).toBe(x);
-
-    damageRobot(game, nexus, 99999, "ping", game.player);
-    expect(nexus.action).toBe("down");
-    expect(game.status).toBe("playing");
-
-    Object.assign(game.player, { x: nexus.x, y: nexus.y + 1.5 });
-    press(game, {});
-    press(game, { use: spare, attack: !spare });
-    /* It isn't over yet: see wayUp.test.ts. */
-    expect(game.status).toBe("playing");
-    expect(game.wayUp).not.toBeNull();
-    expect(game.sparedNexus).toBe(spare);
-  });
-
-  it("walks around a pillar instead of getting stuck behind it", () => {
-    for (let seed = 1; seed <= 8; seed++) {
-      const game = createGame(seed, NEXUS_FLOOR);
-      const nexus = game.robots[0];
-      Object.assign(game.player, { x: 13.5, y: 14.5 });
-      Object.assign(nexus, { x: 13.5, y: 7.5 });
-      let closest = Infinity;
-      for (let time = 0; time < 12; time += FRAME) {
-        press(game, {});
-        game.player.health = 100;
-        closest = Math.min(closest, distanceBetween(nexus, game.player));
-      }
-      expect(closest, `seed ${seed}`).toBeLessThan(4);
-    }
+    expect(visits(0)).toBe(true);
+    expect(visits(2)).toBe(false);
+    expect(visits(4)).toBe(false);
   });
 });
 
@@ -474,7 +431,7 @@ describe("upgrades", () => {
       const game = createEmptyRoom();
       const target = addRobot(game, "walker", 6.6, 5.5);
       game.player.upgrades = upgrades;
-      press(game, { attack: true });
+      swing(game);
       return target.maxHealth - target.health;
     };
     expect(bladeDamage(["whetstone"])).toBeGreaterThan(bladeDamage([]));
@@ -558,7 +515,8 @@ describe("a whole run, played by the test player", () => {
     const results = games.map((game) => game.killer ?? "WON");
     const placeOf = (game: Game) => `${game.floor + 1}${game.special ? ` ${game.special}` : ""}`;
     console.log(games.map((game, index) => `${placeOf(game)}: ${results[index]}`).join(", "));
-    const pastFirstFloor = games.filter((game) => game.floor > 0);
+    /* Whoever wins ends up on the first floor again. */
+    const pastFirstFloor = games.filter((game) => game.floor > 0 || game.wayUp !== null);
     const wins = games.filter((game) => game.status === "won");
     expect(pastFirstFloor.length).toBeGreaterThanOrEqual(9);
     expect(wins.length).toBeLessThanOrEqual(3);

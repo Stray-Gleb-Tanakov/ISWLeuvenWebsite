@@ -11,7 +11,6 @@ import { eyesOf } from "./player";
 import { scaleDamage } from "./robotActions";
 import { moveRobot, robotCentre } from "./robotBody";
 import { createRobot, dropItem } from "./spawn";
-import { addStyle } from "./style";
 import { isLitByTorch } from "./torch";
 import type { Game, ItemKind, Point, Robot } from "./types";
 import { OFF } from "./specialConfig";
@@ -131,8 +130,7 @@ function lunge(game: Game, off: Robot, seconds: number) {
   off.actionTime -= seconds;
   moveRobot(game, off, angleTo(off, player), OFF.lungeSpeed * seconds);
   if (distanceBetween(off, player) < OFF.reach) {
-    const isDodged = player.dashTime > 0;
-    if (!isDodged) hitPlayer(game, off);
+    hitPlayer(game, off);
     off.actionTime = 0;
   }
   if (off.actionTime > 0) return;
@@ -165,7 +163,6 @@ function meetLight(game: Game, off: Robot) {
   }
   /* Caught. It ends up just beside the light, and can't move. */
   game.events.push({ type: "offCaught", x, y, z });
-  addStyle(game, "caught");
   const side = game.random() < 0.5 ? 1 : -1;
   appearInTheDark(game, off, side * OFF.besideLight, OFF.stunDistance);
   off.stunTime = OFF.stunTime;
@@ -233,8 +230,6 @@ function switchLightsOn(game: Game, off: Robot) {
   game.liftPowered = true;
   game.torchDeadUntil = 0;
   game.kills++;
-  game.score += OFF.score;
-  addStyle(game, "lightsOn");
   game.events.push({ type: "offDies", x: off.x, y: off.y });
 }
 

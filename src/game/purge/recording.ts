@@ -1,11 +1,10 @@
 /* Remembers how the player moved, for Yesterday's You (yesterday.ts). */
 
 import { RECORDING, WEAPON_ORDER } from "./config";
-import { normalizeAngle } from "./geometry";
 import type { Game, GameEvent, Input, WeaponId } from "./types";
 
 /* Things the player did since the previous step of the recording. Added together in one number. */
-export const ACTIONS = { attack: 1, dashLeft: 2, dashRight: 4, jump: 8, crouch: 16, torch: 32 };
+export const ACTIONS = { attack: 1, run: 2, jump: 8, crouch: 16, torch: 32 };
 
 export interface RecordedStep {
   x: number;
@@ -18,8 +17,8 @@ export interface RecordedStep {
 export interface Habits {
   favouriteWeapon: WeaponId;
   /* 1 is right, -1 is left. */
-  dashSide: 1 | -1;
-  dashes: number;
+  /* The share of the time they ran. */
+  running: number;
   jumps: number;
   /* 0 to 1. */
   sneaking: number;
@@ -69,8 +68,8 @@ export function recordPlayer(game: Game, input: Input, newEvents: GameEvent[]) {
     if (event.type === "swing") rememberAttack(recording, "cutter");
     if (event.type === "shoot") rememberAttack(recording, event.weapon);
     if (event.type === "jump") recording.pendingActions |= ACTIONS.jump;
-    if (event.type === "dash") recording.pendingActions |= dashAction(game);
   }
+  if (input.run) recording.pendingActions |= ACTIONS.run;
   if (input.crouch) recording.pendingActions |= ACTIONS.crouch;
   if (player.torchOn) recording.pendingActions |= ACTIONS.torch;
 
@@ -85,11 +84,6 @@ export function recordPlayer(game: Game, input: Input, newEvents: GameEvent[]) {
 function rememberAttack(recording: Recording, weapon: WeaponId) {
   recording.pendingActions |= ACTIONS.attack;
   recording.attacksWith[weapon]++;
-}
-
-function dashAction({ player }: Game): number {
-  const angle = normalizeAngle(Math.atan2(player.dashY, player.dashX) - player.angle);
-  return angle < 0 ? ACTIONS.dashLeft : ACTIONS.dashRight;
 }
 
 /* Null if there is nothing worth meeting again: a very short run, or a floor that was already a
@@ -113,13 +107,10 @@ export function createYesterday(game: Game): Yesterday | null {
 
 function findHabits(game: Game, { steps, attacksWith }: Recording): Habits {
   const countSteps = (action: number) => steps.filter((step) => step.actions & action).length;
-  const left = countSteps(ACTIONS.dashLeft);
-  const right = countSteps(ACTIONS.dashRight);
   const byUse = [...WEAPON_ORDER].sort((first, second) => attacksWith[second] - attacksWith[first]);
   return {
     favouriteWeapon: byUse[0],
-    dashSide: left > right ? -1 : 1,
-    dashes: left + right,
+    running: countSteps(ACTIONS.run) / steps.length,
     jumps: countSteps(ACTIONS.jump),
     sneaking: countSteps(ACTIONS.crouch) / steps.length,
     accuracy: game.shotsFired > 0 ? game.shotsHit / game.shotsFired : 0,

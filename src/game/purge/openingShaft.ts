@@ -1,6 +1,6 @@
-/* The lift shaft in the opening, with an open door on every floor. The camera always looks at the wall with the doors,
-   so this only has to draw that wall and the two next to it. What is behind a door is drawn by scene.ts, on a screen of
-   its own, and copied into the doorway. */
+/* The lift shaft in the opening, with an open door on every floor. The camera always looks at the wall with the
+   doors, so this only has to draw that wall and the two next to it. What is behind a door is drawn by scene.ts,
+   on a screen of its own, and copied into the doorway. */
 
 import { heightAtRow, project, rowAtHeight, type Camera } from "./camera";
 import type { Effects } from "./effects";

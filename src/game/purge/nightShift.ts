@@ -1,7 +1,7 @@
 /* The Night Shift: a maintenance robot that walks towards the player, but stands still while it is
    being looked at. It can't be destroyed. After touching the player it disappears for a while. */
 
-import { NIGHT_SHIFT, ROBOTS } from "./config";
+import { HIDING, NIGHT_SHIFT, ROBOTS } from "./config";
 import { damagePlayer, removeNightShift } from "./damage";
 import {
   angleDifference,
@@ -14,7 +14,7 @@ import { eyesOf } from "./player";
 import { moveRobot, robotCentre, updateRobotHeight } from "./robotBody";
 import { createRobot } from "./spawn";
 import { isRoomLit, isTorchWorking } from "./torch";
-import { findHiddenPlaces } from "./waves";
+import { findHiddenPlaces } from "./hiddenPlaces";
 import type { Game, Robot } from "./types";
 
 /* It scrapes over the floor this often while it moves, in seconds. */
@@ -47,6 +47,11 @@ export function spawnNightShift(game: Game) {
 export function updateNightShift(game: Game, robot: Robot, seconds: number) {
   robot.stunTime = Math.max(0, robot.stunTime - seconds);
   updateRobotHeight(game, robot, seconds);
+  if (hasOtherWork(game, robot)) {
+    removeNightShift(game, robot, NIGHT_SHIFT.backAfterTouch);
+    game.events.push({ type: "nightShiftLeaves", x: robot.x, y: robot.y });
+    return;
+  }
   const wasFrozen = robot.frozen;
   robot.frozen = isBeingWatched(game, robot);
   if (robot.frozen || robot.stunTime > 0) return;
@@ -56,12 +61,20 @@ export function updateNightShift(game: Game, robot: Robot, seconds: number) {
   robot.cooldown -= seconds;
   if (robot.cooldown > 0) return;
 
+  const isAtTheDoor = game.hiding && distanceBetween(robot, game.hiding.locker) < HIDING.standsWithin;
+  if (isAtTheDoor) return;
   approachPlayer(game, robot, seconds);
-  const isDashing = game.player.dashTime > 0;
   const isSameHeight = Math.abs(robot.z - game.player.z) < 0.9;
   const isClose = distanceBetween(robot, game.player) < NIGHT_SHIFT.touchRange;
   const canTouch = isClose && isSameHeight;
-  if (canTouch && !isDashing) touchPlayer(game, robot);
+  if (canTouch) touchPlayer(game, robot);
+}
+
+/* It can't open a locker. It stands in front of it for a while, as close as it can, and then it has other work to
+   do. */
+function hasOtherWork({ hiding, time }: Game, robot: Robot): boolean {
+  if (!hiding || time - hiding.enteredAt < HIDING.nightShiftWaits) return false;
+  return distanceBetween(robot, hiding.locker) < HIDING.nightShiftIsNear;
 }
 
 function approachPlayer(game: Game, robot: Robot, seconds: number) {

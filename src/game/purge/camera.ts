@@ -7,8 +7,8 @@ import type { Game, Point, Point3 } from "./types";
 
 /* Half the width of the view at one tile away. 0.95 is a field of view of about 87 degrees. */
 const HALF_VIEW = 0.95;
-/* A dash makes the view a bit wider for a moment, which feels faster. */
-const DASH_EXTRA_VIEW = 0.12;
+/* During a long fall the view gets a bit wider, which feels faster. */
+const RUSH_EXTRA_VIEW = 0.12;
 
 /* The level is drawn column by column, and that only works for somebody who looks straight ahead: then every
    wall stands upright in the picture. For somebody who looks up or down, the picture is made in two steps.
@@ -44,7 +44,7 @@ export function createCamera(game: Game, effects: Effects): Camera {
   const angle = player.angle + (Math.random() - 0.5) * shake * 0.018;
   const directionX = Math.cos(angle);
   const directionY = Math.sin(angle);
-  const halfView = HALF_VIEW + (effects.reducedMotion ? 0 : effects.dashBlur * DASH_EXTRA_VIEW);
+  const halfView = HALF_VIEW + (effects.reducedMotion ? 0 : effects.rush * RUSH_EXTRA_VIEW);
   const rowsPerTile = (COLUMNS * CELL_WIDTH) / (2 * halfView) / CELL_HEIGHT;
   const lookingUp = Math.atan(player.pitch - leanForward(game, effects));
   const tilt = lookingUp + viewMovement(effects, shake) / rowsPerTile;
@@ -141,10 +141,13 @@ export function leanSideways(game: Game, effects: Effects): number {
   return leanAlong(game, effects, game.player.angle + Math.PI / 2);
 }
 
+/* Down with every step, and slowly up again. */
+const bobInBoots = (walkCycle: number) => 1.1 - Math.abs(Math.sin(walkCycle * 2)) ** 1.5 * 2.6;
+
 /* The view bobs while running, dips on landing and kicks when shooting. */
 function viewMovement(effects: Effects, shake: number): number {
   if (effects.reducedMotion) return 0;
-  const bob = Math.sin(effects.walkCycle * 2) * 0.9;
+  const bob = bobInBoots(effects.walkCycle);
   const jolt = (Math.random() - 0.5) * shake * 3.2;
   return bob + jolt + effects.recoil * 2 - effects.landing * 6;
 }

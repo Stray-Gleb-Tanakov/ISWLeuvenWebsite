@@ -8,7 +8,7 @@ import { distanceToPipe, isPipeWarm } from "./pipes";
 import { lightUp } from "./snowLevel";
 import { createRobot } from "./spawn";
 import type { Game, Point, RobotKind, SnowPlace } from "./types";
-import { findHiddenPlaces } from "./waves";
+import { findHiddenPlaces } from "./hiddenPlaces";
 import { GENERATOR, SNOW_FLOOR } from "./specialConfig";
 
 export function updatePlaces(game: Game, seconds: number) {

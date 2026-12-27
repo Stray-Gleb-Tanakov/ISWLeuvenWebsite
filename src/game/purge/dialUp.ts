@@ -2,6 +2,7 @@
    whatever is standing there, robots included. Light doesn't matter to it. Being quiet does. */
 
 import { DIAL_UP } from "./config";
+import { hurtInternNear } from "./intern";
 import { damagePlayer, damageRobot, pushPlayer } from "./damage";
 import { angleTo, countStepsTo, distanceBetween, followSteps } from "./geometry";
 import { applyPush, updateRobotHeight, walkSafely } from "./robotBody";
@@ -12,7 +13,8 @@ const routes = new WeakMap<Robot, Int16Array>();
 
 /* Called for every sound in the game. Its hearing is much better than anybody else's. */
 export function dialUpHears(game: Game, robot: Robot, source: Point, loudness: number) {
-  if (distanceBetween(robot, source) > loudness * DIAL_UP.hearing) return;
+  const isOffline = robot.stunTime > 0;
+  if (isOffline || distanceBetween(robot, source) > loudness * DIAL_UP.hearing) return;
   goTowards(game, robot, source);
 }
 
@@ -76,16 +78,27 @@ function wander(game: Game, robot: Robot, seconds: number) {
   if (isBlocked) robot.restTime = 0;
 }
 
+/* It thinks that was it. Until it has dialled in again it doesn't hear anything, and the player should be gone
+   by then. */
+function loseConnection(game: Game, robot: Robot) {
+  robot.stunTime = DIAL_UP.offlineFor;
+  robot.awareness = "patrol";
+  robot.patrolGoal = null;
+  game.events.push({ type: "dialUpHangsUp", x: robot.x, y: robot.y });
+}
+
 function hitEverythingInReach(game: Game, robot: Robot) {
   if (robot.cooldown > 0) return;
+  if (robot.awareness === "hunting") hurtInternNear(game, robot, DIAL_UP.reach);
   const { player } = game;
   const isInReach = (target: Point & { z: number }) =>
     distanceBetween(robot, target) < DIAL_UP.reach && Math.abs(target.z - robot.z) < 1.1;
 
-  if (isInReach(player) && player.dashTime <= 0) {
+  if (isInReach(player)) {
     robot.cooldown = DIAL_UP.cooldown;
     damagePlayer(game, DIAL_UP.damage, robot, "Dial-Up. you were too loud");
     pushPlayer(game, angleTo(robot, player), 12);
+    loseConnection(game, robot);
     return;
   }
   const victim = game.robots.find((other) => {

@@ -10,15 +10,15 @@ import type { Game, Point, Robot } from "./types";
 /* ---------- Ice Auger ---------- */
 
 const AUGER = {
-  strikeDistance: 2.3,
-  /* Seconds that the snow shakes before it comes up. */
-  warningTime: 0.75,
-  reach: 0.8,
-  damage: 20,
+  strikeDistance: 1.9,
+  /* Seconds that the snow shakes before it comes up. Enough to step aside, for somebody who doesn't freeze. */
+  warningTime: 1.2,
+  reach: 0.72,
+  damage: 26,
   throwsUp: 5,
   /* It has to get its breath back above the snow. That's when it can be hit. */
-  standsFor: 2.4,
-  cooldown: 3,
+  standsFor: 3,
+  cooldown: 4.5,
 };
 
 /* All that can be seen is a heap of snow that moves. Nothing can hit it in there. */
@@ -74,11 +74,11 @@ function comeUp(game: Game, robot: Robot) {
 const PLOW = {
   turnSpeed: 1.5,
   chargesFrom: 15,
-  revTime: 1.15,
+  revTime: 1.4,
   /* This long before it leaves, it stops aiming. */
   lockTime: 0.3,
-  chargeSpeed: 10,
-  chargeTime: 2.3,
+  chargeSpeed: 8,
+  chargeTime: 2.6,
   reach: 1,
   damage: 27,
   push: 15,
@@ -86,6 +86,7 @@ const PLOW = {
   crashTime: 2.8,
   skidTime: 1.1,
   pause: 0.8,
+  helplessMultiplier: 1.5,
   /* Half of what its blade covers, in radians. */
   bladeAngle: 1,
 };
@@ -94,6 +95,11 @@ const PLOW = {
 export function isBehindBlade(robot: Robot, source: Point): boolean {
   if (robot.kind !== "plow" || robot.action === "dazed") return false;
   return angleDifference(angleTo(robot, source), robot.facing) < PLOW.bladeAngle;
+}
+
+/* A lot easier to hurt while it's stuck somewhere. */
+export function damageToPlow({ action }: Robot, damage: number): number {
+  return action === "dazed" ? damage * PLOW.helplessMultiplier : damage;
 }
 
 /* Turns around slowly, revs, and then goes in a straight line until something stops it. */
@@ -109,7 +115,7 @@ export function updatePlow(game: Game, robot: Robot, view: View, seconds: number
       return;
     case "dazed":
       if (robot.actionTime > 0) return;
-      startAction(robot, "stalk", 0);
+      startAction(robot, "prowl", 0);
       robot.cooldown = PLOW.pause;
       return;
     default:
@@ -150,8 +156,7 @@ function charge(game: Game, robot: Robot, view: View, seconds: number) {
   }
   const isSameHeight = Math.abs(robot.z - game.player.z) < 1;
   const isInFront = angleDifference(view.angle, robot.facing) < 1.3;
-  const isDashing = game.player.dashTime > 0;
-  if (view.distance < PLOW.reach && isSameHeight && isInFront && !isDashing) {
+  if (view.distance < PLOW.reach && isSameHeight && isInFront) {
     damagePlayer(game, scaleDamage(game, PLOW.damage), robot, "a snowplow. you were in the way");
     pushPlayer(game, robot.facing, PLOW.push);
     startAction(robot, "dazed", PLOW.skidTime);

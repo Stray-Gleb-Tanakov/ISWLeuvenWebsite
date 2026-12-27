@@ -80,7 +80,6 @@ describe("metal doors", () => {
     for (let seed = 1; seed <= 6; seed++) {
       const game = createGame(seed, 2);
       game.robots = [];
-      game.nextPatrolAt = Infinity;
       game.nextAmbushAt = Infinity;
       game.nightShiftArrivesAt = Infinity;
       const { level, player } = game;
@@ -159,7 +158,8 @@ describe("levels", () => {
   it("always have a terminal that can be reached while a fuse can't", () => {
     let unreachable = 0;
     for (let seed = 1; seed <= 24; seed++) {
-      const game = createGame(seed * 13, seed % 5);
+      /* Only on the third floor there is something important behind a metal door. */
+      const game = createGame(seed * 13, 2);
       const steps = countStepsTo(game.level, game.player);
       const canReach = ({ x, y }: { x: number; y: number }) => {
         return steps[tileIndex(game.level, x, y)] >= 0;

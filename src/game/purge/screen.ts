@@ -63,6 +63,14 @@ export class Screen {
     this.paper[cell] = color;
   }
 
+  /* Light that falls on whatever is already there. share is from 0 to 1. */
+  lighten(cell: number, [red, green, blue]: Color, share: number) {
+    for (const colors of [this.ink, this.paper]) {
+      const [oldRed, oldGreen, oldBlue] = unpackColor(colors[cell]);
+      colors[cell] = packColor(oldRed + red * share, oldGreen + green * share, oldBlue + blue * share);
+    }
+  }
+
   /* Draws a character and leaves the paper behind it as it was. */
   drawOver(column: number, row: number, glyph: string, color: Color) {
     if (!isOnScreen(column, row)) return;

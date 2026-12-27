@@ -18,16 +18,20 @@ import {
   forgetRun,
   hasSeenIntro,
   hasSeenOpening,
+  isInTheIce,
   loadBestRun,
   loadClosedTab,
   loadFoundEndings,
   loadLastEnding,
   loadMouseSpeed,
+  loadDiary,
   loadRun,
   loadYesterday,
   rememberFound,
   rememberIntro,
   rememberOpening,
+  rememberIce,
+  saveDiary,
   saveClosedTab,
   saveIfBest,
   saveLastEnding,
@@ -40,10 +44,13 @@ import { useKeyLabels } from "@/components/purge/useKeyLabels";
 import { FLOOR_NAMES } from "@/game/data";
 import { moodOf } from "@/game/iswchan";
 import { loadMemory } from "@/game/memory";
+import { ACHIEVEMENTS, loadAchievements, rememberAchievement } from "@/game/purge/achievements";
+import { isCanteen } from "@/game/purge/canteen";
 import { NEXUS_FLOOR, WEAPONS } from "@/game/purge/config";
 import { Controls } from "@/game/purge/controls";
 import { welcomeBack } from "@/game/purge/closedTab";
 import { DYING_TIME } from "@/game/purge/dying";
+import { prepareBodies } from "@/game/purge/bodiesReady";
 import { chooseUpgrade, createGame } from "@/game/purge/game";
 import { INTRO_SPEED, introInput, setUpIntroScene } from "@/game/purge/introScene";
 import { dayOffGreeting, takeDayOff, type DayOffChoice } from "@/game/purge/dayOff";
@@ -78,6 +85,7 @@ import { findShortcut, takeShortcut } from "@/game/purge/shortcut";
 import type { Game, GameEvent, UpgradeId } from "@/game/purge/types";
 import { WindSound } from "@/game/purge/windSound";
 import { prefersCalm } from "@/lib/calm";
+import { HELPDESK_FLOOR } from "@/game/purge/helpdeskConfig";
 import { isMuted, setMuted, typing } from "@/lib/sfx";
 
 const WIDTH = COLUMNS * CELL_WIDTH;
@@ -106,6 +114,7 @@ function createSession(): Session {
   const mood = moodOf(loadMemory().affection);
   const knowsHerName = loadFoundEndings().includes("glass");
   const game = createGame(seed, 0, mood, loadYesterday(), lastEnding, knowsHerName);
+  game.isInTheIce = isInTheIce();
   const session = new Session(game, prefersCalm(), lastEnding);
   const shortcut = findShortcut(window.location);
   if (shortcut) takeShortcut(session.game, shortcut);
@@ -169,7 +178,9 @@ const Purge = ({ onExit }: PurgeProps) => {
 
   const showAnnouncements = useCallback((events: GameEvent[], day: number) => {
     for (const event of events) {
-      const text = announcementFor(event, day);
+      /* Only the first time. */
+      const isOldNews = event.type === "achievement" && !rememberAchievement(event.id);
+      const text = isOldNews ? null : announcementFor(event, day);
       if (text) setAnnouncement({ id: Date.now(), ...text });
     }
   }, []);
@@ -191,6 +202,9 @@ const Purge = ({ onExit }: PurgeProps) => {
   useEffect(() => {
     if (controlsRef.current) controlsRef.current.mouseSpeed = mouseSpeed;
   }, [mouseSpeed]);
+
+  /* The first monsters are photographed while the title is still on the screen. */
+  useEffect(() => prepareBodies(0), []);
 
   /* The game loop. */
   useEffect(() => {
@@ -233,7 +247,7 @@ const Purge = ({ onExit }: PurgeProps) => {
         );
         if (update.line) say(update.line);
         showAnnouncements(update.events, session.game.day);
-        keepRun(update.events);
+        keepRun(session.game, update.events);
         /* The walk home is long enough to load the pictures of the endings. */
         const isMorning = (event: GameEvent) => {
           return event.type === "specialFloorEntered" && event.special === "morning";
@@ -311,12 +325,16 @@ const Purge = ({ onExit }: PurgeProps) => {
   /* When the player leaves in the middle of a floor. */
   useEffect(() => {
     if (phase !== "playing" && phase !== "paused") return;
-    const remember = () => saveClosedTab(session.game);
+    const remember = () => {
+      saveDiary(session.game);
+      saveClosedTab(session.game);
+    };
     window.addEventListener("pagehide", remember);
     return () => window.removeEventListener("pagehide", remember);
   }, [phase, session]);
 
   const quit = () => {
+    saveDiary(session.game);
     saveClosedTab(session.game);
     onExit();
   };
@@ -472,7 +490,13 @@ const Purge = ({ onExit }: PurgeProps) => {
           }}
         />
         {showHud && (
-          <PurgeHud game={game} line={line} announcement={announcement} keyLabel={keyLabel} />
+          <PurgeHud
+            game={game}
+            line={line}
+            announcement={announcement}
+            keyLabel={keyLabel}
+            showsMap={controlsRef.current?.isHeld("Tab") ?? false}
+          />
         )}
         {phase === "title" && (
           <TitleMenu
@@ -481,6 +505,8 @@ const Purge = ({ onExit }: PurgeProps) => {
             dayOff={dayOff}
             onDayOffChange={(everybodyDies) => dayOff && setDayOff({ ...dayOff, everybodyDies })}
             found={loadFoundEndings()}
+            achievements={loadAchievements()}
+            diary={loadDiary()}
             keyLabel={keyLabel}
             settings={settings}
             onStart={start}
@@ -533,10 +559,14 @@ function playSecret() {
 
 /* The browser keeps the run from one floor to the next. Dying ends it at once, so closing the tab while
    falling over doesn't help. */
-function keepRun(events: GameEvent[]) {
+function keepRun(game: Game, events: GameEvent[]) {
   for (const event of events) {
+    if (event.type === "playerFrozen") rememberIce(true);
+    if (event.type === "iceShatters") rememberIce(false);
     if (event.type === "runSaved") saveRun(event.save);
-    if (event.type === "playerDied" || event.type === "won") forgetRun();
+    if (event.type !== "playerDied" && event.type !== "won") continue;
+    forgetRun();
+    saveDiary(game);
   }
 }
 
@@ -593,13 +623,22 @@ function useKeyboardAndMouse(
   }, [gameRef, canvasRef, controlsRef, phaseRef, goTo, endOpening]);
 }
 
+const HELPDESK_NAME = "FLOOR 5 — Helpdesk";
+const CANTEEN_NAME = "FLOOR 2 — Canteen";
+
 function announcementFor(event: GameEvent, day: number): Omit<Announcement, "id"> | null {
   if (event.type === "floorEntered") {
     const isLastFloor = event.floor === NEXUS_FLOOR;
     const isKnown = day > 1;
     const task = isKnown ? "you know where the fuses are" : "find the fuses, then the lift";
-    const subtitle = isLastFloor ? "one dog" : task;
+    if (isCanteen(event.floor)) return { title: CANTEEN_NAME, subtitle: "somebody ate the fuses" };
+    if (event.floor === HELPDESK_FLOOR) return { title: HELPDESK_NAME, subtitle: "don't run. don't cut the line" };
+    const subtitle = isLastFloor ? "four breakers. be quiet" : task;
     return { title: FLOOR_NAMES[event.floor], subtitle };
+  }
+  if (event.type === "achievement") {
+    const { title, text } = ACHIEVEMENTS[event.id];
+    return { title: `ACHIEVEMENT: ${title}`, subtitle: text };
   }
   if (event.type === "specialFloorEntered" && event.special === "snow") {
     return { title: "OUTSIDE", subtitle: "find somebody. keep warm" };
@@ -629,16 +668,14 @@ function announcementFor(event: GameEvent, day: number): Omit<Announcement, "id"
     return { title: "THE LIFT ONLY GOES DOWN", subtitle: "take the stairs. all of them" };
   }
   if (event.type === "climbs") {
-    return { title: FLOOR_NAMES[event.floor], subtitle: "up. the stairs are where you came in" };
+    const title = isCanteen(event.floor) ? CANTEEN_NAME : FLOOR_NAMES[event.floor];
+    return { title, subtitle: "up. the stairs are where you came in" };
   }
   if (event.type === "fallStarts") {
-    return { title: "YOU ARE FALLING", subtitle: "space is up, C is down. shoot" };
+    return { title: "YOU ARE FALLING", subtitle: "space is up, C is down. hold right click, and shoot" };
   }
   if (event.type === "yesterdayAppears") {
     return { title: "YOU'VE BEEN HERE BEFORE", subtitle: "something remembers how you walk" };
-  }
-  if (event.type === "waveComes" && event.size > 5) {
-    return { title: "THEY HEARD THAT", subtitle: `${event.size} of them are on their way` };
   }
   if (event.type === "pickup" && event.newWeapon) {
     const { name, description } = WEAPONS[event.newWeapon];

@@ -29,6 +29,11 @@ const ATTACK_OF: Partial<Record<RobotKind, HeapAttack>> = {
   caller: "bolts",
   kettle: "sweepers",
   radiator: "slabs",
+  dayshift: "leap",
+  lunch: "paper",
+  copy: "paper",
+  onhold: "slabs",
+  root: "wall",
 };
 const ATTACKS_WITHOUT_KILLS: HeapAttack[] = ["paper"];
 const MOST_ATTACKS = 3;

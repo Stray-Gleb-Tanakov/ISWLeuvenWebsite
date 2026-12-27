@@ -5,6 +5,7 @@ import { applyGravity, moveAtAngle, moveWithCollision, type BodySize } from "./g
 import { waitsForDoor } from "./lessons";
 import { ceilingAt, floorAt, isVoid } from "./level";
 import { isFreeFalling, matchHeight } from "./shaft";
+import { changeStorey, isHole } from "./storeys";
 import type { Game, Point3, Robot } from "./types";
 
 export const isFlying = ({ kind }: Robot) => kind === "drone" || kind === "caller";
@@ -26,6 +27,7 @@ export function robotCentre(robot: Robot): Point3 {
 
 /* Returns true if something was in the way. */
 export function moveRobot(game: Game, robot: Robot, angle: number, distance: number): boolean {
+  robot.walked += distance;
   return moveAtAngle(game.level, robot, angle, distance, robotBody(robot));
 }
 
@@ -37,7 +39,9 @@ export function walkSafely(game: Game, robot: Robot, angle: number, distance: nu
   const aheadX = robot.x + Math.cos(angle) * LOOK_AHEAD;
   const aheadY = robot.y + Math.sin(angle) * LOOK_AHEAD;
   const canFly = isFlying(robot) || isFreeFalling(game);
-  const wouldFall = !canFly && isVoid(game.level, aheadX, aheadY);
+  /* Through a hole they only go when somebody is down there. */
+  const isBadIdea = robot.awareness !== "hunting" && isHole(game.level, aheadX, aheadY);
+  const wouldFall = !canFly && (isVoid(game.level, aheadX, aheadY) || isBadIdea);
   if (wouldFall || waitsForDoor(game, aheadX, aheadY)) return true;
   return moveRobot(game, robot, angle, distance);
 }
@@ -61,7 +65,7 @@ export function updateRobotHeight(game: Game, robot: Robot, seconds: number) {
     applyGravity(game.level, robot, robotBody(robot), PLAYER.gravity, seconds);
     return;
   }
-  const isOverVoid = isVoid(game.level, robot.x, robot.y);
+  const isOverVoid = isVoid(game.level, robot.x, robot.y) || isHole(game.level, robot.x, robot.y);
   const floor = isOverVoid ? robot.z : floorAt(game.level, robot.x, robot.y);
   const floats = ROBOTS[robot.kind].floats * robot.size;
   const hover = isOverVoid ? floor : floor + floats;
@@ -71,4 +75,5 @@ export function updateRobotHeight(game: Game, robot: Robot, seconds: number) {
   const maxChange = DRONE_CLIMB_SPEED * seconds;
   const change = Math.min(wanted, highest) - robot.z;
   robot.z += Math.max(-maxChange, Math.min(maxChange, change));
+  changeStorey(game.level, robot);
 }

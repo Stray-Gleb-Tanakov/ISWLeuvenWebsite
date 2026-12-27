@@ -1,6 +1,6 @@
-/* Draws everything that hangs on a cable: the loose ones on the ceiling, and the player's hook. */
+/* Draws everything that hangs on a cable: the loose ones on the ceiling. */
 
-import { placeInPicture, project, rowAtHeight } from "./camera";
+import { project, rowAtHeight } from "./camera";
 import { CABLE } from "./config";
 import { ceilingAt, floorAt } from "./level";
 import { COLUMNS, ROWS, type Color } from "./screen";
@@ -11,7 +11,6 @@ const RUBBER: Color = [58, 60, 68];
 const COPPER: Color = [206, 124, 66];
 const LIGHTNING: Color = [150, 225, 255];
 const WARNING_SPARK: Color = [255, 196, 90];
-const ETHERNET: Color = [96, 170, 255];
 /* The end of a loose cable hangs this far above the floor. */
 const END_HEIGHT = 0.35;
 const NEAR_LIMIT = 0.25;
@@ -112,23 +111,5 @@ function drawLightning(view: WorldView, end: Point3, floor: number, isCalm: bool
       drawSegment(view, from, to, LIGHTNING, 1);
       from = to;
     }
-  }
-}
-
-/* From the player's left hand to where the plug is stuck. */
-export function drawHookCable({ screen, camera }: WorldView, end: Point3) {
-  const { depth, column, row } = placeInPicture(camera, end);
-  if (depth < NEAR_LIMIT) return;
-  const target = { x: column, y: row };
-  const hand = { x: COLUMNS * 0.3, y: ROWS + 2 };
-  const length = Math.hypot(target.x - hand.x, target.y - hand.y);
-  for (let index = 0; index < length; index++) {
-    const share = index / length;
-    const sag = Math.sin(share * Math.PI) * 2.5;
-    const x = Math.round(hand.x + (target.x - hand.x) * share);
-    const y = Math.round(hand.y + (target.y - hand.y) * share + sag);
-    screen.drawOver(x, y, "█", ETHERNET);
-    /* Closer to the hand it is thicker. */
-    if (share < 0.35) screen.drawOver(x + 1, y, "█", ETHERNET);
   }
 }

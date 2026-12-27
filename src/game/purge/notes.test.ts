@@ -6,7 +6,7 @@ import { enterFloor } from "./floors";
 import { distanceBetween } from "./geometry";
 import { leadAngle } from "./lessons";
 import { boardInView, holdMeeting, type LessonId } from "./notes";
-import { addRobot, createEmptyRoom, hold, press, unaware } from "./testRoom";
+import { addRobot, createEmptyRoom, hold, press, swing, unaware } from "./testRoom";
 import type { Game, GameEvent } from "./types";
 import { damagePlayer } from "./damage";
 import { openTerminal, runCommand } from "./commands";
@@ -26,14 +26,11 @@ describe("the notes about the player", () => {
     press(game, { attack: true });
     press(game, { jump: true });
     hold(game, {}, 1);
-    game.player.angle = 0;
-    press(game, { sideways: 1, dash: true });
-    const { habits, dashesRight, dashesLeft } = game.notes;
+    hold(game, { forward: 1, run: true }, 1.5);
+    const { habits } = game.notes;
     expect(habits.blade).toBe(1);
     expect(habits.jump).toBe(1);
-    expect(habits.dash).toBe(1);
-    expect(dashesRight).toBe(1);
-    expect(dashesLeft).toBe(0);
+    expect(habits.run).toBeGreaterThan(1);
     expect(habits.light).toBeGreaterThan(0.9);
   });
 
@@ -41,18 +38,18 @@ describe("the notes about the player", () => {
     const learnedOn = (floor: number) => {
       const game = createEmptyRoom();
       game.floor = floor;
-      Object.assign(game.notes.habits, { blade: 400, jump: 100, dash: 60, hook: 2 });
+      Object.assign(game.notes.habits, { blade: 140, jump: 60, run: 120, doors: 1 });
       holdMeeting(game);
       return game.notes.learned;
     };
     expect(learnedOn(1)).toEqual(["blade"]);
-    expect(learnedOn(3)).toEqual(["blade", "jump", "dash"]);
+    expect(learnedOn(3)).toEqual(["blade", "jump", "run"]);
   });
 
   it("cross a habit out when the player stops", () => {
     const game = createEmptyRoom();
     game.floor = 1;
-    game.notes.habits.jump = 60;
+    game.notes.habits.jump = 14;
     holdMeeting(game);
     expect(game.notes.learned).toEqual(["jump"]);
     game.floor = 2;
@@ -64,25 +61,24 @@ describe("the notes about the player", () => {
     expect(game.notes.toRead).toContain("you stopped");
   });
 
-  it("hang on a board near the start of the next floor, and ISW-Chan reads them", () => {
+  it("hang on a board near the start of the third floor, and ISW-Chan reads them", () => {
     let boards = 0;
     for (let seed = 1; seed <= 6; seed++) {
       const game = createGame(seed);
-      Object.assign(game.notes.habits, { dash: 50 });
-      Object.assign(game.notes, { dashesLeft: 40, dashesRight: 5 });
+      Object.assign(game.notes.habits, { run: 90 });
       game.events = [];
-      enterFloor(game, 1);
+      enterFloor(game, 2);
       const board = game.props.find((prop) => prop.kind === "whiteboard");
       if (!board) continue;
       boards++;
       expect(distanceBetween(board, game.player)).toBeLessThan(6.1);
       Object.assign(game.player, { x: board.x - 1.5, y: board.y, angle: 0 });
-      expect(boardInView(game)?.join(" ")).toContain("dashes to the left. 40 of 45 times");
+      expect(boardInView(game)?.join(" ")).toContain("runs. 90 steps");
       game.robots = [];
       game.player.health = 1_000_000;
       hold(game, {}, 8);
       const read = game.events.find((event) => event.type === "notesRead");
-      expect(read).toMatchObject({ line: expect.stringContaining("dashes to the left") });
+      expect(read).toMatchObject({ line: expect.stringContaining("runs. 90 steps") });
     }
     expect(boards).toBeGreaterThanOrEqual(5);
   });
@@ -99,15 +95,16 @@ describe("the notes about the player", () => {
 });
 
 describe("what the robots do with them", () => {
-  it("they step back after a swing", () => {
-    const distanceAfterSwing = (game: Game) => {
-      const robot = addRobot(game, "drone", 7.8, 5.5, { stunTime: 0, cooldown: 99 });
-      press(game, { attack: true });
-      hold(game, {}, 0.25);
-      return distanceBetween(robot, game.player);
-    };
-    const normal = distanceAfterSwing(createEmptyRoom());
-    expect(distanceAfterSwing(roomWithLesson("blade"))).toBeGreaterThan(normal + 0.5);
+  it("they step back after a swing, and even the Day Shift does", () => {
+    for (const kind of ["drone", "dayshift"] as const) {
+      const stepsBack = (game: Game) => {
+        addRobot(game, kind, 7.1, 5.5, { stunTime: 0, cooldown: 99, health: 900, maxHealth: 900 });
+        swing(game);
+        return happened(game, "robotDodges");
+      };
+      expect(stepsBack(createEmptyRoom())).toBe(false);
+      expect(stepsBack(roomWithLesson("blade")), kind).toBe(true);
+    }
   });
 
   it("they jump out of the crosshair, but not every time", () => {
@@ -123,7 +120,7 @@ describe("what the robots do with them", () => {
   });
 
   it("they aim at where the player is going", () => {
-    const game = roomWithLesson("dash");
+    const game = roomWithLesson("run");
     game.player.speedY = 5;
     const from = { x: 12, y: 5.5 };
     /* The player goes south. For a robot in the east that is to the left. */
@@ -142,16 +139,6 @@ describe("what the robots do with them", () => {
     hold(game, {}, 1);
     expect(happened(game, "landed")).toBe(true);
     expect(drone.cooldown).toBeLessThan(5);
-  });
-
-  it("they cut the cable of the hook", () => {
-    const game = roomWithLesson("hook");
-    addRobot(game, "drone", 7.5, 7.5);
-    game.player.angle = 0;
-    hold(game, { hook: true }, 0.6);
-    expect(happened(game, "cableCut")).toBe(true);
-    expect(game.player.hook).toBeNull();
-    expect(game.player.hookCooldown).toBeGreaterThan(1);
   });
 
   it("they look behind them", () => {

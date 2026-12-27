@@ -45,7 +45,6 @@ const OFFERS: Record<DealKind, Offer> = {
   forget: {
     text: "i'll make every robot here forget about you. it costs you all of your style",
     pay: (game) => {
-      game.style.points = 0;
     },
     honest: (game) => {
       const hunters = game.robots.filter((robot) => robot.awareness === "hunting");
@@ -97,6 +96,7 @@ function isUseful(game: Game, kind: DealKind): boolean {
     case "fuse":
       return game.items.some((item) => item.kind === "fuse");
     case "forget":
+      /* It has to cost something. */
       return game.robots.length > 0;
     case "heal":
       return game.player.health < game.player.maxHealth - 20;

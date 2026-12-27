@@ -1,10 +1,14 @@
 /* The data the game works with. One tile is one unit. Angle 0 is east, clockwise. z is up. */
 
+import type { Strike } from "./handlingConfig";
+import type { Rope } from "./rope";
+import type { IcePiece } from "./iceShape";
+import type { AchievementId } from "./achievements";
 import type { Fan, Level } from "./level";
 import type { Notes } from "./notes";
 import type { Story } from "./quietFloor";
 import type { Recording, Yesterday } from "./recording";
-import type { Style } from "./style";
+import type { DiaryPage } from "./diary";
 
 export interface Point {
   x: number;
@@ -19,6 +23,14 @@ export type WeaponId = "cutter" | "stapler" | "shredder" | "ping" | "iswlibur";
 export type AmmoType = "staples" | "toner" | "pings";
 export type ItemKind = "heal" | "plate" | "fuse" | "battery" | AmmoType;
 export type RobotKind =
+  /* Only on the first floor. */
+  | "dayshift"
+  | "lunch"
+  | "onhold"
+  | "root"
+  | "copy"
+  /* Only on the third. */
+  | "ice"
   | "sweeper"
   | "drone"
   | "walker"
@@ -51,7 +63,7 @@ export type UpgradeId =
   | "bikeLight"
   | "coffee"
   | "staples"
-  | "rebound"
+  | "grip"
   | "vest"
   | "legDay"
   | "lightFingers";
@@ -60,8 +72,7 @@ export type UpgradeId =
 export type HitMethod =
   | "blade"
   | "backstab"
-  | "lunge"
-  | "thrown"
+  | "shove"
   | "staple"
   | "shred"
   | "ping"
@@ -80,11 +91,11 @@ export type HitMethod =
   | "car";
 
 export type NexusAction =
-  | "stalk"
+  | "prowl"
+  | "listen"
   | "crouch"
   | "charge"
-  | "ring"
-  | "spray"
+  | "sniff"
   | "dazed"
   | "sit"
   | "down";
@@ -128,8 +139,6 @@ export interface Robot extends Point3 {
   shield: number;
   /* How steeply it aims. Projector only, together with chargeAngle. */
   aimSlope: number;
-  /* Game time at which the player's hook last pulled it. */
-  hookedAt: number;
   /* It was a wreck before, and it's still getting up until this game time. */
   isBroken: boolean;
   risesUntil: number;
@@ -139,6 +148,25 @@ export interface Robot extends Point3 {
   stuckTime: number;
   /* Seconds it has existed. Used for animation. */
   age: number;
+  /* How far it has walked, in tiles. Moves its legs. */
+  walked: number;
+  /* A number that decides what it's wearing, or which of its parts are missing. */
+  look: number;
+  /* The Day Shift only: seconds left of screaming, and how often it has been knocked down. */
+  screamTime: number;
+  timesDown: number;
+  /* While the player is in a locker: did it see that, how long has it been looking for them, and is it in front of
+     it? */
+  knowsLocker: boolean;
+  searchTime: number;
+  isLookingInside: boolean;
+  /* Paula. She doesn't notice anybody. */
+  isAtWindow: boolean;
+  /* The Lunch Break only: what it has swallowed, and how much longer it's busy with its food. */
+  belly: Belly | null;
+  mealTime: number;
+  /* Game time from which on another staple gets stuck in it. */
+  jamsAgainAt: number;
   /* NIGHT SHIFT only: the player is looking at it, so it stands still. */
   frozen: boolean;
   /* NEXUS only. */
@@ -146,6 +174,10 @@ export interface Robot extends Point3 {
   actionTime: number;
   chargeAngle: number;
   phase: number;
+  /* Only for somebody who is on hold. */
+  call?: Call;
+  /* Only for ROOT. */
+  growth?: Growth;
 }
 
 export interface Shot extends Point3 {
@@ -166,25 +198,180 @@ export interface Shot extends Point3 {
 }
 
 /* The paper cutter while it is in the air. */
-export interface ThrownBlade extends Point3 {
-  speedZ: number;
-  speedX: number;
-  speedY: number;
-  age: number;
-  returning: boolean;
-  /* Robot id -> age of the blade when it last hit that robot. */
-  hitTimes: Record<number, number>;
-}
-
 export interface Item extends Point {
   id: number;
   kind: ItemKind;
 }
 
+/* The shredder is the gun, not the mouth. */
+export type Belly = "fuse" | "shredder" | "leftovers";
+
+/* A Lunch Break that is lying down. */
+export interface Fed {
+  facing: number;
+  /* On the floor, under its mouth. */
+  mouth: Point;
+  belly: Belly | null;
+  fellAt: number;
+  risesAt: number;
+  times: number;
+}
+
+/* It has the player, see lunch.ts. */
+export interface Grab {
+  robotId: number;
+  time: number;
+  /* How long the player has been pulling. */
+  tornFor: number;
+  /* Too weak to get out. */
+  isMeal: boolean;
+}
+
+/* A copy around the head of the player, see copies.ts. look says of whom. */
+export interface Wrap {
+  look: number;
+  time: number;
+  tornFor: number;
+}
+
+/* What ROOT is doing. See root.ts. */
+export type RootState = "basking" | "coming" | "searching" | "going";
+
+export interface Growth {
+  state: RootState;
+  /* Seconds in this state. */
+  time: number;
+  /* Under its lamp. */
+  home: Point;
+  /* Where there was light, and when that was. */
+  light: Point | null;
+  litAt: number;
+  walkedAt: number;
+}
+
+/* What somebody on hold is doing. */
+export type CallState =
+  | "sitting"
+  | "listening"
+  | "staring"
+  | "rising"
+  | "up"
+  | "called"
+  | "returning"
+  /* Over: in the chair, and on the floor. */
+  | "hungUp"
+  | "fallen";
+
+export interface Call {
+  state: CallState;
+  /* Seconds in this state, and how long it takes until the next one. */
+  time: number;
+  waits: number;
+  seat: Point & { angle: number };
+  /* Where the cord goes into the wall. */
+  socket: Point;
+  number: number;
+  /* Nothing holds it back any more. */
+  isCut: boolean;
+  walkedAt: number;
+  /* Their number is on the display. */
+  isNext?: boolean;
+}
+
+/* The mood in the waiting room. See helpdesk.ts. */
+export interface Helpdesk {
+  /* The number on the display. */
+  serving: number;
+  hasTicket: boolean;
+  isMusicOn: boolean;
+  angryUntil: number;
+  /* When somebody pressed the button behind the counter. */
+  pressedAt: number;
+  wasOnDesk: boolean;
+  /* The player's own, see yourTurn.ts. */
+  turn: "waiting" | "now" | "givenUp";
+  untilYourTurn: number;
+  /* Only on the way back up, see pickUp.ts. */
+  answer: PickUp | null;
+}
+
+export interface PickUp {
+  saidLines: number;
+  /* When something happens again. Infinity as long as nobody has rung the bell. */
+  nextAt: number;
+  isDone: boolean;
+  isAnybodyThere?: boolean;
+}
+
 export interface Wreck extends Point {
   kind: RobotKind;
-  /* On the way back up: this one doesn't get up again. */
+  /* This one doesn't get up again. */
   isStill?: boolean;
+  /* The Day Shift only: it's lying there, and it isn't broken. */
+  fallen?: Fallen;
+  /* The Lunch Break only. */
+  fed?: Fed;
+  /* ROOT, without any light. */
+  withered?: { facing: number; isMirrored: boolean };
+  /* Somebody who was on hold. */
+  caller?: Pick<Call, "socket" | "isCut"> & { state: "hungUp" | "fallen"; facing: number };
+  /* For the paper of a copy: of whom. */
+  look?: number;
+  /* A piece of the ICE, see iceWall.ts. */
+  ice?: { facing: number; piece: IcePiece; hasPlayerInside: boolean };
+}
+
+/* The two halves of the first floor. */
+export type Wing = "A" | "B";
+
+/* See wings.ts. */
+export interface Wiring {
+  /* The one that has power. Null as long as nobody has touched the lever. */
+  wing: Wing | null;
+  thrownAt: number;
+  /* Where the lever is. */
+  from: Point;
+  /* How bright every tile is without power. */
+  base: Float32Array;
+}
+
+/* See timeCards.ts. look says whose it is. */
+export interface TimeCard {
+  look: number;
+  isClockedOut: boolean;
+}
+
+/* See radiators.ts. */
+export interface Knocking {
+  /* Knocks that are still to come. */
+  left: number;
+  nextAt: number;
+  isAnswer: boolean;
+  hasKnocked?: boolean;
+}
+
+/* See hiding.ts. */
+export interface Hiding {
+  locker: Locker;
+  /* The way the locker looks, and with it the player. */
+  front: number;
+  enteredAt: number;
+  hadTorchOn: boolean;
+  backTo: Point;
+  /* Seconds until the next breath. */
+  breathesIn: number;
+  isHolding: boolean;
+  /* When somebody outside could last hear them. */
+  heardAt: number;
+}
+
+export interface Fallen {
+  facing: number;
+  look: number;
+  fellAt: number;
+  risesAt: number;
+  /* How often it has been lying there. */
+  times: number;
 }
 
 export interface Locker extends Point {
@@ -415,6 +602,10 @@ export interface Car extends Point {
 
 /* How the player's body falls when they die. */
 export interface BodyFall {
+  /* There is nothing left that could fall. */
+  isEaten?: boolean;
+  /* Nothing moves any more. */
+  isFrozen?: boolean;
   /* Seconds since then. */
   time: number;
   /* 1 is over to the right. */
@@ -451,6 +642,9 @@ export interface Panelki extends Estate {
   knocks: number[];
   visitorsAt: number;
   hasSeenOwnDoor: boolean;
+  hasSmelledSoup: boolean;
+  /* Who will let the player in, see hosts.ts. In this order. */
+  hosts: string[];
   courtyard: PlaceMemory | null;
   /* Null as long as the player hasn't been in there. */
   stairwells: (PlaceMemory | null)[];
@@ -514,6 +708,8 @@ export interface Vault {
 
 /* NEXUS, after he was spared. */
 export interface Dog extends Point3 {
+  /* The way he looks. Runs that were saved before he had a body don't have this. */
+  facing?: number;
   speedZ: number;
   isMoving: boolean;
   /* Seconds left with his mouth shut on something. */
@@ -679,19 +875,77 @@ export interface Prop extends Point {
     | "boxes"
     | "bicycle"
     | "clock"
+    | "deadLaptop"
+    | "oldCake"
+    | "tea"
+    | "fallenDesk"
+    | "fallenChair"
+    | "hangingCables"
+    | "hangingLamp"
+    | "rubble"
+    | "icicles"
+    | "bucket"
+    | "filingCabinet"
+    | "suitLocker"
+    | "punchClock"
+    | "lever"
+    | "fuseBox"
+    | "riser"
+    /* One of the Day Shift, after five o'clock. */
+    | "colleague"
+    /* The second floor. */
+    | "copier"
+    | "serverStack"
+    | "floorCable"
+    /* A radiator on the third floor. */
+    | "valve"
+    /* Somebody on the fourth floor who never got out of the lift. */
+    | "rider"
+    /* What stands and grows on the fourth floor. */
+    | "growBench"
+    | "vines"
+    | "roots"
+    | "microscope"
+    | "glassware"
+    | "stool"
+    /* The club's, see clubThings.ts. */
+    | "poster"
+    | "arrowSign"
+    | "serverLabel"
+    | "printer3d"
+    /* The helpdesk's, see helpdesk.ts. */
+    | "helpDesk"
+    | "helpdeskShelf"
+    | "ticketMachine"
+    | "nextButton"
+    | "bench"
+    | "wallPhone"
+    /* In the chamber of NEXUS. */
+    | "breaker"
     | BasementThing;
   /* How high above the floor it hangs. */
   above?: number;
   /* What it says on a clock. */
   text?: string;
+  /* The way its front looks. Decided by modelOf.ts if it isn't given. */
+  angle?: number;
+  /* For a fuse box: where it is, and if somebody has taken the fuse. */
+  wing?: Wing;
+  isEmpty?: boolean;
+  /* For a colleague, or somebody who is being copied: who it is. */
+  look?: number;
+  /* For a cable on the floor: where the next piece is. */
+  bend?: "straight" | "left" | "right" | "end";
+  /* For a copier: when it starts, and how long it's been printing. */
+  printsAt?: number;
+  printingFor?: number;
+  /* For a valve: when somebody turned it. */
+  openedAt?: number;
+  /* It turns around all the time, in the showroom. */
+  turns?: boolean;
 }
 
 /* The end of the ethernet cable, while it is stuck in something. */
-export interface Hook extends Point3 {
-  /* Seconds since it got stuck. */
-  age: number;
-}
-
 export interface Player extends Point3 {
   angle: number;
   /* 1, or HOUSE_SCALE in a stairwell. */
@@ -700,6 +954,11 @@ export interface Player extends Point3 {
   pitch: number;
   speedZ: number;
   isOnGround: boolean;
+  /* On the first floor: how much breath is left for running, 0 to 1. */
+  breath: number;
+  isOutOfBreath: boolean;
+  /* From the end of the first floor, see suit.ts. */
+  hasSuit: boolean;
   /* Seconds since the player last stood on something, and since they pressed jump. */
   airTime: number;
   jumpPressedAgo: number;
@@ -716,40 +975,51 @@ export interface Player extends Point3 {
   weapon: WeaponId;
   weapons: WeaponId[];
   ammo: Record<AmmoType, number>;
-  weaponCooldown: number;
-  /* 1, 2 or 3: which swing of the combo came last, and how long the combo stays open. */
-  combo: number;
-  comboTime: number;
-
-  dashTime: number;
-  dashesLeft: number;
-  /* Game time at which the next dash is back. */
-  nextDashAt: number;
-  dashX: number;
-  dashY: number;
-  /* Until this game time a swing counts as a lunge. */
-  lungeUntil: number;
+  hands: Hands;
 
   /* Distance walked since the last footstep. */
   strideLength: number;
-  hook: Hook | null;
-  hookCooldown: number;
   sudoReady: boolean;
   sitCooldown: number;
   upgrades: UpgradeId[];
 }
 
+/* What the hands can be busy with. See handling.ts. */
+export type HandWork = Strike | "switch" | "charge" | "lever" | "reload";
+
+export interface Hands {
+  /* How far the weapon is lifted, and how still it's held. Both from 0 to 1. */
+  raised: number;
+  steady: number;
+  work: HandWork | null;
+  /* Seconds since it started, and how long it takes. */
+  time: number;
+  length: number;
+  /* The one moment of a strike that counts is over. */
+  hasHit: boolean;
+  /* The side the last strike came from. */
+  side: 1 | -1;
+  /* What comes out once this one is put away. */
+  next: WeaponId | null;
+  /* What is in the weapons themselves. The rest is in the pockets. */
+  loaded: Record<AmmoType, number>;
+  /* How much of the last kick is still to come, and how much of it comes back down. */
+  kick: number;
+  settle: number;
+}
+
 /* Buttons held in the previous step, to tell a press from a hold. */
 export interface HeldButtons {
   attack: boolean;
-  throwBlade: boolean;
-  dash: boolean;
+  /* Lifts the weapon, for as long as it's held. */
+  raise: boolean;
+  reload: boolean;
+  run: boolean;
   jump: boolean;
   torch: boolean;
   sudo: boolean;
   sit: boolean;
   use: boolean;
-  hook: boolean;
 }
 
 export interface Input extends HeldButtons {
@@ -766,11 +1036,14 @@ export interface Input extends HeldButtons {
 
 /* What happened in a step. The screen turns these into sound, sparks and voice lines. */
 export type GameEvent =
-  | { type: "swing"; combo: number }
+  | { type: "windsUp"; strike: Strike }
+  | { type: "swing"; isHeavy: boolean }
   | { type: "shoot"; weapon: WeaponId }
-  | { type: "outOfAmmo" }
-  | { type: "bladeThrown" }
-  | { type: "bladeCaught" }
+  | { type: "outOfAmmo"; canReload: boolean }
+  | { type: "charges" }
+  | { type: "reloads"; weapon: WeaponId }
+  | { type: "reloaded"; weapon: WeaponId }
+  | { type: "pants" }
   | ({ type: "clang" } & Point3)
   | ({ type: "reflect" } & Point3)
   | ({ type: "wallHit" } & Point3)
@@ -787,7 +1060,7 @@ export type GameEvent =
   | ({ type: "nightShiftMoves" } & Point)
   | ({ type: "nightShiftTouches" } & Point)
   | ({ type: "nightShiftLeaves" } & Point)
-  | { type: "footstep"; loudness: number }
+  | { type: "footstep"; loudness: number; isRunning: boolean }
   | { type: "torch"; on: boolean }
   | { type: "torchEmpty" }
   | ({ type: "ventRattles" } & Point)
@@ -798,22 +1071,19 @@ export type GameEvent =
   | ({ type: "firewallBreaks" } & Point3)
   /* Something in the dark is moving. */
   | ({ type: "robotMoves"; kind: RobotKind } & Point)
-  | { type: "waveComes"; size: number }
   | { type: "shotMissed"; streak: number }
   | { type: "goodAim"; streak: number }
   | ({ type: "cableWarns" } & Point)
   | ({ type: "cableSparks" } & Point3)
   | ({ type: "windWarns" } & Point)
   | { type: "playerFalls" }
-  | ({ type: "hookAttaches" } & Point3)
-  | ({ type: "hookMisses" } & Point3)
-  | ({ type: "hookYanks" } & Point3)
-  | { type: "hookReleases" }
-  | { type: "styleRank"; rank: number; wentUp: boolean }
-  | { type: "chanBored" }
+  | { type: "ropeCatches" }
+  | { type: "ropePull" }
+  | { type: "ropeTears" }
   | { type: "terminalOpens" }
   | { type: "commandWorks"; name: string }
   | ({ type: "dialUpScreams" } & Point)
+  | ({ type: "dialUpHangsUp" } & Point)
   | ({ type: "metalDoorMoves"; isOpening: boolean } & Point)
   | ({ type: "metalDoorShuts" } & Point)
   | { type: "metalDoorHit"; number: number }
@@ -872,6 +1142,34 @@ export type GameEvent =
   | { type: "houseLeft" }
   | { type: "liftDoors"; isShutting: boolean }
   | { type: "stairsTaken" }
+  | ({ type: "suitLockerOpens" } & Point)
+  | { type: "liftRefuses" }
+  | ({ type: "dayShiftMutters"; look: number } & Point)
+  | ({ type: "dayShiftSwings" } & Point)
+  | ({ type: "dayShiftFalls"; height: number } & Point)
+  | ({ type: "dayShiftTwitches" } & Point)
+  | ({ type: "dayShiftRises" } & Point)
+  | { type: "batteryGrabbed" }
+  | { type: "lockerShuts" }
+  | { type: "lockerLeft" }
+  | { type: "breathes"; isGasp: boolean }
+  | { type: "heartBeats" }
+  | ({ type: "looksInside" } & Point)
+  | ({ type: "draggedOut" } & Point)
+  | ({ type: "batteryPulled"; look: number } & Point)
+  | { type: "chanThinks"; line: ChanThought }
+  | { type: "clockedOut"; look: number | null; left: number }
+  | { type: "achievement"; id: AchievementId }
+  | ({ type: "leverThrown"; wing: Wing } & Point)
+  | { type: "lampsComeOn"; distance: number }
+  | ({ type: "radiatorKnocked" } & Point)
+  | ({ type: "pipeKnocks"; isAnswer: boolean } & Point)
+  | { type: "pipeIsDone"; wasSilent: boolean }
+  | { type: "windowSeen" }
+  | { type: "suitTaken" }
+  | { type: "suitCloses" }
+  | { type: "buckle"; isLast: boolean }
+  | { type: "suitOn" }
   | { type: "frontDoorOpens" }
   | ({ type: "knocks" } & Point)
   | ({ type: "doorAnswers"; line: string } & Point)
@@ -879,6 +1177,84 @@ export type GameEvent =
   | ({ type: "flatOpens"; isDark: boolean } & Point)
   | ({ type: "flatLightGoesOff" } & Point)
   | ({ type: "cupsPutDown" } & Point)
+  | ({ type: "keyUnderDoor" } & Point)
+  /* The second floor. */
+  | ({ type: "lunchOpens" } & Point)
+  | ({ type: "lunchMisses" } & Point)
+  | ({ type: "lunchGrabs" } & Point)
+  | ({ type: "lunchBites" } & Point)
+  | { type: "tornLoose" }
+  | { type: "playerEaten" }
+  | ({ type: "lunchEats" } & Point)
+  | ({ type: "lunchJams" } & Point)
+  | ({ type: "lunchFalls"; height: number } & Point)
+  | ({ type: "lunchTwitches" } & Point)
+  | ({ type: "lunchRises" } & Point)
+  | { type: "armGoesIn" }
+  | ({ type: "bellyEmptied"; belly: Belly } & Point)
+  | ({ type: "copierStarts" } & Point)
+  | ({ type: "copyPrinted" } & Point)
+  | ({ type: "copierDies" } & Point)
+  | ({ type: "copyRustles" } & Point)
+  | ({ type: "copyPinned" } & Point)
+  | { type: "copyWraps"; look: number }
+  | { type: "wrapTorn" }
+  | ({ type: "serversHum"; isNextTo: boolean } & Point)
+  /* The third floor. */
+  | ({ type: "iceArrives"; hasPlayerInside: boolean } & Point)
+  | ({ type: "iceCreaks" } & Point)
+  | ({ type: "iceKnocks" } & Point)
+  | { type: "iceBreathes" }
+  | ({ type: "iceIsThin" } & Point)
+  | ({ type: "iceShatters"; hadPlayerInside: boolean } & Point)
+  | ({ type: "sticksToIce" } & Point)
+  | { type: "freezes" }
+  | { type: "tornOffIce" }
+  | { type: "playerFrozen" }
+  | ({ type: "valveOpens" } & Point)
+  | ({ type: "valveIsEmpty" } & Point)
+  | ({ type: "steam"; angle: number } & Point)
+  | ({ type: "breakerPulled"; left: number } & Point)
+  | ({ type: "nexusListens" } & Point)
+  | ({ type: "nexusGrowls" } & Point)
+  | ({ type: "nexusSniffs" } & Point)
+  | ({ type: "rootTurns" } & Point)
+  | ({ type: "rootReaches" } & Point)
+  | ({ type: "rootDrinks" } & Point)
+  | ({ type: "rootFalls" } & Point)
+  | { type: "sudoDenied" }
+  /* The helpdesk. */
+  | ({ type: "holdMusic"; bar: number } & Point)
+  | { type: "musicStops" }
+  | { type: "musicStarts" }
+  | { type: "climbsOverDesk" }
+  | { type: "ticketPulled" }
+  | ({ type: "numberCalled"; number: number; isSomebodyThere: boolean } & Point)
+  | { type: "yourTurn"; hasTicket: boolean }
+  | { type: "turnGivenUp" }
+  | { type: "counterRings" }
+  | { type: "chanPicksUp"; line: string; isFirst: boolean }
+  | ({ type: "callerListens" } & Point)
+  | ({ type: "callerRises" } & Point)
+  | ({ type: "callerReaches" } & Point)
+  | ({ type: "cordTight" } & Point)
+  | ({ type: "cordCut" } & Point)
+  | ({ type: "lineDies"; wasStanding: boolean } & Point)
+  /* The club's things. */
+  | ({ type: "serverAnswers"; line: string } & Point)
+  | ({ type: "printStarts" } & Point)
+  | ({ type: "printerMoves" } & Point)
+  | ({ type: "printDone" } & Point)
+  /* The fourth floor. */
+  | ({ type: "cabinPasses" } & Point)
+  | { type: "ridesOver" }
+  | { type: "ridesUnder" }
+  | { type: "ridesOut"; isOverTheTop: boolean; hasMetRider: boolean }
+  | ({ type: "wheelsTurn" } & Point)
+  | ({ type: "riderLetsGo" } & Point)
+  | { type: "fallsThrough"; storey: number }
+  | { type: "blownThrough"; storey: number }
+  | { type: "soupSmelled" }
   | { type: "ownDoorSeen"; isNewHere: boolean }
   | ({ type: "visitorsCome" } & Point)
   | ({ type: "televisionTalks" } & Point)
@@ -908,13 +1284,12 @@ export type GameEvent =
   | { type: "memory"; line: string }
   | { type: "figureLeaves" }
   | { type: "yesterdayAppears"; line: string }
-  | { type: "dash" }
   | { type: "jump" }
   | { type: "landed"; impact: number }
   | ({ type: "liftMoves" } & Point)
   | ({ type: "cameraBroken"; height: number } & Point)
   | ({ type: "alarm" } & Point)
-  | { type: "playerHurt"; damage: number; fromAngle: number }
+  | { type: "playerHurt"; damage: number; fromAngle: number; by: string }
   | { type: "playerDied"; killer: string }
   | { type: "pickup"; kind: ItemKind; newWeapon?: WeaponId }
   | { type: "lockerOpened"; content: LockerContent }
@@ -927,7 +1302,6 @@ export type GameEvent =
   | { type: "torchDies" }
   | { type: "torchReturns" }
   | { type: "nexusSits" }
-  | { type: "nexusPhase"; phase: number }
   | { type: "nexusDown" }
   | { type: "heapWakes" }
   | ({ type: "heapWindsUp" } & Point)
@@ -951,9 +1325,19 @@ export type GameEvent =
   | { type: "endingStarts"; ending: Ending }
   | { type: "won"; ending: Ending };
 
+/* What she says a moment after a battery was pulled, or a card was punched. */
+export type ChanThought =
+  | "firstBattery"
+  | "paula"
+  | "everybodyOut"
+  | "clockedOutSelf"
+  | "riderHasIt"
+  | "clubServers"
+  | "riderStillHasIt";
+
 /* lift: stuck between two floors. shaft: a bridge that collapses. snow: outside. panelki: a courtyard
-   with apartment blocks. quiet: no robots, only a story. duel: OFF. archive: everything the player broke. meeting and morning are on the way
-   back up. */
+   with apartment blocks. quiet: no robots, only a story. duel: OFF. archive: everything the player broke.
+   meeting and morning are on the way back up. */
 export type SpecialFloor =
   | "lift"
   | "shaft"
@@ -990,7 +1374,6 @@ export interface Game {
   player: Player;
   robots: Robot[];
   shots: Shot[];
-  blade: ThrownBlade | null;
   items: Item[];
   wrecks: Wreck[];
   lockers: Locker[];
@@ -1034,8 +1417,6 @@ export interface Game {
   seenTiles: Set<number>;
 
   nightShiftArrivesAt: number;
-  /* When the next patrol arrives. */
-  nextPatrolAt: number;
   /* When the next vent may open. */
   nextAmbushAt: number;
   nextSupplyAt: number;
@@ -1054,7 +1435,9 @@ export interface Game {
   /* Where the player last stood on something, and whether they are falling into the void. */
   lastSafePlace: Point3;
   isFalling: boolean;
-  style: Style;
+  rope: Rope;
+  /* Only on the fifth floor. */
+  helpdesk: Helpdesk | null;
 
   /* The seed the current level was made with. */
   levelSeed: number;
@@ -1069,8 +1452,42 @@ export interface Game {
   special: SpecialFloor | null;
   /* Only for a moment, between two places. */
   passage: Passage | null;
+  /* Everybody who was on duty on the first floor, and the cards the player has found. */
+  shift: number[];
+  timeCards: TimeCard[];
+  hasClockedOutSelf: boolean;
+  /* ISW-Chan thinks of somebody for a moment before she says it. */
+  thinksOf: { line: ChanThought; until: number } | null;
+  wiring: Wiring | null;
+  knocking: Knocking | null;
+  hasSeenWindow: boolean;
+  /* While the player is in a locker. */
+  hiding: Hiding | null;
+  /* On the second floor: something has the player, or is wrapped around their head. */
+  grab: Grab | null;
+  wrapped: Wrap | null;
+  /* On the third floor: the player is stuck to the ICE, see iceWall.ts. */
+  stuckToIce: { time: number; tornFor: number } | null;
+  iceArrivesAt: number;
+  /* The last player who touched it for too long was the one from the run before. */
+  isInTheIce: boolean;
+  /* On the fourth floor: in a cabin that is turning around, see paternoster.ts. */
+  ride: { isOverTheTop: boolean; time: number } | null;
+  /* When she says where the last fuse is, and how often she has done that. */
+  riderHintAt: number | null;
+  riderHints: number;
+  /* One of the club's servers has answered in this run. */
+  hasMetClubServer: boolean;
+  /* Seconds that the player has been pulling at a battery, see dayShift.ts. */
+  pulledFor: number;
+  /* While the player is putting on the suit. */
+  dressing: { time: number; locker: Point } | null;
+  /* When the lift last didn't want to take the player without it. */
+  liftRefusedAt: number | null;
   /* What the robots know about the player. */
   notes: Notes;
+  /* What happened in this run, see diary.ts. */
+  diary: DiaryPage[];
   /* What ISW-Chan tells on the quiet floor. */
   story: Story;
   stuckLift: StuckLift | null;
@@ -1087,7 +1504,6 @@ export interface Game {
   memories: (FloorMemory | null)[];
 
   nextId: number;
-  score: number;
   kills: number;
   /* The same, for every kind of robot. */
   broken: Partial<Record<RobotKind, number>>;

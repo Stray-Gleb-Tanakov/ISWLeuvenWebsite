@@ -2,10 +2,11 @@
 
 import { describe, expect, it } from "vitest";
 import { describeClosing, welcomeBack } from "./closedTab";
-import { FLOOR_COUNT } from "./config";
+import { AMMO, FLOOR_COUNT } from "./config";
+import { rememberFloor } from "./floorMemory";
 import { chooseUpgrade, createGame, NO_INPUT, updateGame } from "./game";
 import { createIntern } from "./intern";
-import { carryOn, placeInSave } from "./savedRun";
+import { carryOn, packRun, placeInSave } from "./savedRun";
 import { Session } from "./session";
 import { createRobot } from "./spawn";
 import { enterSpecialFloor, goDown } from "./specialFloors";
@@ -22,13 +23,42 @@ function saveOf(game: Game): string {
   return saves[saves.length - 1];
 }
 
+/* What one of the fast version looked like: with style points, a crowd on every floor, and without hands. */
+function saveFromFastTimes(): string {
+  const game = createGame(12, 2);
+  rememberFloor(game);
+  const saved = JSON.parse(packRun(game, { floor: 3, special: null }));
+  const { state } = saved;
+  const { robots } = state.memories[2];
+  state.memories[2].robots = Array.from({ length: 50 }, () => robots[0]);
+  Object.assign(state, { style: { points: 300 }, score: 1234 });
+  Object.assign(state.player, { upgrades: ["rebound", "vest"], ammo: { staples: 180, toner: 40 } });
+  state.notes.habits = { dash: 60, hook: 12 };
+  delete state.player.hands;
+  delete state.rope;
+  delete state.helpdesk;
+  return JSON.stringify(saved);
+}
+
 describe("a saved run", () => {
+  it("of the fast version goes on in the slow one", () => {
+    const game = carryOn(saveFromFastTimes(), null)!;
+    expect(game.special).toBe("quiet");
+    expect(game.player.upgrades).toEqual(["vest"]);
+    expect(game.player.ammo.staples).toBeLessThanOrEqual(AMMO.staples.max);
+    expect(game.memories[2]!.robots.length).toBeLessThan(10);
+    game.player.health = IMMORTAL;
+    hold(game, { forward: 1, attack: true }, 2);
+    expect(game.status).toBe("playing");
+    expect(game.notes.habits.run).toBeGreaterThanOrEqual(0);
+  });
+
   it("arrives on the next floor with everything the player had", () => {
     const game = createGame(12);
     game.intern = createIntern(game, game.player);
     Object.assign(game.player, { health: 43, plate: 20, weapons: ["cutter", "stapler"] });
-    game.player.ammo.staples = 33;
-    game.score = 1234;
+    game.player.ammo.staples = 13;
+    game.player.hands.loaded.staples = 4;
     game.status = "choosingUpgrade";
     game.upgradeChoices = ["legDay"];
     game.events = [];
@@ -41,8 +71,8 @@ describe("a saved run", () => {
     expect(later.player.health).toBe(game.player.health);
     expect(later.player.upgrades).toEqual(["legDay"]);
     expect(later.player.weapons).toEqual(["cutter", "stapler"]);
-    expect(later.player.ammo.staples).toBe(33);
-    expect(later.score).toBe(1234);
+    expect(later.player.ammo.staples).toBe(13);
+    expect(later.player.hands.loaded.staples).toBe(4);
     expect(later.intern).not.toBeNull();
     expect(later.time).toBeCloseTo(game.time, 5);
   });

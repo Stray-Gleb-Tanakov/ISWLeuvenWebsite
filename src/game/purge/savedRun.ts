@@ -8,6 +8,7 @@ import { createRandom } from "./geometry";
 import type { Yesterday } from "./recording";
 import { goToNextPlace } from "./specialFloors";
 import type { Game, SpecialFloor } from "./types";
+import { updateOldSave } from "./oldSaves";
 import { climbOn } from "./wayUp";
 
 /* Change this number when an old save can't be used any more. */
@@ -25,7 +26,6 @@ const STAYS_BEHIND: (keyof Game)[] = [
   "level",
   "robots",
   "shots",
-  "blade",
   "items",
   "wrecks",
   "lockers",
@@ -49,6 +49,12 @@ const STAYS_BEHIND: (keyof Game)[] = [
   "vault",
   "morning",
   "passage",
+  "dressing",
+  "hiding",
+  "grab",
+  "wrapped",
+  "stuckToIce",
+  "ride",
 ];
 
 /* ---------- where to ---------- */
@@ -150,6 +156,7 @@ export function carryOn(save: string, yesterday: Yesterday | null): Game | null 
     const { state } = JSON.parse(save, unpackValue) as { state: Game };
     if (!Number.isFinite(state.seed) || !(state.player.health > 0)) return null;
     const game = createGame(state.seed);
+    updateOldSave(state);
     const player = { ...game.player, ...state.player };
     Object.assign(game, state, {
       player,

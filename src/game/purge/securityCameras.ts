@@ -12,7 +12,6 @@ import {
   stepsAt,
 } from "./geometry";
 import { chestOf } from "./player";
-import { addStyle } from "./style";
 import type { Game, HitMethod, Point3, SecurityCamera } from "./types";
 
 export function updateCameras(game: Game, seconds: number) {
@@ -39,7 +38,7 @@ function updateCamera(game: Game, camera: SecurityCamera, seconds: number) {
 
 function canCameraSee(game: Game, camera: SecurityCamera): boolean {
   const { player } = game;
-  if (distanceBetween(camera, player) > CAMERA.range) return false;
+  if (game.hiding || distanceBetween(camera, player) > CAMERA.range) return false;
   const isInView = angleDifference(angleTo(camera, player), camera.angle) < CAMERA.halfAngle;
   return isInView && hasLineOfSight(game.level, camera, chestOf(player));
 }
@@ -58,8 +57,6 @@ function raiseAlarm(game: Game, camera: SecurityCamera) {
 export function breakCamera(game: Game, camera: SecurityCamera) {
   if (camera.isBroken) return;
   camera.isBroken = true;
-  game.score += CAMERA.score;
-  addStyle(game, "blinded");
   game.events.push({ type: "cameraBroken", x: camera.x, y: camera.y, height: camera.z });
 }
 

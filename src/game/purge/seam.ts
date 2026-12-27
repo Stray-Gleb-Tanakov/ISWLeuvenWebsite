@@ -5,7 +5,12 @@
    out at the same spot in the next layer, and so does everything they see. All heights stay as they are, so
    from the inside it is one staircase that goes round and round. */
 
+import type { Level } from "./level";
+import { seenFromStorey, storeyOf } from "./storeys";
 import type { Point } from "./types";
+
+/* Everything in this file also works on the fourth floor, where the storeys have holes instead of stairs. */
+type Layers = Pick<Level, "seam" | "storeys">;
 
 export interface Seam {
   /* The seam runs along the north side of this tile, in every layer. */
@@ -42,10 +47,11 @@ const SAME_FLIGHT = 1.8;
    far apart on the map. This is where the target is for the viewer. The rest of the time it's just the
    target itself. Without a height it counts as just as high. */
 export function placeSeenFrom(
-  seam: Seam | null,
+  { seam, storeys }: Layers,
   viewer: Point & { z?: number },
   target: Point & { z?: number },
 ): Point {
+  if (storeys) return seenFromStorey({ storeys }, viewer, target);
   if (!seam) return target;
   const layers = layerOf(seam, target.y) - layerOf(seam, viewer.y);
   const heightDifference = Math.abs((target.z ?? 0) - (viewer.z ?? target.z ?? 0));
@@ -58,10 +64,16 @@ export function placeSeenFrom(
 /* Concrete carries sound very well. One storey is as loud as this many tiles further away. */
 const TILES_PER_STOREY = 3.5;
 
+function layersFrom({ seam, storeys }: Layers, listener: Point, source: Point): number {
+  if (storeys) return storeyOf({ storeys }, source) - storeyOf({ storeys }, listener);
+  return seam ? layerOf(seam, source.y) - layerOf(seam, listener.y) : 0;
+}
+
 /* Where a sound comes from, on the storey of whoever hears it, and how far away it seems to be. */
-export function heardFrom(seam: Seam | null, listener: Point, source: Point) {
-  const layers = seam ? layerOf(seam, source.y) - layerOf(seam, listener.y) : 0;
-  const place = { x: source.x, y: source.y - layers * (seam?.pitch ?? 0) };
+export function heardFrom({ seam, storeys }: Layers, listener: Point, source: Point) {
+  const layers = layersFrom({ seam, storeys }, listener, source);
+  const pitch = seam?.pitch ?? storeys?.pitch ?? 0;
+  const place = { x: source.x, y: source.y - layers * pitch };
   const distance = Math.hypot(place.x - listener.x, place.y - listener.y);
   return { place, distance: distance + Math.abs(layers) * TILES_PER_STOREY };
 }

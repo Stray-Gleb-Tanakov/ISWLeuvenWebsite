@@ -2,7 +2,7 @@
    it follows them, copies what they do half a second later, and brings them things. It gives a bit of
    light. It can get hurt, and there is only one of it. */
 
-import { CABLE, INTERN, PLAYER } from "./config";
+import { CABLE, INTERN, PLAYER, WALK } from "./config";
 import { damageRobot } from "./damage";
 import {
   angleTo,
@@ -12,10 +12,10 @@ import {
   followSteps,
   moveAtAngle,
 } from "./geometry";
-import { floorAt, isVoid, surfaceAt } from "./level";
+import { floorAt, isSolid, isVoid, surfaceAt } from "./level";
 import { isPeaceful } from "./peace";
 import { isFreeFalling, placeBesideFaller } from "./shaft";
-import type { Game, GameEvent, Intern, Item, Panelki, Point, Point3 } from "./types";
+import type { Game, GameEvent, Intern, Item, Panelki, Point, Robot } from "./types";
 import { sendInternToLock } from "./vault";
 
 export const INTERN_LINES = {
@@ -135,7 +135,7 @@ function copyMoves(game: Game, intern: Intern, seconds: number) {
   const due = intern.copies.filter((copy) => copy.at <= game.time);
   intern.copies = intern.copies.filter((copy) => copy.at > game.time);
   for (const { type } of due) {
-    if (type === "jump") intern.speedZ = PLAYER.jumpSpeed;
+    if (type === "jump") intern.speedZ = WALK.jumpSpeed;
     else swing(game, intern);
   }
 }
@@ -171,8 +171,28 @@ function waitAtRoad(game: Game, intern: Intern) {
   if (game.time > intern.speaksAt - INTERN.speaksEvery * 0.4) speak(game, "road");
 }
 
+/* Whatever is after them has to go through the player first. */
+function placeBehindPlayer({ robots, player, level }: Game): Point | null {
+  const isScary = (robot: Robot) => robot.awareness === "hunting" && robot.health > 0;
+  const near = robots.filter((robot) => isScary(robot) && distanceBetween(robot, player) < INTERN.hidesFrom);
+  if (near.length === 0) return null;
+  near.sort((first, second) => distanceBetween(first, player) - distanceBetween(second, player));
+  const away = angleTo(near[0], player);
+  const place = {
+    x: player.x + Math.cos(away) * INTERN.hidesBehind,
+    y: player.y + Math.sin(away) * INTERN.hidesBehind,
+  };
+  return isSolid(level, place.x, place.y) || isVoid(level, place.x, place.y) ? null : place;
+}
+
 function followPlayer(game: Game, intern: Intern, seconds: number) {
   const { player } = game;
+  const hidingPlace = distanceBetween(intern, player) < INTERN.hidesFrom ? placeBehindPlayer(game) : null;
+  if (hidingPlace) {
+    const isThere = distanceBetween(intern, hidingPlace) < 0.25;
+    walkAlong(game, intern, isThere ? null : angleTo(intern, hidingPlace), seconds);
+    return;
+  }
   const distance = distanceBetween(intern, player);
   if (distance < INTERN.followDistance) {
     intern.isMoving = false;
@@ -263,9 +283,10 @@ function avoidNothing(game: Game, intern: Intern) {
   if (isShocked) hurtIntern(game, 1);
 }
 
-export function hurtInternNear(game: Game, centre: Point3, radius: number) {
+/* Whatever swings at the player also hits whoever stands next to them. An explosion is worse. */
+export function hurtInternNear(game: Game, centre: Point, radius: number, amount = 1) {
   const { intern } = game;
-  if (intern && distanceBetween(intern, centre) < radius) hurtIntern(game, 2);
+  if (intern && distanceBetween(intern, centre) < radius) hurtIntern(game, amount);
 }
 
 function hurtIntern(game: Game, amount: number) {

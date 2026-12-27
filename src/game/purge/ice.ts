@@ -38,7 +38,7 @@ function breakIce(game: Game) {
   const { player } = game;
   snow.iceCrack = 0;
   snow.cold = Math.min(100, snow.cold + ICE.cold);
-  Object.assign(player, snow.shore, { speedX: 0, speedY: 0, speedZ: 0, dashTime: 0, hook: null });
+  Object.assign(player, snow.shore, { speedX: 0, speedY: 0, speedZ: 0 });
   game.events.push({ type: "iceBreaks" });
   damagePlayer(game, ICE.damage, player, "a lake. in a basement");
 }

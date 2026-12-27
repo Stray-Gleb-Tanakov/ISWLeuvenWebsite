@@ -146,6 +146,19 @@ describe("the doors in the shaft", () => {
       expect(things.some(isInView)).toBe(true);
     }
   });
+
+  /* His floor has three storeys now, and once he was drawn on the wrong one. */
+  it("show the man with the mug on the fourth floor", () => {
+    const opening = new Opening(false);
+    const screen = new Screen();
+    const isVest = (color: number) => {
+      const [red, green, blue] = unpackColor(color);
+      return red > 90 && red > green * 1.7 && red > blue * 2;
+    };
+    for (let time = 0; time < 19.5; time += 1 / FRAMES_PER_SECOND) opening.advance(1 / FRAMES_PER_SECOND);
+    opening.draw(screen);
+    expect(screen.ink.filter(isVest).length).toBeGreaterThan(40);
+  });
 });
 
 describe("the picture", () => {

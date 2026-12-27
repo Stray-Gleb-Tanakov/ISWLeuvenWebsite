@@ -12,15 +12,20 @@ import {
 import { isInHouse } from "./indoors";
 import { BOSS_HEALTH, NEEDED_ROBOTS } from "./dayOff";
 import { floorAt, isVoid } from "./level";
+import { isHole } from "./storeys";
 import type { Awareness, Game, ItemKind, Point, Robot, RobotKind } from "./types";
 import { HOUSE_SCALE } from "./specialConfig";
 
 /* These don't get tougher on deeper floors. */
-const FIXED_HEALTH: RobotKind[] = ["night", "nexus", "off", "roof", "heap"];
+const FIXED_HEALTH: RobotKind[] = ["night", "ice", "nexus", "off", "roof", "heap"];
 /* These always start switched off, looking like ordinary furniture. */
 const ALWAYS_ASLEEP: RobotKind[] = ["printer", "walker", "vending", "radiator"];
 /* These never come in a tougher version. */
 const NEVER_OVERCLOCKED: RobotKind[] = [
+  "dayshift",
+  "lunch",
+  "copy",
+  "ice",
   "night",
   "nexus",
   "mouse",
@@ -50,7 +55,8 @@ export function createRobot(
     canBeOverclocked && game.random() < game.floor * OVERCLOCKED.chancePerFloor;
   let toughness = FIXED_HEALTH.includes(kind) ? 1 : healthMultiplier(game.floor);
   if (isOverclocked) toughness *= OVERCLOCKED.health;
-  if (game.dayOff && NEEDED_ROBOTS.includes(kind)) toughness *= BOSS_HEALTH;
+  const isEasier = NEEDED_ROBOTS.includes(kind) || kind === "lunch";
+  if (game.dayOff && isEasier) toughness *= BOSS_HEALTH;
   const health = Math.round(ROBOTS[kind].health * toughness);
   const size = isInHouse(game) ? HOUSE_SCALE : 1;
   return {
@@ -78,7 +84,6 @@ export function createRobot(
     hurtTime: 0,
     strafeSide: game.random() < 0.5 ? 1 : -1,
     isOverclocked,
-    hookedAt: -Infinity,
     dodgesAt: 0,
     isBroken: false,
     risesUntil: 0,
@@ -86,8 +91,19 @@ export function createRobot(
     shield: kind === "firewall" ? FIREWALL_SHIELD : 0,
     stuckTime: 0,
     age: game.random() * 10,
+    walked: 0,
+    look: game.nextId,
+    screamTime: 0,
+    timesDown: 0,
+    knowsLocker: false,
+    searchTime: 0,
+    isLookingInside: false,
+    isAtWindow: false,
+    belly: null,
+    mealTime: 0,
+    jamsAgainAt: 0,
     frozen: false,
-    action: "stalk",
+    action: "prowl",
     actionTime: 0,
     chargeAngle: 0,
     phase: 0,
@@ -96,8 +112,12 @@ export function createRobot(
 
 /* Things that are dropped over the void are gone. */
 export function dropItem(game: Game, kind: ItemKind, position: Point) {
-  if (isVoid(game.level, position.x, position.y)) return;
-  game.items.push({ id: game.nextId++, kind, x: position.x, y: position.y });
+  const { level } = game;
+  const { x, y } = position;
+  if (isVoid(level, x, y)) return;
+  /* Through a hole it lands on the storey below. */
+  const fallsBy = level.storeys && isHole(level, x, y) ? level.storeys.pitch : 0;
+  game.items.push({ id: game.nextId++, kind, x, y: y - fallsBy });
 }
 
 /* What a destroyed robot leaves behind. */
@@ -114,7 +134,7 @@ export function dropLoot(game: Game, robot: Robot) {
     dropItem(game, "plate", beside(-0.2, 0));
     return;
   }
-  if (["mouse", "roof", "heap"].includes(robot.kind)) return;
+  if (["mouse", "roof", "heap", "copy"].includes(robot.kind)) return;
   if (robot.kind === "dialup") {
     dropItem(game, "heal", robot);
     dropItem(game, "heal", beside(0.25, 0));

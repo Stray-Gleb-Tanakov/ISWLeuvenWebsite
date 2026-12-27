@@ -12,6 +12,12 @@ import type { Game, Robot, RobotKind, Terminal } from "./types";
 
 /* What the player may call each kind of robot. */
 const PROCESS_NAMES: Record<RobotKind, string[]> = {
+  dayshift: ["dayshift", "colleague"],
+  lunch: ["lunch", "canteen"],
+  onhold: ["caller", "ticket"],
+  root: ["root", "admin"],
+  copy: ["copy", "paper"],
+  ice: ["ice"],
   sweeper: ["vacuum", "sweeper"],
   drone: ["drone"],
   walker: ["rack", "walker"],
@@ -247,7 +253,7 @@ function switchOff(device: Device): Command {
     if (argument !== "off") return answer(`${device}: you can only turn them off.`);
     const until = game.time + TERMINAL.effectTime;
     if (device === "cables") game.cablesOffUntil = until;
-    if (device === "fans") game.fansOffUntil = until;
+    if (device === "fans") game.fansOffUntil = Math.max(game.fansOffUntil, until);
     if (device === "cameras") {
       for (const camera of game.cameras) camera.cooldown = TERMINAL.effectTime;
     }

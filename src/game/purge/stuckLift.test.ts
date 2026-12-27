@@ -137,7 +137,8 @@ describe("the stuck lift", () => {
     expect(happened(game, "liftArrives")).toBe(true);
     expect(game.special).toBe("lift");
     Object.assign(game.player, { x: 2.5, y: 2.5, angle: 0 });
-    hold(game, { forward: 1 }, 1);
+    /* In boots that takes a moment. */
+    hold(game, { forward: 1 }, 1.8);
     expect(game.special).toBeNull();
     expect(game.floor).toBe(1);
     expect(game.stuckLift).toBeNull();
