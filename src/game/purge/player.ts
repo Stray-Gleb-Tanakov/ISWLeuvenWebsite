@@ -29,10 +29,12 @@ import { isInHouse } from "./indoors";
 import { ceilingAt, floorAt, isSolid, surfaceAt } from "./level";
 import { floatInShaft, isFreeFalling } from "./shaft";
 import { isSliding, slideDownhill } from "./sliding";
+import { depthInThings } from "./solidThings";
 import { createRobot, dropItem } from "./spawn";
 import { catchBreath, climbRope } from "./rope";
 import { openSuitLocker } from "./suit";
 import { isRunning, payForJump, speedOnFeet, updateBreath } from "./walking";
+import { haveAllStopped } from "./peace";
 import type {
   AmmoType,
   Game,
@@ -45,6 +47,7 @@ import type {
   WeaponId,
 } from "./types";
 import { windPush } from "./weather";
+import { isPeaceful } from "./peace";
 import { ICE, SHAFT, SNOW_FLOOR } from "./specialConfig";
 
 const LIGHT_FINGERS_LOOT: ItemKind[] = ["heal", "staples", "toner", "plate"];
@@ -153,8 +156,8 @@ function accelerationOf(game: Game): number {
 
 /* Nobody runs on the quiet floor or on the last morning, and nobody gets far in deep snow. */
 function walkingSpeed(game: Game, input: Input): number {
-  const { player, special, snow } = game;
-  const mayRun = special !== "quiet" && special !== "morning";
+  const { player, snow } = game;
+  const mayRun = !isPeaceful(game);
   const speed = speedOnFeet(player, { ...input, run: input.run && mayRun }) * slowedByHands(player).walking;
   const isOnRoad = surfaceAt(game.level, player.x, player.y) === "road";
   const isInSnow = snow !== null && !isInHouse(game) && !isOnRoad;
@@ -217,9 +220,13 @@ function takeFootsteps(game: Game, input: Input, seconds: number) {
 /* ---------- items ---------- */
 
 /* Close by, and not on a ledge above or below the player. */
-function isInReach({ player, level }: Game, item: Point): boolean {
+function isInReach(game: Game, item: Point): boolean {
+  const { player, level } = game;
   const heightDifference = Math.abs(floorAt(level, item.x, item.y) - player.z);
-  return distanceBetween(item, player) < PLAYER.itemReach && heightDifference < 0.9;
+  const distance = distanceBetween(item, player);
+  /* Nearly all of them are far away, and only the others have to be looked at more closely. */
+  if (distance > PLAYER.itemReach * 2 || heightDifference >= 0.9) return false;
+  return distance < PLAYER.itemReach + depthInThings(game, item);
 }
 
 export function pickUpNearbyItems(game: Game) {
@@ -318,7 +325,7 @@ export function openLocker(game: Game, locker: Locker) {
   makeNoise(game, locker, LOUDNESS.locker);
 
   if (locker.content === "sweeper") {
-    releaseSweeper(game, locker);
+    if (!haveAllStopped(game)) releaseSweeper(game, locker);
     return;
   }
   if (locker.content === "intern") {

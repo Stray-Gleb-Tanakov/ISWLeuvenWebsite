@@ -17,8 +17,8 @@ import {
   type Timeline,
 } from "./openingTimes";
 import { drawPlace } from "./scene";
-import { prepareBodies } from "./bodiesReady";
-import { giveThemBodies } from "./dayShiftLook";
+import { IN_THE_OPENING, prepareBodies } from "./bodiesReady";
+import { giveThemBodies } from "./realBodies";
 import { COLUMNS, dimScreen, packColor, ROWS, unpackColor, type Color, type Screen } from "./screen";
 
 /* Of somebody who walks through the office. */
@@ -93,7 +93,7 @@ export class Opening {
 
   draw(screen: Screen) {
     /* The last one in the shaft has to be ready by then. */
-    prepareBodies(0);
+    prepareBodies(0, IN_THE_OPENING);
     this.effects.shake = shakeAt(this.time, this.timeline);
     const darkness = this.time < FALLS_AT ? this.drawOffice(screen) : this.drawShaft(screen);
     if (darkness > 0) dimScreen(screen, 1 - darkness);

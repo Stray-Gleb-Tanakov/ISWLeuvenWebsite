@@ -1,6 +1,7 @@
 /* The big office on the first floor. The opening shows it on the last ordinary afternoon, and the first run starts in
    what is left of it. That's why there is only one drawing of it. */
 
+import { isTaken, outOfWalls, reachOf } from "./elbowRoom";
 import { isSolid, setTile, tileIndex, type Level } from "./level";
 import type { Prop } from "./types";
 
@@ -44,6 +45,8 @@ const CLOCK: Prop = { kind: "clock", x: 27.9, y: 4.5, above: 1.28, angle: Math.P
 const FALLEN_OVER = 0.42;
 const TAKEN_AWAY = 0.45;
 const STILL_STANDING = 0.3;
+/* Legs and corners may lie across each other. */
+const TOUCHING = 0.6;
 
 /* left and top are the corner of the drawing in the level. Without random numbers everything is as it used to be. */
 export function buildOffice(level: Level, left: number, top: number, random: (() => number) | null): Prop[] {
@@ -67,7 +70,17 @@ export function buildOffice(level: Level, left: number, top: number, random: (()
     });
   });
   props.push({ ...CLOCK, x: left + CLOCK.x, y: top + CLOCK.y, text: "23:59" });
-  return props;
+  return random ? withoutPileUps(props) : props;
+}
+
+/* A desk that has fallen over takes up more room than it used to. Whatever would be inside of it is gone. */
+function withoutPileUps(props: Prop[]): Prop[] {
+  const isDesk = ({ kind }: Prop) => kind === "fallenDesk";
+  const kept: Prop[] = [];
+  for (const prop of [...props.filter(isDesk), ...props.filter((other) => !isDesk(other))]) {
+    if (!isTaken(kept, prop, reachOf(prop.kind) * TOUCHING)) kept.push(prop);
+  }
+  return kept;
 }
 
 function raiseTable(level: Level, x: number, y: number) {
@@ -92,7 +105,7 @@ function ruin(
     return [{ kind: random() < STILL_STANDING ? "chair" : "fallenChair", ...place }];
   }
   if (isInDoorway(level, x, y)) return [];
-  if (random() < FALLEN_OVER) return [{ kind: "fallenDesk", ...place }];
+  if (random() < FALLEN_OVER) return [{ kind: "fallenDesk", ...outOfWalls(level, place, reachOf("fallenDesk")) }];
   raiseTable(level, x, y);
   const kind = THINGS_NOW[letter];
   return kind && random() > TAKEN_AWAY ? [{ kind, x: x + 0.5, y: y + 0.5, angle: angle + random() - 0.5 }] : [];

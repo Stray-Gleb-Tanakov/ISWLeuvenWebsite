@@ -14,6 +14,7 @@ import {
   paintStoreyNumber,
 } from "./cabinView";
 import {
+  BRIGHTEST,
   columnDirection,
   distanceAtRow,
   heightAtRow,
@@ -32,6 +33,7 @@ import {
   tileIndex,
   type Level,
   type MetalDoor,
+  type Surface,
 } from "./level";
 import { paintLiftCeiling, paintLiftFloor, paintLiftWall } from "./liftView";
 import {
@@ -40,11 +42,10 @@ import {
   paintOldCrate,
   paintOldFloor,
   paintOldStep,
-  paintOldWall,
+  oldWallPainter,
   type OldWallSpot,
 } from "./oldWalls";
 import { COLUMNS, ROWS, type Screen } from "./screen";
-import { isFreeFalling } from "./shaft";
 import { SHAFTS, STOREYS } from "./storeyConfig";
 import { columnsBehindIce } from "./iceHides";
 import {
@@ -58,33 +59,41 @@ import {
   paintLabWall,
   violetAt,
 } from "./labView";
+import { paintBusCeiling, paintBusFloor, paintBusWall } from "./busView";
+import { mixColumn } from "./hurrying";
 import { floorOfStorey, isHole, isUnderHole, storeyOf } from "./storeys";
 import { areLampsOff, lightOfTile } from "./torch";
 import type { Game, SecurityCamera, Vent } from "./types";
 import {
   hashOfWall,
-  hashTile,
   paintCeiling,
   paintDoor,
   paintGround,
   paintLip,
   paintMetalDoor,
   paintRiser,
-  paintShaftWall,
   paintVent,
   paintVoidEdge,
   paintWall,
   type Paint,
 } from "./walls";
+import { paintShaftCeiling, paintShaftEdge, paintShaftFloor, paintShaftWall } from "./shaftView";
 
 /* Every cell of the screen with a window in it, and how far away that is in every column. */
 export class Glass {
   readonly cells: number[] = [];
   readonly distances = new Float32Array(COLUMNS).fill(Infinity);
+  /* The first and the last row with glass in every column. Nobody sees what's above or below that. */
+  readonly tops = new Uint8Array(COLUMNS).fill(ROWS);
+  readonly bottoms = new Uint8Array(COLUMNS);
 
   add(cell: number, distance: number) {
+    const column = cell % COLUMNS;
+    const row = (cell / COLUMNS) | 0;
     this.cells.push(cell);
-    this.distances[cell % COLUMNS] = distance;
+    this.distances[column] = distance;
+    if (row < this.tops[column]) this.tops[column] = row;
+    if (row > this.bottoms[column]) this.bottoms[column] = row;
   }
 }
 
@@ -112,21 +121,41 @@ export interface WorldView {
   /* For somebody who looks in through a window or a doorway: how far away that is in every column, Infinity where
      there is none. Nothing in front of it is drawn. */
   glass?: Float32Array;
+  /* Which rows of every column can be seen through it. Without this, all of them. */
+  glassRows?: Pick<Glass, "tops" | "bottoms">;
   /* The window on the first floor ends up in here, see windowBelowView.ts. */
   window?: Glass;
+  /* Only every other column is worked out, see hurrying.ts. */
+  isHurried?: boolean;
 }
 
 export function drawWorld(view: WorldView) {
   const isBehindIce = columnsBehindIce(view.game, view.camera);
-  for (let column = 0; column < COLUMNS; column++) {
-    if (view.glass?.[column] === Infinity) continue;
+  /* Returns true if it's an ordinary column, without ice or glass. */
+  knownEdges = new Uint8Array(view.game.level.surfaces.length).fill(UNKNOWN);
+  const drawWholeColumn = (column: number): boolean => {
+    if (view.glass?.[column] === Infinity) return false;
     const { x, y } = columnDirection(view.camera, column);
     if (isBehindIce?.(x, y)) {
       for (let row = 0; row < ROWS; row++) view.screen.depths[row * COLUMNS + column] = Infinity;
-      continue;
+      return false;
     }
+    const cellsInWindow = view.window?.cells.length;
     drawColumn(view, column, view.glass?.[column] ?? 0, { top: 0, bottom: ROWS });
+    return view.window?.cells.length === cellsInWindow;
+  };
+  if (!view.isHurried) {
+    for (let column = 0; column < COLUMNS; column++) drawWholeColumn(column);
+    return;
   }
+  let isLeftOrdinary = drawWholeColumn(0);
+  for (let column = 2; column < COLUMNS; column += 2) {
+    const isOrdinary = drawWholeColumn(column);
+    if (isLeftOrdinary && isOrdinary) mixColumn(view.screen, column - 1);
+    else drawWholeColumn(column - 1);
+    isLeftOrdinary = isOrdinary;
+  }
+  drawWholeColumn(COLUMNS - 1);
 }
 
 /* The same picture from the same place, but one storey higher or lower. */
@@ -304,50 +333,71 @@ function drawFloor(
   const index = tileIndex(game.level, ray.tileX, ray.tileY);
   const surface = game.level.surfaces[index];
   const watchers = view.watchedTiles.get(index);
-  const edges = surface === "void" ? [] : findVoidEdges(game.level, ray.tileX, ray.tileY);
-  const { old } = game.level;
-  const isOldFloor = surface === "ground" || surface === "step";
+  /* Nobody has painted the edges of the bridge yellow. */
+  const hasEdges = surface !== "void" && game.shaft === null;
+  const edges = hasEdges ? voidEdgesOf(game.level, ray.tileX, ray.tileY, index) : 0;
+  /* Nothing on these shines by itself. */
+  const canBeBlack = isPlainFloor(surface) && !watchers && !game.level.lab;
   for (let row = start; row < rows.bottom; row++) {
     const distance = distanceAtRow(camera, row, floor);
     const x = camera.x + ray.directionX * distance;
     const y = camera.y + ray.directionY * distance;
-    const isEdge = edges.some((edge) => isAtEdge(edge, x, y));
-    const normalPaint = () => {
-      if (game.stuckLift) return paintLiftFloor(x, y, game.stuckLift);
-      if (old && isOldFloor) return paintOldFloor(x, y, surface, old.wear, old.frost[index]);
-      const { lab } = game.level;
-      if (lab && surface === "ground") return mossOn(lab.moss[index], x, y) ?? paintLabFloor(x, y, distance);
-      return paintGround({ x, y, distance, surface }, game.floor, game.time);
-    };
-    const paint = isEdge ? paintVoidEdge(x, y) : normalPaint();
+    const isEdge = edges > 0 && isAtEdge(edges, x, y);
+    const light = view.light.at(row * COLUMNS + column, distance, ray.roomLight);
+    if (light < BLACK_BELOW && canBeBlack && !isEdge) {
+      leaveBlack(view.screen, column, row, distance);
+      continue;
+    }
+    const paint = isEdge ? paintVoidEdge(x, y) : paintFloorAt(game, index, x, y, distance);
     const isWatched = watchers?.some((watcher) => isInView(watcher, x, y));
-    drawPaint(view, column, row, distance, isWatched ? inRedLight(paint) : paint, 0.14, ray.roomLight);
+    drawPaint(view, column, row, distance, isWatched ? inRedLight(paint) : paint, 0.14, ray.roomLight, light);
   }
   rows.bottom = start;
 }
 
-/* Which sides of a tile end in the void, as offsets. */
-function findVoidEdges(level: Level, tileX: number, tileY: number): [number, number][] {
-  const sides: [number, number][] = [
-    [1, 0],
-    [-1, 0],
-    [0, 1],
-    [0, -1],
-  ];
-  return sides.filter(([offsetX, offsetY]) => {
-    const x = tileX + offsetX;
-    const y = tileY + offsetY;
-    return isInside(level, x, y) && (isVoid(level, x, y) || isHole(level, x, y));
-  });
+const isPlainFloor = (surface: Surface): boolean => surface === "ground" || surface === "step";
+
+function paintFloorAt(game: Game, index: number, x: number, y: number, distance: number): Paint {
+  const { old, lab, surfaces } = game.level;
+  const surface = surfaces[index];
+  if (game.stuckLift) return paintLiftFloor(x, y, game.stuckLift);
+  if (game.busRide) return paintBusFloor(x, y);
+  if (game.shaft) return paintShaftFloor(x, y, surface === "bridge");
+  if (old && isPlainFloor(surface)) return paintOldFloor(x, y, surface, old.wear, old.frost[index]);
+  if (lab && surface === "ground") return mossOn(lab.moss[index], x, y) ?? paintLabFloor(x, y, distance);
+  return paintGround({ x, y, distance, surface }, game.floor, game.time);
+}
+
+/* Which sides of a tile end in the void: one bit for each of the four. */
+const EAST = 1;
+const WEST = 2;
+const SOUTH = 4;
+const NORTH = 8;
+const UNKNOWN = 255;
+/* For every tile of the level, as far as somebody has asked for this picture. */
+let knownEdges = new Uint8Array(0);
+
+function voidEdgesOf(level: Level, tileX: number, tileY: number, index: number): number {
+  if (knownEdges[index] !== UNKNOWN) return knownEdges[index];
+  const endsAt = (x: number, y: number) => isInside(level, x, y) && (isVoid(level, x, y) || isHole(level, x, y));
+  const edges =
+    (endsAt(tileX + 1, tileY) ? EAST : 0) +
+    (endsAt(tileX - 1, tileY) ? WEST : 0) +
+    (endsAt(tileX, tileY + 1) ? SOUTH : 0) +
+    (endsAt(tileX, tileY - 1) ? NORTH : 0);
+  knownEdges[index] = edges;
+  return edges;
 }
 
 const EDGE_WIDTH = 0.09;
 
-function isAtEdge([offsetX, offsetY]: [number, number], x: number, y: number): boolean {
+function isAtEdge(edges: number, x: number, y: number): boolean {
   const insideX = x - Math.floor(x);
   const insideY = y - Math.floor(y);
-  if (offsetX !== 0) return offsetX > 0 ? insideX > 1 - EDGE_WIDTH : insideX < EDGE_WIDTH;
-  return offsetY > 0 ? insideY > 1 - EDGE_WIDTH : insideY < EDGE_WIDTH;
+  if (insideX > 1 - EDGE_WIDTH && edges & EAST) return true;
+  if (insideX < EDGE_WIDTH && edges & WEST) return true;
+  if (insideY > 1 - EDGE_WIDTH && edges & SOUTH) return true;
+  return insideY < EDGE_WIDTH && (edges & NORTH) > 0;
 }
 
 function drawCeiling(
@@ -361,23 +411,32 @@ function drawCeiling(
   const { camera, game } = view;
   const farEdge = firstRowBelow(rowAtHeight(camera, ceiling, leaving));
   const end = Math.min(rows.bottom, farEdge);
-  const isCabin = isInCabin(game.level, ray.lastTile);
+  const isLit = ray.roomLight > 0.1;
+  const canBeBlack = !isLit && !game.level.lab;
   for (let row = rows.top; row < end; row++) {
     const distance = distanceAtRow(camera, row, ceiling);
     const x = camera.x + ray.directionX * distance;
     const y = camera.y + ray.directionY * distance;
-    const isLit = ray.roomLight > 0.1;
-    const { old, lab } = game.level;
-    const normalPaint = () => {
-      if (game.stuckLift) return paintLiftCeiling(x, y, game.stuckLift);
-      if (old) return paintOldCeiling(x, y, isLit, old.wear, game.time);
-      if (isCabin) return paintCabinCeiling(x, y);
-      if (lab) return mossOn(lab.moss[ray.lastTile] * 0.8, x, y) ?? paintLabCeiling(x, y, isLit);
-      return paintCeiling(x, y, game.floor, isLit ? game.time : null);
-    };
-    drawPaint(view, column, row, distance, normalPaint(), 0.14, ray.roomLight);
+    const light = view.light.at(row * COLUMNS + column, distance, ray.roomLight);
+    if (light < BLACK_BELOW && canBeBlack) {
+      leaveBlack(view.screen, column, row, distance);
+      continue;
+    }
+    const paint = paintCeilingAt(game, ray.lastTile, x, y, isLit);
+    drawPaint(view, column, row, distance, paint, 0.14, ray.roomLight, light);
   }
   rows.top = Math.max(rows.top, end);
+}
+
+function paintCeilingAt(game: Game, index: number, x: number, y: number, isLit: boolean): Paint {
+  const { old, lab } = game.level;
+  if (game.stuckLift) return paintLiftCeiling(x, y, game.stuckLift);
+  if (game.busRide) return paintBusCeiling(x, y, game.time);
+  if (game.shaft) return paintShaftCeiling(x, y);
+  if (old) return paintOldCeiling(x, y, isLit, old.wear, game.time);
+  if (isInCabin(game.level, index)) return paintCabinCeiling(x, y);
+  if (lab) return mossOn(lab.moss[index] * 0.8, x, y) ?? paintLabCeiling(x, y, isLit);
+  return paintCeiling(x, y, game.floor, isLit ? game.time : null);
 }
 
 /* The front of a stair, a table, a crate or a ledge. */
@@ -403,6 +462,7 @@ function drawStepUp(
     const { old } = game.level;
     const isOldStep = old !== null && (surface === "step" || surface === "ground");
     const frontPaint = () => {
+      if (game.shaft) return paintShaftEdge(across, belowTop);
       if (surface === "cabin") return paintCabinsGoingBy(across, -belowTop, true);
       if (isInCabin(game.level, ray.lastTile)) return paintBetweenStoreys(across, heightInLevel);
       if (isOldStep && height <= CLIFF_HEIGHT) return paintOldStep(across, belowTop);
@@ -505,71 +565,109 @@ function drawWall(
   const { camera, game } = view;
   const { level } = game;
   const across = acrossTile(camera, ray);
-  const isDoor = tileAt(level, ray.tileX, ray.tileY) === "D";
-  const side = ray.isVerticalSide ? 1 : 0;
   const wallTile = tileIndex(level, ray.tileX, ray.tileY);
   const vent = view.vents.get(ventKey(wallTile, ray.lastTile));
-  const metalDoor = view.metalDoors.get(wallTile);
-
+  /* On racks and cabinets there are lamps. */
+  const hasLamps = level.old === null || WITH_LAMPS.includes(level.surfaces[wallTile]);
+  const canBeBlack = !hasLamps && !vent && !view.metalDoors.has(wallTile);
+  const { fixed, torch, beam } = view.light.onWall(ray.distance, ray.roomLight);
+  let paintAt: PaintAtHeight | null = null;
   for (let row = start; row < end; row++) {
+    const light = Math.min(BRIGHTEST, fixed + torch * beam[row * COLUMNS + column]);
+    if (light < BLACK_BELOW && canBeBlack) {
+      leaveBlack(view.screen, column, row, ray.distance);
+      continue;
+    }
+    paintAt ??= painterOfWall(view, ray, across, wallTile);
     const height = heightAtRow(camera, row, ray.distance);
     const ventPaint = vent && paintVent(vent.state, across, height - vent.z, game.time);
-    const wallPaint = () => {
-      if (metalDoor) {
-        const aboveEdge = height - level.floors[wallTile] - metalDoor.gap;
-        return paintMetalDoor(metalDoor, acrossDoor(camera, ray, metalDoor), aboveEdge);
-      }
-      if (isDoor) return paintDoor(across, doorPosition(level, ray, height));
-      if (isInCabin(level, ray.lastTile)) return paintAroundCabin(view, ray, across, height);
-      const number = level.storeys && ray.tileX === SHAFTS.sign ? paintNumberAt(view, ray, across, height) : null;
-      if (number) return number;
-      return paintWallAt(view, ray, side, across, height);
-    };
-    const paint = ventPaint ?? wallPaint();
+    const paint = ventPaint ?? paintAt(height);
     /* Walls that face north or south are a bit darker, so that corners stand out. */
     if (ray.isVerticalSide && !paint.glows) paint.brightness *= 0.72;
-    drawPaint(view, column, row, ray.distance, paint, 0.5, ray.roomLight);
+    drawPaint(view, column, row, ray.distance, paint, 0.5, ray.roomLight, light);
   }
+}
+
+/* What one column of a wall looks like at every height in the level. Everything that is the same from top to bottom
+   is only found out once. */
+type PaintAtHeight = (height: number) => Paint;
+
+function painterOfWall(view: WorldView, ray: Ray, across: number, wallTile: number): PaintAtHeight {
+  const { camera, game } = view;
+  const { level } = game;
+  const metalDoor = view.metalDoors.get(wallTile);
+  if (metalDoor) {
+    const acrossIt = acrossDoor(camera, ray, metalDoor);
+    const edge = level.floors[wallTile] + metalDoor.gap;
+    return (height) => paintMetalDoor(metalDoor, acrossIt, height - edge);
+  }
+  const isDoor = tileAt(level, ray.tileX, ray.tileY) === "D";
+  if (isDoor) return (height) => paintDoor(across, doorPosition(level, ray, height));
+  if (isInCabin(level, ray.lastTile)) return (height) => paintAroundCabin(view, ray, across, height);
+  const paintAt = wallPainter(view, ray, ray.isVerticalSide ? 1 : 0, across);
+  if (!level.storeys || ray.tileX !== SHAFTS.sign) return paintAt;
+  return (height) => paintNumberAt(view, ray, across, height) ?? paintAt(height);
 }
 
 /* With reduced motion the walls seem to go by much slower. */
 const CALM_FALL = 0.2;
 
 /* Walls are as many racks high as they need to be. */
-export function paintWallAt(
-  view: WorldView,
-  ray: Ray,
-  side: number,
-  across: number,
-  height: number,
-) {
+export function wallPainter(view: WorldView, ray: Ray, side: number, across: number): PaintAtHeight {
   const { game } = view;
-  if (game.stuckLift) {
-    return paintLiftWall({ tileX: ray.tileX, tileY: ray.tileY, across, height }, game.stuckLift);
+  const { busRide, floor, level, shaft, stuckLift, time } = game;
+  const { tileX, tileY, lastTile, distance } = ray;
+  if (stuckLift) return (height) => paintLiftWall({ tileX, tileY, across, height }, stuckLift);
+  if (busRide) {
+    const along = positionAlongSide(view.camera, ray);
+    return (height) => paintBusWall({ tileX, tileY, along, height }, busRide, time);
   }
-  if (isFreeFalling(game)) {
-    const speedShown = view.isCalm ? CALM_FALL : 1;
-    const heightInShaft = height - game.shaft!.fallen * speedShown;
-    const hash = hashTile(ray.tileX * 2 + side, ray.tileY);
-    return paintShaftWall({ hash, across, height: heightInShaft }, game.floor);
+  if (shaft) {
+    const fallen = shaft.fallen * (view.isCalm ? CALM_FALL : 1);
+    const spot = { tileX, tileY, isNorthOrSouth: ray.isVerticalSide, across };
+    return (height) => paintShaftWall({ ...spot, height: height - fallen }, shaft);
   }
-  const isInHole = game.level.old !== null && game.level.surfaces[ray.lastTile] === "void";
-  if (isInHole) return paintOldCliff(across, Math.max(0, -height));
-  if (game.level.old) return paintOldWall(game.level.old, oldSpotAt(game.level, ray, across, height), game.time);
-  const storey = Math.floor(height);
-  const hash = hashOfWall(ray.tileX, ray.tileY, side, height);
-  const down = 1 - (height - storey);
-  const paint = paintWall({ hash, across, down, distance: ray.distance }, game.floor, game.time);
-  const { lab, storeys } = game.level;
-  if (!lab) return paint;
-  const up = height - floorOfStorey(game.level, Math.floor(ray.tileY / storeys!.pitch));
+  const { old, lab, storeys } = level;
+  if (old) {
+    if (level.surfaces[lastTile] === "void") return (height) => paintOldCliff(across, Math.max(0, -height));
+    const paintAt = oldWallPainter(old, oldSpotAt(level, ray, across), time);
+    const ground = level.floors[lastTile];
+    return (height) => paintAt(height - ground);
+  }
+  const rack = { hash: 0, across, down: 0, distance };
+  let storey = -Infinity;
+  /* What hangs there changes from one storey to the next. */
+  const lookAt = (height: number) => {
+    const isSame = Math.floor(height) === storey;
+    if (!isSame) rack.hash = hashOfWall(tileX, tileY, side, height);
+    storey = Math.floor(height);
+    rack.down = 1 - (height - storey);
+  };
+  const paintRackAt = (height: number) => {
+    lookAt(height);
+    return paintWall(rack, floor, time);
+  };
+  if (!lab) return paintRackAt;
+  const ground = floorOfStorey(level, Math.floor(tileY / storeys!.pitch));
+  const moss = lab.moss[lastTile];
   /* So that every wall goes on where the one beside it stops. */
-  const along = (side === 1 ? ray.tileX : ray.tileY + 31) + across;
-  const isTiled = hasTiles(lab, ray.lastTile, hash);
-  return overgrow(isTiled ? paintLabWall(along, up) : faded(paint), lab.moss[ray.lastTile], along, up);
+  const along = (side === 1 ? tileX : tileY + 31) + across;
+  return (height) => {
+    const up = height - ground;
+    const paintBehind = () => {
+      lookAt(height);
+      return hasTiles(lab, lastTile, rack.hash) ? paintLabWall(along, up) : faded(paintWall(rack, floor, time));
+    };
+    return overgrow(paintBehind, moss, along, up);
+  };
 }
 
-function oldSpotAt(level: Level, ray: Ray, across: number, height: number): OldWallSpot {
+/* The same for a single spot. */
+export function paintWallAt(view: WorldView, ray: Ray, side: number, across: number, height: number): Paint {
+  return wallPainter(view, ray, side, across)(height);
+}
+
+function oldSpotAt(level: Level, ray: Ray, across: number): OldWallSpot {
   const { tileX, tileY, lastTile, isVerticalSide } = ray;
   return {
     tileX,
@@ -579,7 +677,6 @@ function oldSpotAt(level: Level, ray: Ray, across: number, height: number): OldW
     isNorthOrSouth: isVerticalSide,
     surface: level.surfaces[tileIndex(level, tileX, tileY)],
     across,
-    aboveFloor: height - level.floors[lastTile],
     frost: level.old!.frost[lastTile],
   };
 }
@@ -598,6 +695,17 @@ function fillWithDarkness(view: WorldView, column: number, rows: EmptyRows) {
   }
 }
 
+/* With less light than this everything is black, whatever is painted there. */
+const BLACK_BELOW = 0.012;
+const WITH_LAMPS: Surface[] = ["cabinet", "servers"];
+
+/* Most of the picture is dark, and nobody has to work out what can't be seen. */
+function leaveBlack(screen: Screen, column: number, row: number, distance: number) {
+  const cell = row * COLUMNS + column;
+  screen.fill(cell, 0, 0, 0);
+  screen.depths[cell] = distance;
+}
+
 export function drawPaint(
   view: WorldView,
   column: number,
@@ -606,20 +714,26 @@ export function drawPaint(
   paint: Paint,
   paperStrength: number,
   roomLight: number,
+  /* If somebody has already worked it out. */
+  known?: number,
 ) {
   const cell = row * COLUMNS + column;
   const { level } = view.game;
+  let extra = 0;
   if (level.lab && !paint.glows) {
     const { x, y } = view.camera;
     const violet = violetAt(level.lab, level.width, x + looks.x * distance, y + looks.y * distance);
     if (violet > 0.01) {
       paint.color = inViolet(paint.color, violet);
-      roomLight += violet * 0.75;
+      extra = violet * 0.75;
     }
   }
-  let light = view.light.at(cell, distance, roomLight);
-  const isGlowing = paint.glows && !areLampsOff(view.game);
-  if (isGlowing) light = Math.max(light, LAMP_STRENGTH * (1 - distance / LAMP_RANGE));
+  const isKnown = known !== undefined && extra === 0;
+  let light = isKnown ? known : view.light.at(cell, distance, roomLight + extra);
+  const shines = paint.glows ? 1 : (paint.lit ?? 0);
+  if (shines > 0 && !areLampsOff(view.game)) {
+    light = Math.max(light, shines * LAMP_STRENGTH * (1 - distance / LAMP_RANGE));
+  }
   view.screen.draw(column, row, paint.glyph, paint.color, paint.brightness * light, paperStrength);
   view.screen.depths[cell] = distance;
   if (paint.seesThrough) view.window?.add(cell, distance);

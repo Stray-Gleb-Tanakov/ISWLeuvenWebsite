@@ -34,6 +34,8 @@ const PLACES: Record<SpecialFloor, string> = {
   duel: "OFF",
   archive: "archive",
   meeting: "meeting room",
+  herRoom: "below",
+  bus: "line 2",
   morning: "morning",
 };
 

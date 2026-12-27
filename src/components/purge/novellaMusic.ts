@@ -15,7 +15,8 @@ const HUMMING_SCENES: SceneId[] = ["11-plug", "13-white-room", "16-new-year"];
 /* Something ticks here. */
 const TICKING_SCENE: SceneId = "17-clock";
 /* And here there is nothing at all. The glass is thick. */
-const SILENT_SCENE: SceneId = "14-glass";
+/* The film has enough noise of its own. */
+const SILENT_SCENES: SceneId[] = ["14-glass", "floors"];
 
 export class NovellaMusic {
   scene: SceneId = "01-blocks";
@@ -34,7 +35,7 @@ export class NovellaMusic {
 
   private playNext() {
     this.note++;
-    if (this.scene === SILENT_SCENE) return;
+    if (SILENT_SCENES.includes(this.scene)) return;
     if (this.scene === TICKING_SCENE) {
       playNoise({ from: this.note % 2 ? 2100 : 1700, duration: 0.012, volume: 0.09, filter: "bandpass" });
       return;

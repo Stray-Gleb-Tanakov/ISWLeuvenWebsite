@@ -15,6 +15,7 @@ import { angleToChase, robotSpeed, type View } from "./robotActions";
 import { heightOf, walkSafely } from "./robotBody";
 import { createRobot } from "./spawn";
 import { takeCard } from "./timeCards";
+import { haveAllStopped } from "./peace";
 import type { Game, HitMethod, Point, Robot, Wreck } from "./types";
 import { closestTo } from "./wallSpots";
 
@@ -151,6 +152,7 @@ export function updateFallen(game: Game, seconds: number) {
   for (const wreck of [...game.wrecks]) {
     const { fallen, isStill, x, y } = wreck;
     if (!fallen || isStill) continue;
+    if (haveAllStopped(game)) fallen.risesAt = Infinity;
     const beats = (time: number) => Math.floor(time / DAY_SHIFT.twitchesEvery);
     const isTwitching = twitchOf(game, wreck) > 0;
     if (isTwitching && beats(game.time) !== beats(game.time - seconds)) {

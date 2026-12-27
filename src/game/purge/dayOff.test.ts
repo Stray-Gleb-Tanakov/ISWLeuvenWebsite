@@ -95,7 +95,7 @@ describe("the day off", () => {
     const endingOf = (everybodyDies: boolean) => {
       const game = createEasyGame(5, everybodyDies);
       expect(game.lockers.some(({ content }) => content === "intern")).toBe(!everybodyDies);
-      game.wayUp = { startedAt: 0, dog: null, hasBadge: false, risen: 0 };
+      game.wayUp = { startedAt: 0, dog: null, hasBadge: false };
       enterSpecialFloor(game, "morning");
       expect(hasNobodyLeft(game)).toBe(everybodyDies);
       goHome(game);

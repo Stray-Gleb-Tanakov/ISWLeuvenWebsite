@@ -5,8 +5,9 @@ import { updateCars } from "./cars";
 import { angleTo, applyGravity, moveWithCollision, type BodySize } from "./geometry";
 import { updateRobot } from "./robots";
 import { isFreeFalling } from "./shaft";
-import type { Game } from "./types";
+import type { BodyFall, Game } from "./types";
 import { updateShots } from "./shots";
+import { shareBetween, SWALLOW } from "./swallowing";
 import { PLAYER } from "./config";
 
 const LYING_BODY: BodySize = { radius: 0.2, height: 0.2 };
@@ -18,24 +19,31 @@ const HITS_GROUND_AT = 0.8;
 /* Until the end screen comes. */
 export const DYING_TIME = 2.9;
 
+export const isOver = ({ time, eatenBy }: BodyFall): boolean => {
+  return time >= (eatenBy === undefined ? DYING_TIME : SWALLOW.overAt);
+};
+
 export function updateDying(game: Game, seconds: number) {
   const fall = game.bodyFall;
   if (!fall) return;
   const before = fall.time;
   fall.time += seconds;
-  const isOnGround = moveBody(game, seconds);
+  const isOnGround = fall.eatenBy === undefined && moveBody(game, seconds);
   const hitsGround = fall.isThrown
     ? isOnGround && !fall.hasLanded
     : before < HITS_GROUND_AT && fall.time >= HITS_GROUND_AT;
-  if (hitsGround && !game.isFalling && !fall.isEaten && !fall.isFrozen) {
+  const isInOnePiece = fall.eatenBy === undefined && !fall.isFrozen;
+  if (hitsGround && !game.isFalling && isInOnePiece) {
     fall.hasLanded = true;
     game.events.push({ type: "bodyFalls", x: game.player.x, y: game.player.y });
   }
 
   for (const robot of [...game.robots]) {
-    if (robot.health > 0) updateRobot(game, robot, seconds);
+    const isEating = robot.id === fall.eatenBy;
+    if (isEating) robot.age += seconds;
+    else if (robot.health > 0) updateRobot(game, robot, seconds);
   }
-  game.robots = game.robots.filter((robot) => robot.health > 0);
+  game.robots = game.robots.filter(({ health, id }) => health > 0 || id === fall.eatenBy);
   updateShots(game, seconds);
   updateCars(game, seconds);
 }
@@ -73,21 +81,16 @@ const SPIN_TIME = 1.1;
 /* Then it's dark in there. */
 const SWALLOWED_IN = 0.55;
 
-/* From 0 to 1 between two moments, slow at both ends. */
-function shareBetween(time: number, from: number, to: number): number {
-  const share = Math.max(0, Math.min(1, (time - from) / (to - from)));
-  return share * share * (3 - 2 * share);
-}
-
 /* Null as long as the player is alive. With reduced motion the head doesn't turn. */
 export function dyingView({ bodyFall, isFalling, player }: Game, isCalm: boolean): DyingView | null {
   if (!bodyFall) return null;
-  const { time, side, isThrown, isEaten, isFrozen } = bodyFall;
+  const { time, side, isThrown, eatenBy, isFrozen } = bodyFall;
   if (isFrozen) {
     return { eyeHeight: PLAYER.eyeHeight * player.size, roll: 0, eyelids: shareBetween(time, 1.3, 2.4) };
   }
-  if (isEaten) {
-    const eyelids = shareBetween(time, 0.15, SWALLOWED_IN);
+  if (eatenBy !== undefined) {
+    /* Everybody else sees it with their eyes open, see swallowView.ts. */
+    const eyelids = isCalm ? shareBetween(time, 0.15, SWALLOWED_IN) : 0;
     return { eyeHeight: PLAYER.eyeHeight * player.size, roll: 0, eyelids };
   }
   const kneeling = shareBetween(time, 0, KNEES_AT);

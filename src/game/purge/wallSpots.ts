@@ -1,5 +1,6 @@
 /* Finding a piece of wall for something that hangs there. */
 
+import { isTaken, OWN_REACH } from "./elbowRoom";
 import { distanceBetween, hasLineOfSight } from "./geometry";
 import { PLAYER } from "./config";
 import { floorAt, isSolid, surfaceAt, tileAt, type Level } from "./level";
@@ -47,6 +48,7 @@ export function isFreeSpot(game: Game, spot: Point, room: number): boolean {
     return distanceBetween(place, spot) < AWAY_FROM_LIFT;
   });
   if (isInTheWay) return false;
+  if (isTaken(props, spot, OWN_REACH.onWall)) return false;
   const things: Point[] = [...props, ...lockers, ...terminals, ...phones, ...items];
   return things.every((thing) => distanceBetween(thing, spot) > room);
 }

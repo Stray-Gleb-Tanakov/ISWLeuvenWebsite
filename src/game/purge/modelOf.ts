@@ -1,6 +1,7 @@
 /* Which 3D model belongs to everything that stands in a level right now, which way it looks, and which lamps are on.
    What the robots are doing is in robotModels.ts. */
 
+import { isInTheWay } from "./elbowRoom";
 import { CAMERA, PHONE, ROBOTS } from "./config";
 import { angleTo, normalizeAngle, wallBeside } from "./geometry";
 import { isBlowing } from "./hazards";
@@ -23,6 +24,9 @@ import { suitLocker } from "./modelsSuit";
 import * as wall from "./modelsWall";
 import * as use from "./modelsUse";
 import { hasNobodyLeft } from "./morning";
+import { placeHerRoom } from "./herRoomModels";
+import { placeInBus } from "./busModels";
+import { minutesLeft } from "./busTimes";
 import { ROBOT_COLORS } from "./robotLooks";
 import {
   internModel,
@@ -75,6 +79,8 @@ export interface PlacedModel extends Point {
   isFlashing?: boolean;
   /* Its lamps stay on when the power is off. */
   hasBattery?: boolean;
+  /* It stands around, and nobody can walk through it. */
+  isFurniture?: boolean;
 }
 
 /* ---------- models that never change are only made once ---------- */
@@ -338,7 +344,7 @@ function modelOfProp(game: Game, prop: Prop): Model {
     case "generator":
       return outside.generator(hasPower, time);
     case "busStop":
-      return fixed(street.busStop);
+      return fixed(() => street.busStop(minutesLeft(game.busDueAt)), minutesLeft(game.busDueAt));
     case "homeDoor":
       return fixed(street.frontDoor);
     case "doorbell": {
@@ -415,20 +421,21 @@ export function modelsIn(game: Game): PlacedModel[] {
   const onFloor = ({ x, y }: Point) => ({ x, y, bottom: floorAt(game.level, x, y) });
   const models: PlacedModel[] = [];
   const exit = placeExit(game);
-  if (exit) models.push(exit);
+  if (exit) models.push({ ...exit, isFurniture: true });
   for (const camera of game.cameras) models.push(placeCamera(camera));
   for (const locker of game.lockers) {
     /* The player is in this one. */
     if (game.hiding?.locker === locker) continue;
     const model = () => once(`locker${locker.open}`, () => use.locker(locker.open));
-    models.push({ ...onFloor(locker), model, angle: angleOf(game, locker) });
+    models.push({ ...onFloor(locker), model, angle: angleOf(game, locker), isFurniture: true });
   }
   for (const terminal of game.terminals) {
     const model = () => use.terminal(terminal.usesLeft > 0, game.time);
-    models.push({ ...onFloor(terminal), model, angle: angleOf(game, terminal) });
+    models.push({ ...onFloor(terminal), model, angle: angleOf(game, terminal), isFurniture: true });
   }
   for (const phone of game.phones) {
-    models.push({ ...onFloor(phone), model: () => modelOfPhone(phone), angle: angleOf(game, phone) });
+    const model = () => modelOfPhone(phone);
+    models.push({ ...onFloor(phone), model, angle: angleOf(game, phone), isFurniture: true });
   }
   for (const prop of game.props) {
     /* Radiators in a house are part of the wall, see wallFurniture.ts. */
@@ -444,7 +451,9 @@ export function modelsIn(game: Game): PlacedModel[] {
     const minLight = lightOfProp(prop);
     const seenWithin = SMALL_PROPS[prop.kind];
     const angle = angleOfProp(game, prop);
-    models.push({ x: prop.x, y: prop.y, bottom, model, angle, reach: BIG_PROPS[prop.kind], minLight, seenWithin });
+    const reach = BIG_PROPS[prop.kind];
+    const isFurniture = isInTheWay(prop);
+    models.push({ x: prop.x, y: prop.y, bottom, model, angle, reach, minLight, seenWithin, isFurniture });
   }
   for (const debris of game.shaft?.debris ?? []) models.push(placeDebris(debris, game.time));
   for (const fan of game.fans) {
@@ -500,20 +509,32 @@ export function modelsIn(game: Game): PlacedModel[] {
   for (const item of game.items) models.push(placeItem(game, item));
   const arm = placeArm(game);
   if (arm) models.push(arm);
+  models.push(...placeHerRoom(game), ...placeInBus(game), ...placeLiftBelow(game));
   models.push(...placeOutside(game));
   return models;
 }
+
+/* For solidThings.ts. */
+export const furnitureIn = (game: Game): PlacedModel[] => modelsIn(game).filter(({ isFurniture }) => isFurniture);
 
 function placeExit(game: Game): PlacedModel | null {
   const { exit, liftPowered, wayUp, special, level } = game;
   const hasExit = !isArena(game) || (wayUp !== null && liftPowered);
   /* The way out of the snow is the pipe. */
   if (!hasExit || game.stuckLift || special === "snow" || !isInsideLevel(game, exit)) return null;
-  const isStairs = wayUp !== null && special !== "morning";
+  const isStairs = wayUp !== null && special !== "morning" && special !== "herRoom";
   const lift = () => once(`lift${liftPowered}`, () => use.lift(liftPowered));
   const model = isStairs ? () => once("stairs", use.stairs) : lift;
   const place = { x: exit.x + 0.5, y: exit.y + 0.5 };
   return { ...place, bottom: floorAt(level, place.x, place.y), model, angle: angleOfExit(game) };
+}
+
+/* It was there all the time, but nobody has ever looked at its buttons. */
+function placeLiftBelow({ wayUp, special, level }: Game): PlacedModel[] {
+  const below = special === null ? wayUp?.below : undefined;
+  if (!below) return [];
+  const model = () => once("lifttrue", () => use.lift(true));
+  return [{ ...below, bottom: floorAt(level, below.x, below.y), model, angle: Math.PI / 2, isFurniture: true }];
 }
 
 const isInsideLevel = ({ level }: Game, { x, y }: Point) => x >= 0 && y >= 0 && x < level.width && y < level.height;
@@ -636,7 +657,12 @@ function placeOutside(game: Game): PlacedModel[] {
     models.push({ x: snowman.x, y: snowman.y, bottom: floorAt(level, snowman.x, snowman.y), model, angle });
   }
   if (bus.isHere) {
-    const model = () => street.walkingBus((bus.walked / (BUS.stride * 2)) % 1);
+    const { kneels = 0, phase } = bus.stop ?? {};
+    const strides = (bus.walked / (BUS.stride * 2)) % 1;
+    const model = (): Model => {
+      if (bus.isAroundPlayer) return { parts: street.busLegs(strides, kneels) };
+      return street.walkingBus(strides, kneels, phase === "waiting");
+    };
     const bottom = floorAt(level, bus.x, bus.y) - 0.3;
     const { x, y, angle } = bus;
     models.push({ x, y, bottom, model, angle, reach: 14, minLight: 0.5, mostFog: BUS.mostFog });

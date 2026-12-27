@@ -12,6 +12,7 @@ import { bodyOf } from "./player";
 import { scaleDamage } from "./robotActions";
 import { moveRobot } from "./robotBody";
 import { ROBOTS } from "./config";
+import { haveAllStopped } from "./peace";
 import type { Call, Game, HitMethod, Point, Robot } from "./types";
 import { isForgiven, isYourTurn } from "./yourTurn";
 
@@ -235,6 +236,7 @@ export function hurtOnHold(game: Game, robot: Robot, method: HitMethod) {
     game.events.push({ type: "cordCut", x: robot.x, y: robot.y });
   }
   cutLine(game, sideOf(robot));
-  if (wasSitting || call.state === "staring") changeState(robot, "rising");
+  const isAwake = wasSitting || call.state === "staring";
+  if (isAwake && !haveAllStopped(game)) changeState(robot, "rising");
   if (call.state === "called" || call.state === "returning") changeState(robot, "up");
 }

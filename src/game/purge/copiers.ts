@@ -8,6 +8,7 @@ import { PLAYER } from "./config";
 import { canReach, distanceBetween } from "./geometry";
 import { takeItem } from "./player";
 import { createRobot, dropItem } from "./spawn";
+import { haveAllStopped } from "./peace";
 import type { Game, Point, Prop } from "./types";
 
 export const copiersIn = ({ props }: Pick<Game, "props">): Prop[] => props.filter(({ kind }) => kind === "copier");
@@ -16,6 +17,7 @@ export const isPluggedIn = ({ isEmpty }: Prop): boolean => !isEmpty;
 
 /* Called every step. */
 export function updateCopiers(game: Game, seconds: number) {
+  if (haveAllStopped(game)) return;
   for (const copier of copiersIn(game).filter(isPluggedIn)) {
     if (copier.printingFor !== undefined) print(game, copier, seconds);
     else if (shouldStart(game, copier)) start(game, copier);

@@ -7,6 +7,10 @@ import { countStepsTo, distanceBetween, stepsAt } from "./geometry";
 import { floorAt } from "./level";
 import { canGoBack, canGoHome, canRing, DOORBELL, HOME } from "./morning";
 import { answerPhone } from "./phones";
+import { makeNoise, startHunting } from "./awareness";
+import { STOREY_FLOOR } from "./storeyConfig";
+import { damageRobot } from "./damage";
+import { openLocker } from "./player";
 import { createRobot } from "./spawn";
 import { enterSpecialFloor, goDown } from "./specialFloors";
 import { HELPDESK_FLOOR } from "./helpdeskConfig";
@@ -56,23 +60,22 @@ describe("a floor on the way up", () => {
     const game = createGame(12);
     change(game);
     goDown(game);
-    game.wayUp = { startedAt: 0, dog: null, hasBadge: false, risen: 0 };
+    game.wayUp = { startedAt: 0, dog: null, hasBadge: false };
     game.events = [];
     climbTo(game, 0);
     return game;
   }
 
   it("is how the player left it", () => {
-    let robotsLeft = 0;
+    let stillAtWork = 0;
     const game = leaveAndComeBack((before) => {
       before.lockers[0].open = true;
-      before.robots = before.robots.slice(0, 5);
       before.kills = 17;
       before.wrecks = [{ x: 3.5, y: 3.5, kind: "drone" }];
-      robotsLeft = before.robots.length;
+      stillAtWork = before.robots.filter(({ kind }) => kind === "dayshift").length;
     });
     expect(game.lockers[0].open).toBe(true);
-    expect(game.robots).toHaveLength(robotsLeft);
+    expect(game.robots).toHaveLength(Math.max(stillAtWork, WAY_UP.lamps[0]));
     expect(game.wrecks).toHaveLength(1);
     expect(game.robots.every((robot) => robot.awareness !== "hunting")).toBe(true);
     expect(happened(game, "climbs")).toBe(true);
@@ -85,7 +88,7 @@ describe("a floor on the way up", () => {
         const game = createGame(seed, floor);
         const { entrance, exit } = game;
         goDown(game);
-        game.wayUp = { startedAt: 0, dog: null, hasBadge: false, risen: 0 };
+        game.wayUp = { startedAt: 0, dog: null, hasBadge: false };
         climbTo(game, floor);
         expect(distanceBetween(game.player, { x: exit.x + 0.5, y: exit.y + 0.5 })).toBeLessThan(0.1);
         expect(game.exit).toEqual({ x: Math.floor(entrance.x), y: Math.floor(entrance.y) });
@@ -97,56 +100,96 @@ describe("a floor on the way up", () => {
     }
   });
 
-  it("has wrecks that get up again, slower and weaker", () => {
-    const game = leaveAndComeBack((before) => {
-      before.robots = [];
-    });
-    const { player } = game;
-    game.player.health = 1_000_000;
-    game.nextAmbushAt = Infinity;
-    /* First they lie still for a moment. */
-    game.wrecks = [{ x: player.x, y: player.y, kind: "walker" }];
-    hold(game, {}, WAY_UP.wrecksLieStillFor - 0.5);
-    expect(game.wrecks[0].isStill).toBeUndefined();
-    hold(game, {}, 1);
-    game.robots = [];
-    let risen = 0;
-    for (let attempt = 0; attempt < 30; attempt++) {
-      game.wrecks = [{ x: player.x, y: player.y, kind: "walker" }];
-      press(game, {});
-      if (game.robots.length > 0) risen++;
-      const [robot] = game.robots;
-      if (robot) {
-        expect(robot.isBroken).toBe(true);
-        expect(robot.health).toBeLessThan(createRobot(game, "walker", player).health * 0.6);
-        expect(robot.stunTime).toBeGreaterThan(1);
-      }
-      game.robots = [];
-      game.wayUp!.risen = 0;
+  /* Comes up to a floor where everything is still as it was. */
+  function comeUpTo(floor: number, seed: number, prepare: (game: Game) => void = () => {}): Game {
+    const game = createGame(seed, floor);
+    prepare(game);
+    goDown(game);
+    game.wayUp = { startedAt: 0, dog: null, hasBadge: false };
+    climbTo(game, floor);
+    game.passage = null;
+    return game;
+  }
+
+  it("only has a few lamp heads who still fight, and nobody comes out of anywhere", () => {
+    for (let floor = 0; floor < FLOOR_COUNT; floor++) {
+      const game = comeUpTo(floor, 5, (before) => {
+        for (const locker of before.lockers) locker.content = "sweeper";
+      });
+      const fighters = game.robots.filter(({ stillFights }) => stillFights);
+      expect(fighters.length, `floor index ${floor}`).toBe(WAY_UP.lamps[floor]);
+      expect(fighters.every(({ kind }) => kind === "dayshift")).toBe(true);
+      expect(fighters.every((robot) => distanceBetween(robot, game.player) > WAY_UP.lampsFrom)).toBe(true);
+      expect(game.robots.every(({ kind }) => kind === "dayshift" || kind === "onhold")).toBe(true);
+
+      /* Everybody else stays calm, whatever the player does to them. */
+      game.robots = game.robots.filter(({ stillFights }) => !stillFights);
+      game.wrecks.push({ x: game.player.x + 1, y: game.player.y, kind: "walker" });
+      for (const locker of game.lockers) openLocker(game, locker);
+      for (const robot of game.robots) damageRobot(game, robot, 5, "blade", game.player);
+      makeNoise(game, game.player, 40);
+      game.events = [];
+      hold(game, {}, 60);
+      expect(game.robots.some(({ awareness }) => awareness === "hunting"), `floor index ${floor}`).toBe(false);
+      expect(game.robots.some(({ kind }) => kind !== "dayshift" && kind !== "onhold")).toBe(false);
+      expect(happened(game, "playerHurt")).toBe(false);
     }
-    expect(risen).toBeGreaterThan(6);
-    expect(risen).toBeLessThan(24);
+  }, 60_000);
+
+  it("has lamp heads who do fight", () => {
+    const game = comeUpTo(2, 5);
+    const robot = game.robots.find(({ stillFights }) => stillFights)!;
+    startHunting(game, robot);
+    expect(robot.awareness).toBe("hunting");
   });
 
-  it("never raises more wrecks than it should", () => {
-    const game = leaveAndComeBack((before) => {
-      before.robots = [];
-    });
-    game.player.health = 1_000_000;
-    game.nextAmbushAt = Infinity;
-    const { x, y } = game.player;
-    hold(game, {}, WAY_UP.wrecksLieStillFor + 0.1);
-    game.wrecks = Array.from({ length: 90 }, () => ({ x, y, kind: "sweeper" as const }));
-    press(game, {});
-    expect(game.robots.length).toBeGreaterThan(5);
-    expect(game.wayUp!.risen).toBeLessThanOrEqual(WAY_UP.mostRise);
-    expect(game.robots.length).toBeLessThanOrEqual(WAY_UP.mostRise);
+  it("never asks for a fuse, and nobody gets blown off a bridge", () => {
+    for (let floor = 0; floor < FLOOR_COUNT; floor++) {
+      const game = comeUpTo(floor, 8);
+      expect(game.liftPowered, `floor index ${floor}`).toBe(true);
+      expect(game.items.some(({ kind }) => kind === "fuse")).toBe(false);
+      expect(game.props.some(({ kind, isEmpty }) => kind === "fuseBox" && !isEmpty)).toBe(false);
+      const blowing = game.fans.filter((fan) => fan.kind === "side" && game.time >= game.fansOffUntil);
+      expect(floor === STOREY_FLOOR || blowing.length === 0).toBe(true);
+    }
+  });
+
+  it.each([0, 1, 2, 3, 4])("can be walked from the lift to the stairs, floor index %i", (floor) => {
+    for (const seed of [2, 3, 4]) {
+      const game = comeUpTo(floor, seed);
+      const testPlayer = new TestPlayer();
+      const until = game.time + 260;
+      while (game.floor === floor && !game.special && game.status === "playing" && game.time < until) {
+        updateGame(game, testPlayer.play(game, FRAME), FRAME);
+        game.player.health = 100;
+        game.events = [];
+      }
+      const hasArrived = game.floor !== floor || game.special !== null;
+      expect(hasArrived, `seed ${seed}: ${game.status}, ${game.killer}, going to ${testPlayer.goalId}`).toBe(true);
+    }
+  }, 60_000);
+
+  it("gets brighter behind the player", () => {
+    const game = comeUpTo(2, 5);
+    game.robots = [];
+    const { level, player } = game;
+    const start = { x: player.x, y: player.y };
+    const lightAt = ({ x, y }: { x: number; y: number }) => level.light[Math.floor(y) * level.width + Math.floor(x)];
+    const before = lightAt(start);
+    const testPlayer = new TestPlayer();
+    const until = game.time + 12;
+    while (game.time < until) {
+      updateGame(game, testPlayer.play(game, FRAME), FRAME);
+      game.player.health = 100;
+    }
+    expect(happened(game, "lampsComeOn")).toBe(true);
+    expect(lightAt(start)).toBeGreaterThan(Math.max(before, 0.4));
   });
 
   it("has Jonas on the phone on floor 2", () => {
     const game = createGame(4, 1);
     goDown(game);
-    game.wayUp = { startedAt: 0, dog: null, hasBadge: false, risen: 0 };
+    game.wayUp = { startedAt: 0, dog: null, hasBadge: false };
     climbTo(game, 1);
     game.events = [];
     answerPhone(game, game.phones[0]);

@@ -6,6 +6,7 @@ import { tileIndex } from "./level";
 import { isPeaceful } from "./peace";
 import { eyesOf } from "./player";
 import type { Game, Point, Point3 } from "./types";
+import { drainInTheCold } from "./iceCold";
 
 /* The light when it was switched on or off on a terminal. */
 const SWITCHED_ON = 0.4;
@@ -82,7 +83,7 @@ export function updateBattery(game: Game, seconds: number) {
     return;
   }
   const lastsLonger = player.upgrades.includes("bikeLight");
-  const drain = lastsLonger ? TORCH.drainPerSecond / 2 : TORCH.drainPerSecond;
+  const drain = (lastsLonger ? TORCH.drainPerSecond / 2 : TORCH.drainPerSecond) * drainInTheCold(game);
   player.battery = Math.max(0, player.battery - drain * seconds);
   if (player.battery > 0) return;
   player.torchOn = false;

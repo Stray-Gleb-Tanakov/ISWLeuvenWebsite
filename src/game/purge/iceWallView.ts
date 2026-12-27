@@ -146,28 +146,40 @@ class IceDrawing {
     halfPicture.fillIn(screen, area);
   }
 
-  /* odd: which cells of the chessboard. Null for all of them. */
-  private drawCells(screen: Screen, { left, right, top, bottom }: ScreenArea, odd: number | null) {
+  /* odd: which cells of the chessboard. Null for all of them. In every column these are either the even rows or the odd
+     ones, so half of the columns can be guessed from the other half. */
+  private drawCells(screen: Screen, area: ScreenArea, odd: number | null) {
+    for (let column = area.left; column <= area.right; column++) {
+      if (odd === null || (column & 1) === odd) this.drawColumn(screen, area, column, odd, false);
+    }
+    if (odd === null) return;
+    for (let column = area.left; column <= area.right; column++) {
+      const isInside = column > area.left && column < area.right;
+      if ((column & 1) !== odd) this.drawColumn(screen, area, column, odd, isInside);
+    }
+  }
+
+  private drawColumn(screen: Screen, area: ScreenArea, column: number, odd: number | null, canGuess: boolean) {
     const { camera, axes } = this;
-    for (let column = left; column <= right; column++) {
-      const side = camera.sides[column];
-      const aheadX = camera.directionX + camera.rightX * side;
-      const aheadY = camera.directionY + camera.rightY * side;
-      const startX = aheadX * axes[0][0] + aheadY * axes[0][1];
-      const startY = aheadX * axes[1][0] + aheadY * axes[1][1];
-      const startZ = aheadX * axes[2][0] + aheadY * axes[2][1];
-      const first = odd === null || ((top + column) & 1) === odd ? top : top + 1;
-      for (let row = first; row <= bottom; row += odd === null ? 1 : 2) {
-        const slope = camera.slopes[row];
-        const lookX = startX + slope * axes[0][2];
-        const lookY = startY + slope * axes[1][2];
-        const lookZ = startZ + slope * axes[2][2];
-        const length = Math.sqrt(lookX * lookX + lookY * lookY + lookZ * lookZ);
-        this.lookX = lookX / length;
-        this.lookY = lookY / length;
-        this.lookZ = lookZ / length;
-        this.drawLook(screen, row * COLUMNS + column, length);
-      }
+    const { top, bottom } = area;
+    const side = camera.sides[column];
+    const aheadX = camera.directionX + camera.rightX * side;
+    const aheadY = camera.directionY + camera.rightY * side;
+    const startX = aheadX * axes[0][0] + aheadY * axes[0][1];
+    const startY = aheadX * axes[1][0] + aheadY * axes[1][1];
+    const startZ = aheadX * axes[2][0] + aheadY * axes[2][1];
+    const first = odd === null || ((top + column) & 1) === odd ? top : top + 1;
+    for (let row = first; row <= bottom; row += odd === null ? 1 : 2) {
+      if (canGuess && row > top && row < bottom && halfPicture.guess(screen, row * COLUMNS + column)) continue;
+      const slope = camera.slopes[row];
+      const lookX = startX + slope * axes[0][2];
+      const lookY = startY + slope * axes[1][2];
+      const lookZ = startZ + slope * axes[2][2];
+      const length = Math.sqrt(lookX * lookX + lookY * lookY + lookZ * lookZ);
+      this.lookX = lookX / length;
+      this.lookY = lookY / length;
+      this.lookZ = lookZ / length;
+      this.drawLook(screen, row * COLUMNS + column, length);
     }
   }
 
@@ -314,7 +326,8 @@ class IceDrawing {
     const eighth = second * second * second * second;
     const glitter = eighth * eighth * eighth * eighth;
     const isFar = Math.min(1, Math.max(0, (this.distance - 1.6) / 2.4));
-    return (glitter ** 6 * 0.26 * (1 - isFar * 0.8) + glitter * 0.03) * (1 - rime);
+    const sparkle = glitter * glitter * glitter;
+    return (sparkle * sparkle * 0.26 * (1 - isFar * 0.8) + glitter * 0.03) * (1 - rime);
   }
 
   /* ---------- the inside ---------- */
@@ -435,9 +448,11 @@ class IceDrawing {
   private breathAt(x: number, z: number): number {
     const { awake, time } = this.pose;
     if (awake <= 0) return 0;
+    const [aside, above] = [(x - MOUTH_AT.x) / 0.085, (z - MOUTH_AT.z) / 0.06];
+    const away = aside * aside + above * above;
+    if (away >= 1) return 0;
     const breath = Math.max(0, Math.sin(time * 1.9)) * awake;
-    const away = Math.hypot((x - MOUTH_AT.x) / 0.085, (z - MOUTH_AT.z) / 0.06);
-    return Math.max(0, 1 - away) * breath * 0.85;
+    return (1 - Math.sqrt(away)) * breath * 0.85;
   }
 
   private mix(color: Color, brightness: number, share: number) {

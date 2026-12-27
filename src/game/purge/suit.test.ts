@@ -176,7 +176,7 @@ describe("everybody who gets further", () => {
     expect(game.player.hasSuit).toBe(false);
     enterSpecialFloor(game, "shaft");
     expect(game.player.hasSuit).toBe(true);
-    game.wayUp = { startedAt: 0, dog: null, hasBadge: false, risen: 0 };
+    game.wayUp = { startedAt: 0, dog: null, hasBadge: false };
     climbTo(game, 0);
     expect(game.level.old).not.toBeNull();
     expect(game.player.hasSuit).toBe(true);
@@ -195,7 +195,7 @@ describe("everybody who gets further", () => {
     const later = carryOn(JSON.stringify({ ...rest, state }), null)!;
     expect(later.player.hasSuit).toBe(true);
     expect(later.memories[1]!.level.old).toBeNull();
-    later.wayUp = { startedAt: 0, dog: null, hasBadge: false, risen: 0 };
+    later.wayUp = { startedAt: 0, dog: null, hasBadge: false };
     climbTo(later, 1);
     expect(later.player.hasSuit).toBe(true);
     drawScene(new Screen(), later, new Effects(true));

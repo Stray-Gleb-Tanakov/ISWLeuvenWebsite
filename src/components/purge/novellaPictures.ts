@@ -2,7 +2,7 @@
    src/assets/novella has replaced one: 01-blocks.webp, 02-kitchen.webp, and so on. Only the name counts,
    not the number in front of it. The prompts for them are in docs/novella-prompts.md. */
 
-import { createNovella, type NovellaFacts, type SceneId, type Story } from "@/game/purge/novella";
+import { createNovella, FILM, type NovellaFacts, type SceneId, type Slideshow } from "@/game/purge/novella";
 
 const files = import.meta.glob<string>("../../assets/novella/*.{jpg,jpeg,png,webp}", {
   eager: true,
@@ -35,9 +35,9 @@ export function liftOf(id: SceneId): string {
 
 /* Loads the pictures of these stories. Otherwise a slow connection shows a black screen first. All of the
    pictures together would be two megabytes, and nobody sees all of them in one run. */
-export function preloadPictures(stories: Story[], facts: NovellaFacts): void {
+export function preloadPictures(stories: Slideshow[], facts: NovellaFacts): void {
   const scenes = stories.flatMap((story) => createNovella(story, facts).map((scene) => scene.id));
-  const urls = scenes.map(pictureOf);
+  const urls = scenes.filter((id) => id !== FILM).map(pictureOf);
   if (stories.includes("alone")) urls.push(SNOW_PILED_UP, SNOW_LIT_UP, FIRST_SPARK);
   for (const url of new Set(urls)) new Image().src = url;
 }

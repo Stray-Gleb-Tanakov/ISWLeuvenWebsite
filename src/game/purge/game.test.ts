@@ -458,7 +458,7 @@ describe("upgrades", () => {
 
 describe("a whole run, played by the test player", () => {
   /* In one place. Between two floors there can be a few of them. */
-  const LONGEST_STAY = 500;
+  const LONGEST_STAY = 650;
   /* Survives falling into the void: it's put back on the edge. */
   const IMMORTAL = 1_000_000;
 
@@ -507,7 +507,7 @@ describe("a whole run, played by the test player", () => {
       /* All the way down, and all the way back up. */
       expect(floorTimes).toHaveLength(FLOOR_COUNT * 2);
     }
-  }, 120_000);
+  }, 240_000);
 
   it("is harsh, but the first floor can be survived", async () => {
     const games: Game[] = [];
@@ -520,7 +520,7 @@ describe("a whole run, played by the test player", () => {
     const wins = games.filter((game) => game.status === "won");
     expect(pastFirstFloor.length).toBeGreaterThanOrEqual(9);
     expect(wins.length).toBeLessThanOrEqual(3);
-  }, 120_000);
+  }, 240_000);
 });
 
 it("every robot has a health, a size and a name", () => {

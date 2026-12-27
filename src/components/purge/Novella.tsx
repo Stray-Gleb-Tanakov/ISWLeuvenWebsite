@@ -3,14 +3,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   createNovella,
+  FILM,
   lettersPerSecond,
   type NovellaEffect,
   type NovellaFacts,
   type NovellaLine,
   type SceneId,
   type Speaker,
-  type Story,
+  type Slideshow,
 } from "@/game/purge/novella";
+import { AnotherDay } from "@/game/purge/anotherDay";
+import AnotherDayFilm from "./AnotherDayFilm";
 import ClockDigits from "./ClockDigits";
 import {
   NovellaMusic,
@@ -50,11 +53,15 @@ const SNOW_WHILE_READING = 0.8;
 const LETTERS_PER_SOUND = 3;
 /* Makes the text easier to read. */
 const TEXT_SHADE = "bg-gradient-to-t from-black/90 via-transparent to-black/30";
+/* The film has none. */
+const NO_LINE: NovellaLine = { text: "" };
+/* Milliseconds between two floors that are made ready for the film, so that the text never gets stuck. */
+const PREPARES_EVERY = 700;
 /* She says it slowly. */
 const LIPS_STYLE = "text-center text-[1.7em] tracking-[0.35em]";
 
 interface NovellaProps {
-  story: Story;
+  story: Slideshow;
   facts: NovellaFacts;
   isCalm: boolean;
   /* hasFinished is false when the player skipped it. */
@@ -65,7 +72,9 @@ const Novella = ({ story, facts, isCalm, onDone }: NovellaProps) => {
   const scenes = useMemo(() => createNovella(story, facts), [story, facts]);
   const [position, setPosition] = useState({ scene: 0, line: 0 });
   const scene = scenes[position.scene];
-  const line = scene.lines[position.line];
+  const isFilm = scene.id === FILM;
+  const line = scene.lines[position.line] ?? NO_LINE;
+  const film = useFilm(story, isCalm);
   const { letters, showAll } = useTypewriter(line);
   const isTyping = letters < line.text.length;
   const isSilent = line.effect === "silence";
@@ -84,7 +93,7 @@ const Novella = ({ story, facts, isCalm, onDone }: NovellaProps) => {
       showAll();
       return;
     }
-    const isLastLine = position.line === scene.lines.length - 1;
+    const isLastLine = position.line >= scene.lines.length - 1;
     const isLastScene = position.scene === scenes.length - 1;
     if (isLastLine && isLastScene) onDone(true);
     else if (isLastLine) setPosition({ scene: position.scene + 1, line: 0 });
@@ -101,6 +110,8 @@ const Novella = ({ story, facts, isCalm, onDone }: NovellaProps) => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.repeat) return;
       if (event.code === "Escape") onDone(false);
+      /* It listens to the keys itself. */
+      if (isFilm) return;
       if (["Space", "Enter", "ArrowRight", "KeyE"].includes(event.code)) {
         event.preventDefault();
         next();
@@ -108,15 +119,20 @@ const Novella = ({ story, facts, isCalm, onDone }: NovellaProps) => {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [next, onDone]);
+  }, [next, onDone, isFilm]);
+
+  if (isFilm && film) {
+    const round = scenes.slice(0, position.scene).filter(({ id }) => id === FILM).length;
+    return <AnotherDayFilm key={position.scene} film={film} round={round} onDone={next} />;
+  }
 
   return (
     <div className="absolute inset-0 overflow-hidden bg-black font-mono" aria-label="The last stop">
       <Picture
-        key={scene.id}
+        key={position.scene}
         id={scene.id}
         isCalm={isCalm}
-        startsWithJolt={scene.lines[0].effect === "jolt"}
+        startsWithJolt={scene.lines[0]?.effect === "jolt"}
         movesToWindow={isSilent}
       >
         {hasSeen("writing") && <WallWriting isCalm={isCalm} />}
@@ -167,6 +183,19 @@ const Novella = ({ story, facts, isCalm, onDone }: NovellaProps) => {
     </div>
   );
 };
+
+/* The floors for the film are made ready one by one, while there's still something to read. */
+function useFilm(story: Slideshow, isCalm: boolean): AnotherDay | null {
+  const film = useMemo(() => (story === "stayed" ? new AnotherDay(isCalm) : null), [story, isCalm]);
+  useEffect(() => {
+    if (!film) return;
+    const timer = window.setInterval(() => {
+      if (!film.prepareNext()) window.clearInterval(timer);
+    }, PREPARES_EVERY);
+    return () => window.clearInterval(timer);
+  }, [film]);
+  return film;
+}
 
 /* How many letters of the line are on the screen. */
 function useTypewriter(line: NovellaLine) {

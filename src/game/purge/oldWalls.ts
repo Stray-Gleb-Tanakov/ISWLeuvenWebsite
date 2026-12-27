@@ -39,7 +39,6 @@ export interface OldWallSpot {
   surface: Surface;
   /* From 0 to 1, from left to right. */
   across: number;
-  aboveFloor: number;
   frost: number;
 }
 
@@ -54,7 +53,7 @@ interface Wall {
   sign: WallSign | undefined;
 }
 
-/* A picture asks this for thousands of cells of the same wall in a row, so the last answer is kept. */
+/* A picture asks this for many columns of the same wall in a row, so the last answer is kept. */
 let lastWall: (Wall & { old: OldBuilding; tile: number; open: number }) | null = null;
 const TILES_IN_A_ROW = 1000;
 
@@ -70,19 +69,25 @@ function wallOf(old: OldBuilding, { tileX, tileY, openX, openY, isNorthOrSouth }
   return lastWall;
 }
 
-export function paintOldWall(old: OldBuilding, spot: OldWallSpot, time: number): Paint {
-  const { surface, across, aboveFloor, frost } = spot;
+/* For one column of a wall: a function that knows what it looks like at every height above the floor. */
+export function oldWallPainter(old: OldBuilding, spot: OldWallSpot, time: number): (aboveFloor: number) => Paint {
+  const { surface, across, frost } = spot;
   const { seed, sign } = wallOf(old, spot);
-  const ice = paintFrost(spot, seed);
-  if (ice) return ice;
-  const onSign = sign?.kind ? paintSign(sign.kind, across, aboveFloor, old.wear, seed) : null;
-  if (onSign) return onSign;
-  if (surface === "cabinet") return paintCabinet(old.wear, across, aboveFloor, seed, time);
-  if (surface === "servers") return paintServers(across, aboveFloor, seed, time);
-  const fixture = sign ? null : paintFixture(old.wear, across, aboveFloor, seed);
-  if (fixture) return fixture;
   const paint = old.paint ? PAINTS[old.paint] : OIL_PAINT;
-  return paintBareWall({ paint, wear: old.wear, across, aboveFloor, seed, frost });
+  const { wear } = old;
+  const wall = { paint, wear, across, aboveFloor: 0, seed, frost };
+  return (aboveFloor) => {
+    const ice = frost < LEAST_FROST ? null : paintFrost(across, aboveFloor, frost, seed);
+    if (ice) return ice;
+    const onSign = sign?.kind ? paintSign(sign.kind, across, aboveFloor, wear, seed) : null;
+    if (onSign) return onSign;
+    if (surface === "cabinet") return paintCabinet(wear, across, aboveFloor, seed, time);
+    if (surface === "servers") return paintServers(across, aboveFloor, seed, time);
+    const fixture = sign ? null : paintFixture(wear, across, aboveFloor, seed);
+    if (fixture) return fixture;
+    wall.aboveFloor = aboveFloor;
+    return paintBareWall(wall);
+  };
 }
 
 const PAINTS: Record<NonNullable<OldBuilding["paint"]>, Color> = { blue: BLUE_PAINT, plum: PLUM_PAINT };
@@ -102,7 +107,8 @@ interface BareWall {
 
 function paintBareWall({ paint, wear, across, aboveFloor, seed, frost }: BareWall): Paint {
   if (aboveFloor < 0.055) return plain("█", SKIRTING, 0.75);
-  const isCrack = wear > 0 && seed % 5 === 0 && Math.abs(across - crackAt(aboveFloor, seed)) < 0.011;
+  const hasCrack = wear > 0 && seed % 5 === 0;
+  const isCrack = hasCrack && isNearCrack(across, seed) && Math.abs(across - crackAt(aboveFloor, seed)) < CRACK.wide;
   if (isCrack) return plain("█", BLACK, 0.8);
   const speck = (grain(across, aboveFloor, 12, seed) % 9) * 0.008;
 
@@ -125,10 +131,17 @@ function paintBareWall({ paint, wear, across, aboveFloor, seed, frost }: BareWal
   return plain("█", WHITEWASH, 0.66 - wear * 0.06 - frost * 0.05 + speck);
 }
 
+/* How far it goes to the sides, and half its width. */
+const CRACK = { swings: 0.145, wide: 0.011 };
+const middleOfCrack = (seed: number): number => 0.25 + (seed % 50) / 100;
+const isNearCrack = (across: number, seed: number): boolean => {
+  return Math.abs(across - middleOfCrack(seed)) < CRACK.swings + CRACK.wide;
+};
+
 function crackAt(aboveFloor: number, seed: number): number {
   const steps = Math.floor(aboveFloor * 14);
   const jag = (hashTile(steps, seed % 997) % 100) / 100 - 0.5;
-  return 0.25 + (seed % 50) / 100 + Math.sin(aboveFloor * 3 + seed) * 0.12 + jag * 0.05;
+  return middleOfCrack(seed) + Math.sin(aboveFloor * 3 + seed) * 0.12 + jag * 0.05;
 }
 
 function paintBricks(across: number, aboveFloor: number): Paint {
@@ -150,8 +163,10 @@ function dripAt(across: number, aboveFloor: number, seed: number): number {
 }
 
 /* It starts in the corners, along the floor and the ceiling. */
-function paintFrost({ across, aboveFloor, frost }: OldWallSpot, seed: number): Paint | null {
-  if (frost < 0.05) return null;
+/* With less than this there's nothing to see. */
+const LEAST_FROST = 0.05;
+
+function paintFrost(across: number, aboveFloor: number, frost: number, seed: number): Paint | null {
   const fromFloor = aboveFloor / 0.5;
   const fromTop = Math.max(0, (1.95 - aboveFloor) / 0.75);
   const reach = frost * (0.65 + (grain(across, 0, 7, seed) % 60) / 100);

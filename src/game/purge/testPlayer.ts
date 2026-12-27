@@ -55,6 +55,9 @@ import { IN_FRONT, NEXT_BUTTON } from "./helpdeskPlan";
 import { canRingCounter } from "./pickUp";
 import { isYourTurn } from "./yourTurn";
 import { breakerInReach } from "./nexus";
+import { elbowRoomOf } from "./makingRoom";
+import { crowdedTiles, isAmongThings, wayAround, wayFrom } from "./solidThings";
+import { canBePushed } from "./robots";
 import type { Flat, Game, Input, Item, Panelki, Point, Point3, Robot, RobotKind, Wreck } from "./types";
 
 const SIGHT_RANGE = 12;
@@ -175,7 +178,11 @@ export class TestPlayer {
       input.forward = 1;
       return;
     }
-    const walkAngle = avoidRoad(game, avoidVoid(game, leanAgainstWind(game, this.makeUpMind(game, plan.walkAngle))));
+    const decided = this.makeUpMind(game, plan.walkAngle);
+    /* Once it insists on something, nobody talks it out of that again. */
+    const isInsisting = game.time < this.insistsUntil;
+    const wanted = isInsisting ? decided : wayAround(game, player, aroundRobots(game, decided));
+    const walkAngle = avoidRoad(game, avoidVoid(game, leanAgainstWind(game, wanted)));
     if (surfaceAt(game.level, player.x, player.y) === "ice") input.crouch = true;
     if (isInAHurry(game) || hasRoomToRun(game)) input.run = true;
     hideLight(game, input);
@@ -200,7 +207,7 @@ export class TestPlayer {
     this.insistsUntil = time + 0.8;
     this.timesStuck++;
     /* First straight on, then around whatever it is, from both sides. */
-    this.insistsOn = angle + [0, 1.2, -1.2][this.timesStuck % 3];
+    this.insistsOn = angle + [0, 1.2, -1.2, 1.9, -1.9][this.timesStuck % 5];
     return this.insistsOn;
   }
 
@@ -412,14 +419,61 @@ export class TestPlayer {
     const routeTo = `${place}:${Math.floor(target.x)},${Math.floor(target.y)}`;
     const isOld = game.time - this.routeMadeAt > ROUTE_LIFETIME;
     if (routeTo !== this.routeTo || isOld) {
-      this.routeSteps = countStepsTo(game.level, target);
+      const crowded = crowdedTiles(game);
+      blockTilesAt(game, crowded);
+      /* It has to get away from there first. */
+      crowded[Math.floor(player.y) * game.level.width + Math.floor(player.x)] = 0;
+      const around = countStepsTo(game.level, target, crowded);
+      const isThere = stepsAt(game.level, around, player) >= 0;
+      this.routeSteps = isThere ? around : countStepsTo(game.level, target);
       this.routeTo = routeTo;
       this.routeMadeAt = game.time;
     }
     const isOnSameTile = stepsAt(game.level, this.routeSteps, player) === 0;
     if (isOnSameTile) return angleTo(player, target);
-    return followSteps(game.level, this.routeSteps, player, "closer");
+    return stepBetweenThings(game, this.routeSteps) ?? followSteps(game.level, this.routeSteps, player, "closer");
   }
+}
+
+/* Whoever doesn't make room, like NEXUS, is in the way as well. */
+function blockTilesAt({ robots, level }: Game, crowded: Uint8Array) {
+  for (const robot of robots.filter((candidate) => !canBePushed(candidate))) {
+    const room = elbowRoomOf(robot);
+    const [tileX, tileY] = [Math.floor(robot.x), Math.floor(robot.y)];
+    for (let y = tileY - 1; y <= tileY + 1; y++) {
+      for (let x = tileX - 1; x <= tileX + 1; x++) {
+        if (distanceBetween(robot, { x: x + 0.5, y: y + 0.5 }) < room) crowded[y * level.width + x] = 1;
+      }
+    }
+  }
+}
+
+/* Routes only know tiles, and a desk stands on half a tile. So close to furniture it looks where exactly it can walk,
+   to any place that's two tiles further along the route. */
+function stepBetweenThings(game: Game, steps: Int16Array): number | null {
+  const { player, level } = game;
+  if (!isAmongThings(game, player, 0.7)) return null;
+  const now = stepsAt(level, steps, player);
+  if (now < 0) return null;
+  const isFurther = (place: Point) => {
+    const left = stepsAt(level, steps, place);
+    return left >= 0 && left <= Math.max(0, now - 2);
+  };
+  const way = wayFrom(game, isFurther);
+  return way && way.length > 1 ? angleTo(player, way[Math.min(2, way.length - 1)]) : null;
+}
+
+/* Somebody who doesn't make room, like NEXUS. On along his side, on the one where the way goes anyway. */
+function aroundRobots({ robots, player }: Game, angle: number): number {
+  const inTheWay = robots.find((robot) => {
+    const isClose = distanceBetween(robot, player) < elbowRoomOf(robot) + 0.12;
+    return isClose && Math.abs(robot.z - player.z) < 0.6 && !canBePushed(robot);
+  });
+  if (!inTheWay) return angle;
+  const towards = angleTo(player, inTheWay);
+  const beside = normalizeAngle(angle - towards);
+  if (Math.abs(beside) > 1.4) return angle;
+  return towards + (beside < 0 ? -1.5 : 1.5);
 }
 
 /* On the half landing a robot can be right in front of the player, and far away on the map. */

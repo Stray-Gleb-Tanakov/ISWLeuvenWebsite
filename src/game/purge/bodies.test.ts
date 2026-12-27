@@ -1,19 +1,24 @@
 /* Real bodies: how their pictures are made, how they get into the level, and which position belongs to what. */
 
 import { describe, expect, it } from "vitest";
-import { ALBUMS } from "./bodyAlbums";
+import { ALBUMS, type AlbumName } from "./bodyAlbums";
 import { BodyAlbum } from "./bodyAlbum";
-import { EMPTY, pictureSize, SIDES, type BodyShape } from "./bodyPictures";
+import { pictureSize, SIDES, type BodyShape } from "./bodyPictures";
 import { balanced, bodyModel, type Balance } from "./bodyPictureView";
 import { limb } from "./bodyShapes";
 import { hasBody, jobsFor } from "./bodiesReady";
+import { isForFilm, isForIce, type Job } from "./pictureJobs";
+import { FILM_TIMES } from "./swallowFilm";
 import { createCamera } from "./camera";
 import { DIAL_UP } from "./config";
-import { dayShiftNow, giveThemBodies } from "./dayShiftLook";
+import { dayShiftNow } from "./dayShiftLook";
+import { giveThemBodies } from "./realBodies";
 import { dialUpNow } from "./dialUpLook";
 import { Effects } from "./effects";
 import { drawModel, type ModelLight } from "./modelView";
 import { COLUMNS, Screen } from "./screen";
+import { offNow } from "./offModel";
+import { rackNow } from "./rackModel";
 import { addRobot, createEmptyRoom } from "./testRoom";
 import type { Robot } from "./types";
 
@@ -57,7 +62,8 @@ describe("the pictures of a body", () => {
     expect(album.make(0, 3)).toBe(true);
     const [first] = album.pictureOf(0, 3).layers;
     expect(first.wide).toBeLessThan(album.size.columns / 2);
-    expect(first.front.some((depth) => depth !== EMPTY)).toBe(true);
+    expect(first.front.length).toBeGreaterThan(100);
+    expect(first.front.length).toBe(Math.max(...first.numbers));
   });
 
   it("come from the closest side as long as the right one isn't there", () => {
@@ -69,14 +75,32 @@ describe("the pictures of a body", () => {
     expect(album.pictureOf(0, 2 - SIDES)).toBe(album.pictureOf(0, 2));
   });
 
-  it("are all planned, and what is needed first comes first", () => {
+  it("are planned for this floor and the next one, and what is needed first comes first", () => {
+    const nameOf = (job: Job): string => {
+      if (isForIce(job)) return `ice ${job.ice}`;
+      return isForFilm(job) ? "film" : job.name;
+    };
+    const namesOn = (floor: number, alsoNeeded: AlbumName[] = [], isInTheIce = false) => {
+      return [...new Set(jobsFor(floor, alsoNeeded, isInTheIce).map(nameOf))];
+    };
+    expect(namesOn(0).sort()).toEqual(["dayShift", "film", "lunch", "rack"]);
+    expect(namesOn(0)[0]).toBe("dayShift");
+    expect(namesOn(0)).not.toContain("hound");
+    expect(namesOn(1)).toEqual(expect.arrayContaining(["lunch", "film", "ice without", "ice hands", "dialUp"]));
+    expect(namesOn(1, [], true)).toContain("ice with");
+    expect(namesOn(5)[0]).toBe("hound");
+    /* The dog walks along on the way up, where he doesn't live. */
+    expect(namesOn(1)).not.toContain("hound");
+    expect(namesOn(1, ["hound"])[0]).toBe("hound");
+    /* Every side of everybody, sooner or later. */
+    const different = new Set(jobsFor(5).map((job) => JSON.stringify(job)));
+    expect(different.size).toBe(ALBUMS.hound.poses * SIDES);
+  });
+
+  it("are all taken by somebody before they are needed", () => {
+    const planned = new Set([0, 1, 2, 3, 4, 5].flatMap((floor) => jobsFor(floor)).map((job) => JSON.stringify(job)));
     const wanted = Object.values(ALBUMS).reduce((sum, { poses }) => sum + poses * SIDES, 0);
-    for (const floor of [0, 1, 2, 3, 4, 5]) {
-      const different = new Set(jobsFor(floor).map(({ name, pose, side }) => `${name} ${pose} ${side}`));
-      expect(different.size).toBe(wanted);
-    }
-    expect(jobsFor(0)[0].name).toBe("dayShift");
-    expect(jobsFor(5)[0].name).toBe("hound");
+    expect(planned.size).toBe(wanted + FILM_TIMES.length + 2);
   });
 });
 
@@ -109,7 +133,7 @@ describe("a body in the level", () => {
 describe("Dial-Up", () => {
   const lampsOf = (state: Partial<Robot>) => {
     const robot = addRobot(createEmptyRoom(), "dialup", 9, 5.5, { stunTime: 0, age: 0.3, ...state });
-    return dialUpNow(robot, 1).parts.map(({ color }) => color);
+    return dialUpNow(robot).parts.map(({ color }) => color);
   };
 
   it("shows on its face what it's doing", () => {
@@ -120,6 +144,35 @@ describe("Dial-Up", () => {
     expect(screaming.every(isRed)).toBe(true);
     /* No connection: one lamp is still looking for a line. */
     expect(lampsOf({ stunTime: DIAL_UP.offlineFor - 1 }).length).toBeLessThan(2);
+  });
+});
+
+describe("OFF", () => {
+  it("has a body, but what it pretends to be is only a pair of eyes", () => {
+    const real = addRobot(createEmptyRoom(), "off", 9, 5.5, { stunTime: 0 });
+    expect(offNow(real).special).toBeDefined();
+    const decoy = { ...real, phase: -1 };
+    expect(offNow(decoy).special).toBeUndefined();
+    expect(offNow(decoy).parts).toHaveLength(2);
+    /* The teeth are only there when it comes. */
+    expect(offNow({ ...real, actionTime: 0.5 }).parts.length).toBeGreaterThan(10);
+  });
+});
+
+describe("the Rack Walker", () => {
+  it("doesn't show a single lamp as long as it hides", () => {
+    const { rack } = ALBUMS;
+    rack.make(0, 0);
+    const picture = rack.pictureOf(0, 0);
+    for (let pose = 0; pose < rack.poses; pose++) {
+      for (let side = 0; side < SIDES; side++) rack.keep(pose, side, picture);
+    }
+    giveThemBodies({ x: 0, y: 0, angle: 0 }, []);
+    const robot = addRobot(createEmptyRoom(), "walker", 9, 5.5, { stunTime: 0, walked: 3 });
+    const look = { color: [120, 126, 118] as const, lamp: 1, step: 0, isWalking: true, age: 1 };
+    expect(rackNow({ ...robot, awareness: "asleep" }, look).parts).toHaveLength(0);
+    /* Two eyes at least. */
+    expect(rackNow(robot, look).parts.length).toBeGreaterThan(1);
   });
 });
 

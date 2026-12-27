@@ -395,9 +395,10 @@ function canWalkBetween(level: Level, from: number, to: number): boolean {
 }
 
 /* Counts how many steps every tile is away from a point, for somebody walking towards it. Steps that
-   are too high to climb only work downwards. Tiles without a route get -1. */
-export function countStepsTo(level: Level, target: Point): Int16Array {
-  return countSteps(level, target, "towards", level.links);
+   are too high to climb only work downwards. Tiles without a route get -1. avoid has a 1 for every tile that nobody
+   should go through. */
+export function countStepsTo(level: Level, target: Point, avoid?: Uint8Array): Int16Array {
+  return countSteps(level, target, "towards", level.links, avoid);
 }
 
 /* The same for robots. They fall down from one storey to another, but they don't come up. */
@@ -410,7 +411,13 @@ export function countStepsFrom(level: Level, start: Point): Int16Array {
   return countSteps(level, start, "away", level.links);
 }
 
-function countSteps(level: Level, target: Point, direction: "towards" | "away", links: Link[]): Int16Array {
+function countSteps(
+  level: Level,
+  target: Point,
+  direction: "towards" | "away",
+  links: Link[],
+  avoid?: Uint8Array,
+): Int16Array {
   const jumps = new Map<number, number[]>();
   for (const { from, to } of links) {
     const [near, far] = direction === "towards" ? [to, from] : [from, to];
@@ -429,7 +436,7 @@ function countSteps(level: Level, target: Point, direction: "towards" | "away", 
     for (const [offsetX, offsetY] of NEIGHBOURS) {
       const nextY = y + offsetY + shiftAtSeam(level.seam, x, y, y + offsetY);
       const neighbour = nextY * width + x + offsetX;
-      if (isSolid(level, x + offsetX, nextY) || steps[neighbour] >= 0) continue;
+      if (isSolid(level, x + offsetX, nextY) || steps[neighbour] >= 0 || avoid?.[neighbour]) continue;
       const canWalk =
         direction === "towards"
           ? canWalkBetween(level, neighbour, index)

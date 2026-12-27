@@ -15,8 +15,22 @@ export const GLYPHS =
 
 const glyphIndexes = new Map([...GLYPHS].map((glyph, index) => [glyph, index]));
 
+const FULL_BLOCK = "█";
+
+/* Nearly always it's the same one as for the cell before, and then nobody has to look it up. */
+let latestGlyph = " ";
+let latestIndex = 0;
+
+function indexOfGlyph(glyph: string): number {
+  if (glyph === latestGlyph) return latestIndex;
+  latestGlyph = glyph;
+  latestIndex = glyphIndexes.get(glyph) ?? 0;
+  return latestIndex;
+}
+
 function clampByte(value: number): number {
-  return Math.max(0, Math.min(255, value));
+  if (value > 255) return 255;
+  return value > 0 ? value : 0;
 }
 
 /* Canvas pixels are stored as alpha, blue, green, red. */
@@ -48,11 +62,16 @@ export class Screen {
   ) {
     if (!isOnScreen(column, row)) return;
     const cell = row * COLUMNS + column;
-    const [red, green, blue] = color;
+    const ink = packColor(color[0] * brightness, color[1] * brightness, color[2] * brightness);
+    this.glyphs[cell] = indexOfGlyph(glyph);
+    this.ink[cell] = ink;
+    /* Nobody sees the paper behind a full block, and that's most of the picture. */
+    if (glyph === FULL_BLOCK) {
+      this.paper[cell] = ink;
+      return;
+    }
     const paper = brightness * paperStrength;
-    this.glyphs[cell] = glyphIndexes.get(glyph) ?? 0;
-    this.ink[cell] = packColor(red * brightness, green * brightness, blue * brightness);
-    this.paper[cell] = packColor(red * paper, green * paper, blue * paper);
+    this.paper[cell] = packColor(color[0] * paper, color[1] * paper, color[2] * paper);
   }
 
   /* Fills a whole cell with one colour. */
@@ -75,7 +94,7 @@ export class Screen {
   drawOver(column: number, row: number, glyph: string, color: Color) {
     if (!isOnScreen(column, row)) return;
     const cell = row * COLUMNS + column;
-    this.glyphs[cell] = glyphIndexes.get(glyph) ?? 0;
+    this.glyphs[cell] = indexOfGlyph(glyph);
     this.ink[cell] = packColor(...color);
   }
 }
@@ -115,6 +134,8 @@ const HANDMADE_GLYPHS: Record<string, (x: number, y: number) => InkLevel> = {
 
 /* The ink levels of every character's pixels, one character after the other. */
 export type Font = Uint8Array;
+
+export const FONT_FAMILY = "'JetBrains Mono', monospace";
 
 export function createFont(family: string): Font {
   const canvas = document.createElement("canvas");
@@ -161,8 +182,25 @@ function drawFontGlyph(context: CanvasRenderingContext2D, glyph: string): Uint8A
 
 /* ---------- pixels ---------- */
 
+/* For every glyph the one ink level that all of its pixels have, or -1. Spaces and full blocks are nearly the whole
+   picture. */
+const plainLevels = new WeakMap<Font, Int8Array>();
+
+function plainLevelsOf(font: Font): Int8Array {
+  const known = plainLevels.get(font);
+  if (known) return known;
+  const pixelsPerGlyph = CELL_WIDTH * CELL_HEIGHT;
+  const levels = Int8Array.from({ length: font.length / pixelsPerGlyph }, (_, glyph) => {
+    const pixels = font.subarray(glyph * pixelsPerGlyph, (glyph + 1) * pixelsPerGlyph);
+    return pixels.every((level) => level === pixels[0]) ? pixels[0] : -1;
+  });
+  plainLevels.set(font, levels);
+  return levels;
+}
+
 /* This runs for every pixel of every frame, so it avoids creating objects. */
 export function printScreen(screen: Screen, font: Font, pixels: Uint32Array) {
+  const levels = plainLevelsOf(font);
   const pixelsPerRow = COLUMNS * CELL_WIDTH;
   const pixelsPerGlyph = CELL_WIDTH * CELL_HEIGHT;
   const shades = new Uint32Array(4);
@@ -172,6 +210,11 @@ export function printScreen(screen: Screen, font: Font, pixels: Uint32Array) {
       const cell = row * COLUMNS + column;
       const paper = screen.paper[cell];
       const ink = screen.ink[cell];
+      const level = levels[screen.glyphs[cell]];
+      if (level === 0 || level === FULL || paper === ink) {
+        fillCell(pixels, (row * CELL_HEIGHT * COLUMNS + column) * CELL_WIDTH, level === 0 ? paper : ink);
+        continue;
+      }
       shades[0] = paper;
       shades[1] = mixPacked(paper, ink, 1 / 3);
       shades[2] = mixPacked(paper, ink, 2 / 3);
@@ -190,7 +233,20 @@ export function printScreen(screen: Screen, font: Font, pixels: Uint32Array) {
   }
 }
 
-function mixPacked(from: number, to: number, share: number): number {
+/* All of its pixels in one colour. Written out for five pixels, because a loop takes twice as long. */
+function fillCell(pixels: Uint32Array, first: number, color: number) {
+  const last = first + CELL_HEIGHT * COLUMNS * CELL_WIDTH;
+  for (let target = first; target < last; target += COLUMNS * CELL_WIDTH) {
+    pixels[target] = color;
+    pixels[target + 1] = color;
+    pixels[target + 2] = color;
+    pixels[target + 3] = color;
+    pixels[target + 4] = color;
+  }
+}
+
+/* Two packed colours. */
+export function mixPacked(from: number, to: number, share: number): number {
   const red = (from & 255) + ((to & 255) - (from & 255)) * share;
   const fromGreen = (from >> 8) & 255;
   const green = fromGreen + (((to >> 8) & 255) - fromGreen) * share;

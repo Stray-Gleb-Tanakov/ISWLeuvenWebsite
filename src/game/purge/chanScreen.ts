@@ -43,7 +43,7 @@ const CHIN = [
   "..h..JJJJJJJJ",
 ];
 
-type Mood = "watching" | "blinking" | "laughing" | "angry";
+export type Mood = "watching" | "blinking" | "laughing" | "angry" | "scared";
 
 const EYES: Record<Mood, string[]> = {
   watching: [
@@ -78,12 +78,22 @@ const EYES: Record<Mood, string[]> = {
     "hHHSEPPPESSSS",
     "hHHSSEEESSSSS",
   ],
+  /* Big eyes, and she isn't looking at anybody. */
+  scared: [
+    "hHHSSSSEHhSSH",
+    "hHHSEEESSSSSS",
+    "hHHEWWWWESSSS",
+    "hHHEWWPPESSSS",
+    "hHHEWPPPESSSS",
+    "hHHSEEEESSSSS",
+  ],
 };
 const MOUTHS: Record<Mood, string[]> = {
   watching: ["hHHhSSSSSSSMM", "hHHhSSSSSSSSS"],
   blinking: ["hHHhSSSSSSSMM", "hHHhSSSSSSSSS"],
   laughing: ["hHHhSSSSSMMMM", "hHHhSSSSSSMMM"],
   angry: ["hHHhSSSSSSSMM", "hHHhSSSSSSMSS"],
+  scared: ["hHHhSSSSSSSSM", "hHHhSSSSSSSMM"],
 };
 
 function createPortrait(mood: Mood): string[] {
@@ -96,6 +106,7 @@ const PORTRAITS: Record<Mood, string[]> = {
   blinking: createPortrait("blinking"),
   laughing: createPortrait("laughing"),
   angry: createPortrait("angry"),
+  scared: createPortrait("scared"),
 };
 
 const SECONDS_PER_ROUND = 13;
@@ -110,18 +121,22 @@ function currentMood(time: number, phase: number): Mood {
   return isBlinking ? "blinking" : "watching";
 }
 
-/* x and y are the position on the screen, from 0 to 1. */
-export function paintChanScreen(x: number, y: number, time: number, hash: number): Paint {
-  const portrait = PORTRAITS[currentMood(time, hash % 97)];
+/* x and y are the position in the picture, from 0 to 1. */
+export function portraitAt(mood: Mood, x: number, y: number): Color {
+  const portrait = PORTRAITS[mood];
   const row = Math.min(portrait.length - 1, Math.floor(y * portrait.length));
   const column = Math.min(portrait[0].length - 1, Math.floor(x * portrait[0].length));
+  return COLORS[portrait[row][column]];
+}
 
+/* The same for a screen on a wall, with a mood of its own. */
+export function paintChanScreen(x: number, y: number, time: number, hash: number): Paint {
   /* A slightly brighter line rolls slowly over the picture. */
   const linePosition = (time * 0.18 + (hash % 10) / 10) % 1;
   const isBrightLine = Math.abs(y - linePosition) < 0.03;
   return {
     glyph: "█",
-    color: COLORS[portrait[row][column]],
+    color: portraitAt(currentMood(time, hash % 97), x, y),
     brightness: isBrightLine ? 0.95 : 0.78,
     glows: true,
   };

@@ -1,12 +1,12 @@
 /* What the player says to themselves in the snow, where ISW-Chan can't hear them. */
 
+import { LAST_STOP, lineOnSign, SIGN } from "./busTexts";
 import type { BasementThing, GameEvent, RobotKind, SnowPlace } from "./types";
 
 /* Somebody is in there, behind all the biscuits. */
 const KIOSK_LINE = "[kiosk] we're closed. ...wait, did you cross the STREET for this? take it. just take it.";
-const PLACES: Record<SnowPlace["id"], string> = {
+const PLACES: Record<Exclude<SnowPlace["id"], "busStop">, string> = {
   crash: "that's the bridge. most of it.",
-  busStop: "a bus stop. the next one comes in 412 minutes.",
   lake: "ice. something down there still has its lights on. i'll walk. slowly.",
   racks: "server racks. somebody left them outside. they're still running.",
   generator: "a boiler house. the fire's out. there's a cord on the pump.",
@@ -125,7 +125,18 @@ export class SnowVoice {
   private lineFor(event: GameEvent): string | null {
     switch (event.type) {
       case "placeFound":
-        return PLACES[event.id];
+        /* The sign there is always different. */
+        return event.id === "busStop" ? null : PLACES[event.id];
+      case "busSignRead":
+        return lineOnSign(event.minutes, event.isFirstTime);
+      case "busComes":
+        return SIGN.comes;
+      case "busWaits":
+        return SIGN.here;
+      case "busLeaves":
+        return SIGN.missed;
+      case "busAtHome":
+        return LAST_STOP;
       case "snowmanSeen":
         return SNOWMAN[event.times - 1] ?? null;
       case "busSeen":

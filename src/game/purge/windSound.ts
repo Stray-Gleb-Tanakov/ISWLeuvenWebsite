@@ -33,6 +33,8 @@ export interface WindAround {
 /* Null where there is no wind. */
 export function windAround(game: Game): WindAround | null {
   if (isFreeFalling(game)) return { strength: FALLING_STRENGTH, pan: 0, shelter: 0 };
+  /* Outside, behind the glass. */
+  if (game.busRide) return { strength: 0.3 + game.busRide.storm * 0.45, pan: 0, shelter: 1 };
   if (game.special === "morning") return { strength: MORNING_STRENGTH, pan: 0.2, shelter: 0 };
   const comesFrom = (windAngle: number) => normalizeAngle(windAngle + Math.PI - game.player.angle);
   if (game.draught > 0) return draughtAround(game, comesFrom(windOfDraught(game).angle));

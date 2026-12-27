@@ -279,13 +279,14 @@ class StoreyBuilder {
     this.benches[this.benches.length - 1].isEmpty = this.random() < GARDEN.brokenLamps;
   }
 
-  /* On a table of two tiles, and next to it. */
-  private leaveWork(storey: number, x: number, y: number) {
+  /* On a table of two tiles, and next to it, on the side where somebody can sit. */
+  private leaveWork(storey: number, x: number, y: number, hasWallBehind = false) {
     const { random } = this;
     const [left, right] = shuffle([...ON_THE_TABLES], random);
     if (left) this.put(storey, left, x + 0.35 + random() * 0.3, y + 0.35 + random() * 0.3);
     if (right) this.put(storey, right, x + 1.35 + random() * 0.3, y + 0.35 + random() * 0.3);
-    if (random() < STOOL_CHANCE) this.put(storey, "stool", x + 0.4 + random() * 1.2, y + 1.3);
+    const stoolY = hasWallBehind ? y - 0.3 : y + 1.3;
+    if (random() < STOOL_CHANCE) this.put(storey, "stool", x + 0.4 + random() * 1.2, stoolY);
   }
 
   /* The rooms in between are narrow: only along the wall that has no door. */
@@ -295,7 +296,7 @@ class StoreyBuilder {
       const tiles = [{ x: column, y: row }, { x: column + 1, y: row }];
       if (!tiles.every((tile) => this.isFree(tile))) continue;
       for (const tile of tiles) this.raise(storey, tile, TABLE, "table");
-      this.leaveWork(storey, column, row);
+      this.leaveWork(storey, column, row, row !== y);
     }
   }
 

@@ -3,18 +3,23 @@
    picture was taken. */
 
 import { type BodyAlbum } from "./bodyAlbum";
+import { drawnOn, guessCell, MOST_CELLS_PER_SPOT, nextBoard } from "./bodyChessboard";
 import {
-  BLOCK,
-  DYES,
-  EMPTY,
-  SIDES,
-  SPOT,
-  type BodyPicture,
-  type Dye,
-  type Extent,
-  type Layer,
-  type PictureSize,
-} from "./bodyPictures";
+  BLOCK_SIZE,
+  fatterTopsOf,
+  findSpan,
+  found,
+  goAhead,
+  GROUP_SIZES,
+  meets,
+  NEAREST,
+  ray,
+  span,
+  STEP,
+  TOO_FLAT,
+  type Album,
+} from "./bodyLooks";
+import { DYES, SIDES, SPOT, type Dye, type Extent, type Layer } from "./bodyPictures";
 import { columnAtSide, rowAtHeight, type Camera } from "./camera";
 import type { Model, Vector } from "./model";
 import type { ModelLight, ModelPlace } from "./modelView";
@@ -43,11 +48,6 @@ export interface BodyLook {
   balance?: Balance;
 }
 
-/* How far a look moves in one step, in tiles. */
-const STEP = 0.016;
-const NEAREST = 0.12;
-/* A look that is nearly parallel to the picture never gets into it. */
-const TOO_FLAT = -0.012;
 /* Dyed spots are painted in this grey. */
 export const UNDYED = 200;
 
@@ -55,7 +55,7 @@ export function bodyModel(look: BodyLook): Model {
   const { halfWide, high } = look.album.size;
   const radius = Math.hypot(halfWide, high / 2) * look.size;
   const draw = (screen: Screen, camera: Camera, place: ModelPlace, light: ModelLight) => {
-    drawBody(screen, camera, place, light, look);
+    new BodyDrawing(screen, camera, place, light, look).draw();
   };
   return { parts: [], shadow: 0.24 * look.size, special: { height: (high / 2) * look.size, radius, draw } };
 }
@@ -145,126 +145,156 @@ function rectangleOf(camera: Camera, place: ModelPlace, size: number, look: Body
   };
 }
 
-/* Between the front of it and its back. Nothing is so thin that a look could step over it. */
-function isInside({ front, thick }: Layer, spot: number, reached: number): boolean {
-  const depth = front[spot];
-  return depth !== EMPTY && reached <= depth && reached >= depth - Math.max(thick[spot], STEP * 1.2);
-}
+/* ---------- one body ---------- */
 
-/* How far it is to where something that starts here, and changes this much per tile, gets to one of two limits. */
-function untilLimit(value: number, change: number, low: number, high: number): number {
-  if (change === 0) return Infinity;
-  return ((change > 0 ? high : low) - value) / change;
-}
+class BodyDrawing {
+  private readonly size: number;
+  private readonly album: Album;
+  private readonly extent: Extent;
+  private readonly area: Rectangle | null;
+  private readonly paints: Paint[];
+  /* Where the camera is, in the space of the picture. */
+  private readonly across: number;
+  private readonly towards: number;
+  private readonly up: number;
+  /* How a look moves in there: straight ahead, per tile to the right, and per tile up. */
+  private readonly ahead: Vector;
+  private readonly right: Vector;
+  private readonly upwards: Vector;
+  /* How many cells next to each other look for somebody together, see goAhead(). */
+  private readonly group: number;
+  private readonly slack: number;
+  private readonly fatter: Float32Array;
+  /* The number of the chessboard, or null if every cell has to look for itself. */
+  private readonly board: number | null;
 
-/* The same, but to where it gets in between them. */
-function untilInside(value: number, change: number, low: number, high: number): number {
-  if (value >= low && value <= high) return 0;
-  const distance = ((value < low ? low : high) - value) / change;
-  return distance >= 0 ? distance : Infinity;
-}
+  constructor(
+    private readonly screen: Screen,
+    private readonly camera: Camera,
+    place: ModelPlace,
+    private readonly light: ModelLight,
+    look: BodyLook,
+  ) {
+    const size = look.size * place.scale;
+    const { halfWide, blocks } = look.album.size;
+    const into = intoBody(place, size, look);
+    const eye = into.place(camera.x, camera.y, camera.z);
 
-const BLOCK_SIZE = BLOCK * SPOT;
+    /* The picture is a plane in there: which way is towards whoever took it, and which way is across. */
+    const side = Math.round((Math.atan2(eye[0], eye[1]) * SIDES) / (Math.PI * 2));
+    const taken = (side * Math.PI * 2) / SIDES;
+    const [sin, cos] = [Math.sin(taken), Math.cos(taken)];
+    const intoPicture = ([x, y, z]: Vector): Vector => [x * cos - y * sin, x * sin + y * cos, z];
+    const { layers, extent } = look.album.pictureOf(look.pose, side);
+    this.size = size;
+    this.album = { layers, size: look.album.size };
+    this.extent = extent;
+    this.area = rectangleOf(camera, place, size, look, extent, taken);
+    this.paints = paintsOf(look, light.areLampsOut);
+    [this.across, this.towards, this.up] = intoPicture(eye);
+    this.ahead = intoPicture(into.way(camera.directionX, camera.directionY, 0));
+    this.right = intoPicture(into.way(camera.rightX, camera.rightY, 0));
+    this.upwards = intoPicture(into.way(0, 0, 1));
 
-/* A look on its way through the picture, in tiles from its left edge, from the floor, and towards whoever took it.
-   There is only one of these, because making a new one for every cell would keep the computer busy. */
-const ray = { across: 0, up: 0, towards: 0, perAcross: 0, perUp: 0, perTowards: 0, pace: 0 };
-
-/* What a look has met: which spot, in front or behind that, and how far away it was. */
-const found = { layer: 0, spot: 0, distance: 0 };
-
-/* Goes along the ray until it meets somebody. */
-function meets({ layers, size }: Album, begins: number, furthest: number): boolean {
-  const { across, up, towards, perAcross, perUp, perTowards, pace } = ray;
-  const { columns, rows, blocks } = size;
-  const [first, second] = layers;
-  const { tops, left, bottom, wide } = first;
-  let distance = begins;
-  while (distance < furthest) {
-    const acrossNow = across + perAcross * distance;
-    const upNow = up + perUp * distance;
-    const towardsNow = towards + perTowards * distance;
-    const column = Math.max(0, Math.min(columns - 1, (acrossNow / SPOT) | 0));
-    const row = Math.max(0, Math.min(rows - 1, (upNow / SPOT) | 0));
-    const top = tops[((row / BLOCK) | 0) * blocks + ((column / BLOCK) | 0)];
-    if (towardsNow > top) {
-      /* Nothing here comes out that far. On to where it does, or to the next block. */
-      const leap = Math.min(
-        top === EMPTY ? Infinity : (top - towardsNow) / perTowards,
-        untilLimit(acrossNow % BLOCK_SIZE, perAcross, 0, BLOCK_SIZE),
-        untilLimit(upNow % BLOCK_SIZE, perUp, 0, BLOCK_SIZE),
-      );
-      distance += Math.max(pace, leap);
-      continue;
-    }
-    const spot = (row - bottom) * wide + column - left;
-    const isInFirst = isInside(first, spot, towardsNow);
-    if (isInFirst || isInside(second, spot, towardsNow)) {
-      found.layer = isInFirst ? 0 : 1;
-      found.spot = spot;
-      found.distance = distance;
-      return true;
-    }
-    distance += pace;
+    const distance = lengthOf(place.x - camera.x, place.y - camera.y);
+    const furthest = distance + halfWide * size;
+    const isTogether = (cells: number) => {
+      return Math.max(this.apart(cells, 0, furthest), this.apart(cells, 2, furthest)) < BLOCK_SIZE * 0.9;
+    };
+    this.group = GROUP_SIZES.find(isTogether) ?? 1;
+    this.slack = this.apart(this.group, 1, furthest);
+    this.fatter = fatterTopsOf(layers[0], blocks);
+    const cellsApart = (camera.sides[1] - camera.sides[0]) * distance;
+    this.board = cellsApart < SPOT * size * MOST_CELLS_PER_SPOT ? nextBoard() : null;
   }
-  return false;
-}
 
-interface Album {
-  layers: BodyPicture["layers"];
-  size: PictureSize;
-}
+  /* How far the outermost look of a group gets from the one in the middle, along one of the three directions. */
+  private apart(cells: number, way: 0 | 1 | 2, distance: number): number {
+    const { sides, slopes } = this.camera;
+    const columnApart = sides[1] - sides[0];
+    const rowApart = Math.max(slopes[0] - slopes[1], slopes[ROWS - 2] - slopes[ROWS - 1]);
+    const perCell = Math.abs(this.right[way]) * columnApart + Math.abs(this.upwards[way]) * rowApart;
+    return (perCell * distance * cells) / 2;
+  }
 
-function drawBody(screen: Screen, camera: Camera, place: ModelPlace, light: ModelLight, look: BodyLook) {
-  const size = look.size * place.scale;
-  const { halfWide } = look.album.size;
-  const into = intoBody(place, size, look);
-  const eye = into.place(camera.x, camera.y, camera.z);
+  draw() {
+    const { area, board } = this;
+    if (!area) return;
+    Object.assign(ray, { across: this.across + this.album.size.halfWide, towards: this.towards, up: this.up });
+    const groups = this.groupsWithSomebody(area);
+    for (const group of groups) this.drawGroup(group, area, 0);
+    if (board === null) return;
+    for (const group of groups) this.drawGroup(group, area, 1);
+  }
 
-  /* The picture is a plane in there: which way is towards whoever took it, and which way is across. */
-  const side = Math.round((Math.atan2(eye[0], eye[1]) * SIDES) / (Math.PI * 2));
-  const taken = (side * Math.PI * 2) / SIDES;
-  const [sin, cos] = [Math.sin(taken), Math.cos(taken)];
-  const { layers, extent } = look.album.pictureOf(look.pose, side);
-  const area = rectangleOf(camera, place, size, look, extent, taken);
-  if (!area) return;
-  const intoPicture = ([x, y, z]: Vector): Vector => [x * cos - y * sin, x * sin + y * cos, z];
-  const ahead = intoPicture(into.way(camera.directionX, camera.directionY, 0));
-  const right = intoPicture(into.way(camera.rightX, camera.rightY, 0));
-  const upwards = intoPicture(into.way(0, 0, 1));
-  const [across, towards, up] = intoPicture(eye);
-  Object.assign(ray, { across: across + halfWide, towards, up });
+  private groupsWithSomebody(area: Rectangle): Group[] {
+    const { group } = this;
+    const groups: Group[] = [];
+    for (let left = area.left; left <= area.right; left += group) {
+      for (let top = area.top; top <= area.bottom; top += group) {
+        const starts = group === 1 ? 0 : this.startOf(left, top);
+        if (starts !== Infinity) groups.push({ left, top, starts });
+      }
+    }
+    return groups;
+  }
 
-  const album = { layers, size: look.album.size };
-  const paints = paintsOf(look, light.areLampsOut);
-  for (let column = area.left; column <= area.right; column++) {
+  /* Where the looks of a group have to start. */
+  private startOf(column: number, row: number): number {
+    const { sides, slopes } = this.camera;
+    const lastColumn = Math.min(COLUMNS - 1, column + this.group - 1);
+    const lastRow = Math.min(ROWS - 1, row + this.group - 1);
+    this.aim((sides[column] + sides[lastColumn]) / 2, (slopes[row] + slopes[lastRow]) / 2);
+    if (ray.perTowards > TOO_FLAT * 2) return 0;
+    ray.pace = STEP * this.size;
+    findSpan(this.across, this.up, this.extent, BLOCK_SIZE);
+    return goAhead(this.album.size, this.fatter, span.begins, span.leaves, this.slack);
+  }
+
+  /* color: 0 for the black squares of the chessboard, and 1 for the white ones. Without one all of them are black. */
+  private drawGroup({ left, top, starts }: Group, area: Rectangle, color: 0 | 1) {
+    const { board, screen } = this;
+    const right = Math.min(area.right, left + this.group - 1);
+    const bottom = Math.min(area.bottom, top + this.group - 1);
+    for (let column = left; column <= right; column++) {
+      for (let row = top; row <= bottom; row++) {
+        if (board !== null && ((column + row) & 1) !== color) continue;
+        if (color === 0 || !guessCell(screen, board!, column, row)) this.drawCell(column, row, starts);
+      }
+    }
+  }
+
+  private drawCell(column: number, row: number, starts: number) {
+    const { screen, camera, album, board } = this;
+    const cell = row * COLUMNS + column;
     const sideways = camera.sides[column];
-    ray.pace = (STEP * size) / Math.hypot(1, sideways);
-    for (let row = area.top; row <= area.bottom; row++) {
-      const cell = row * COLUMNS + column;
-      const slope = camera.slopes[row];
-      /* Per tile of depth in the level. */
-      ray.perTowards = ahead[1] + right[1] * sideways + upwards[1] * slope;
-      if (ray.perTowards > TOO_FLAT) continue;
-      ray.perAcross = ahead[0] + right[0] * sideways + upwards[0] * slope;
-      ray.perUp = ahead[2] + right[2] * sideways + upwards[2] * slope;
-      const leaves = Math.min(
-        (extent.far - towards) / ray.perTowards,
-        untilLimit(across, ray.perAcross, extent.left, extent.right),
-        untilLimit(up, ray.perUp, extent.bottom, extent.top),
-      );
-      const begins = Math.max(
-        NEAREST,
-        (extent.near - towards) / ray.perTowards,
-        untilInside(across, ray.perAcross, extent.left, extent.right),
-        untilInside(up, ray.perUp, extent.bottom, extent.top),
-      );
-      if (!meets(album, begins, Math.min(leaves, screen.depths[cell]))) continue;
-      const { layer, spot, distance } = found;
-      paint(screen, cell, layers[layer], spot, distance, paints, light);
-    }
+    this.aim(sideways, camera.slopes[row]);
+    if (ray.perTowards > TOO_FLAT) return;
+    ray.pace = (STEP * this.size) / lengthOf(1, sideways);
+    findSpan(this.across, this.up, this.extent, 0);
+    if (!meets(album, Math.max(starts, span.begins), Math.min(span.leaves, screen.depths[cell]))) return;
+    const { layer, at, distance } = found;
+    paint(screen, cell, album.layers[layer], at, distance, this.paints, this.light);
+    if (board !== null) drawnOn[cell] = board;
+  }
+
+  /* Per tile of depth in the level. */
+  private aim(sideways: number, slope: number) {
+    const { ahead, right, upwards } = this;
+    ray.perAcross = ahead[0] + right[0] * sideways + upwards[0] * slope;
+    ray.perTowards = ahead[1] + right[1] * sideways + upwards[1] * slope;
+    ray.perUp = ahead[2] + right[2] * sideways + upwards[2] * slope;
   }
 }
+
+/* Some cells next to each other, and how far away somebody is at least. */
+interface Group {
+  left: number;
+  top: number;
+  starts: number;
+}
+
+const lengthOf = (x: number, y: number): number => Math.sqrt(x * x + y * y);
 
 /* ---------- colours ---------- */
 
@@ -288,13 +318,13 @@ function paint(
   screen: Screen,
   cell: number,
   { colors, dyes }: Layer,
-  spot: number,
+  at: number,
   distance: number,
   paints: Paint[],
   light: ModelLight,
 ) {
-  const { red, green, blue, glow } = paints[dyes[spot]];
-  const own: Color = [colors[spot * 3] * red, colors[spot * 3 + 1] * green, colors[spot * 3 + 2] * blue];
+  const { red, green, blue, glow } = paints[dyes[at]];
+  const own: Color = [colors[at * 3] * red, colors[at * 3 + 1] * green, colors[at * 3 + 2] * blue];
   const brightness = Math.max(glow, light.at(cell, distance));
   const shown = light.finish(own, brightness, distance, glow > 0);
   screen.fill(cell, Math.min(255, shown[0]), Math.min(255, shown[1]), Math.min(255, shown[2]));

@@ -1,6 +1,7 @@
 /* The second floor: a motor that never stops, copiers that start by themselves, paper, and servers. */
 
 import { playNoise, playTone, softer, type SoundPosition } from "./audio";
+import { SWALLOW } from "./swallowing";
 import type { GameEvent, Point } from "./types";
 
 export function playCanteenSound(event: GameEvent, positionOf: (source: Point) => SoundPosition) {
@@ -100,14 +101,51 @@ function playFall(position: SoundPosition) {
   playNoise({ from: 1500, to: 700, duration: 0.3, delay: 0.72, filter: "bandpass", ...softer(position, 0.3) });
 }
 
-/* It takes its time, and then the motor sounds satisfied. */
+/* The same times as in swallowing.ts: it lifts them up, breathes on them, speeds up, bites, and then it's paper. */
 function playLastMeal() {
-  const position = { volume: 1, pan: 0 };
-  playBlades(position, 1.7, 0.34);
-  for (const delay of [0.1, 0.45, 0.85, 1.2]) {
-    playNoise({ from: 1500, to: 300, duration: 0.2, delay, volume: 0.5, filter: "bandpass" });
+  const { liftedAt, goesInAt, jawShutsAt, isInAt, shredsAt, darkAt } = SWALLOW;
+  /* Cloth in its hands. */
+  playNoise({ from: 700, to: 1500, duration: 0.3, volume: 0.4, filter: "bandpass" });
+  playNoise({ from: 320, to: 120, duration: 0.3, delay: liftedAt - 0.2, volume: 0.5 });
+  /* Its breath, warm and wet, out of a machine. */
+  playNoise({
+    from: 420,
+    to: 240,
+    duration: 0.8,
+    delay: liftedAt - 0.1,
+    volume: 0.5,
+    filter: "bandpass",
+    sharpness: 1.4,
+  });
+  playTone({ from: 46, to: 164, duration: shredsAt, volume: 0.2, wave: "sawtooth" });
+  playNoise({
+    from: 600,
+    to: 3200,
+    duration: shredsAt - goesInAt + 0.4,
+    delay: goesInAt - 0.4,
+    volume: 0.3,
+    filter: "bandpass",
+    sharpness: 2,
+  });
+  /* The jaw. */
+  playNoise({ from: 1300, to: 80, duration: 0.2, delay: jawShutsAt + 0.2, volume: 0.9 });
+  playTone({ from: 150, to: 46, duration: 0.3, delay: jawShutsAt + 0.2, volume: 0.5, wave: "triangle" });
+  /* Teeth on teeth, and paper. */
+  for (let bite = 0; bite < 9; bite++) {
+    const delay = shredsAt + ((darkAt - shredsAt) * bite) / 9;
+    playNoise({ from: 1900 + (bite % 3) * 500, to: 380, duration: 0.1, delay, volume: 0.42, filter: "bandpass" });
   }
-  playTone({ from: 118, to: 30, duration: 1, delay: 1.7, volume: 0.2, wave: "sawtooth" });
+  playNoise({
+    from: 2600,
+    to: 4800,
+    duration: darkAt - isInAt,
+    delay: isInAt,
+    volume: 0.34,
+    filter: "bandpass",
+    sharpness: 1.3,
+  });
+  /* The motor sounds satisfied. */
+  playTone({ from: 132, to: 30, duration: 0.9, delay: darkAt - 0.1, volume: 0.2, wave: "sawtooth" });
 }
 
 /* ---------- paper ---------- */

@@ -166,7 +166,7 @@ describe("every robot", () => {
     game.time = 100;
     const { screen, camera } = createView();
     /* Their bodies are pictures that have to be made first, and that takes a while. */
-    const isSlow = (kind: RobotKind) => ["root", "onhold", "nexus", "dialup"].includes(kind);
+    const isSlow = (kind: RobotKind) => ["root", "onhold", "nexus", "dialup", "lunch", "off"].includes(kind);
     for (const kind of KINDS_OF_ROBOTS) {
       for (const state of isSlow(kind) ? states.slice(0, 1) : states) {
         game.robots = [];

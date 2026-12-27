@@ -1,7 +1,7 @@
 /* Draws 3D models. For every cell of the screen that a part could be in, this works out where the player's look runs
    into it. That's slow for a whole room, but these are small things, and it makes everything really round. */
 
-import { columnAtSide, rowAtHeight, type Camera } from "./camera";
+import { columnAtSide, columnOfSide, rowAtHeight, rowOfSlope, type Camera } from "./camera";
 import type { Face, Model, Part, Skin, Vector } from "./model";
 import { COLUMNS, packColor, ROWS, unpackColor, type Color, type Screen } from "./screen";
 
@@ -54,6 +54,9 @@ const hit = {
   normalY: 0,
   normalZ: 0,
 };
+
+/* Math.hypot() is many times slower, and this runs for every cell. */
+const lengthOf = (x: number, y: number, z: number): number => Math.sqrt(x * x + y * y + z * z);
 
 const dot = (a: Vector, b: Vector) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
@@ -181,50 +184,62 @@ interface Area {
 const EDGES = [0, 1, 2, 3, 4, 5, 6, 7].flatMap((from) => {
   return [1, 2, 4].filter((bit) => (from & bit) === 0).map((bit) => [from, from | bit]);
 });
+/* Seen from the camera: how far ahead every corner is, how far to the right, and how far up. There is only one of
+   these lists, because this happens for every part of every model. */
+const corners = { depth: new Float64Array(8), side: new Float64Array(8), up: new Float64Array(8) };
+/* How far the part reaches to every side of the picture, one tile ahead. */
+const reaches = { nearest: 0, left: 0, right: 0, low: 0, high: 0 };
+
+function includePoint(depth: number, side: number, up: number) {
+  const across = side / depth;
+  const slope = up / depth;
+  if (depth < reaches.nearest) reaches.nearest = depth;
+  if (across < reaches.left) reaches.left = across;
+  if (across > reaches.right) reaches.right = across;
+  if (slope < reaches.low) reaches.low = slope;
+  if (slope > reaches.high) reaches.high = slope;
+}
 
 /* The corners of a box around the part. Null if it's behind the player or beside the picture. */
 function areaOnScreen(camera: Camera, part: Part, at: Vector, axes: Vector[], size: Vector): Area | null {
   const isTube = part.shape === "tube";
   const radius = Math.max(size[0], size[1]);
-  const half: Vector = isTube ? [radius, radius, size[2] / 2] : size;
+  const halfX = isTube ? radius : size[0];
+  const halfY = isTube ? radius : size[1];
+  const halfZ = isTube ? size[2] / 2 : size[2];
   const lift = isTube ? size[2] / 2 : 0;
-  /* Seen from the camera: how far ahead, how far to the right, and how high. */
-  const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((corner): Vector => {
-    const a = corner & 1 ? half[0] : -half[0];
-    const b = corner & 2 ? half[1] : -half[1];
-    const c = (corner & 4 ? half[2] : -half[2]) + lift;
+  const { depth, side, up } = corners;
+  let inFront = 0;
+  for (let corner = 0; corner < 8; corner++) {
+    const a = corner & 1 ? halfX : -halfX;
+    const b = corner & 2 ? halfY : -halfY;
+    const c = (corner & 4 ? halfZ : -halfZ) + lift;
     const x = at[0] + axes[0][0] * a + axes[1][0] * b + axes[2][0] * c - camera.x;
     const y = at[1] + axes[0][1] * a + axes[1][1] * b + axes[2][1] * c - camera.y;
-    const z = at[2] + axes[0][2] * a + axes[1][2] * b + axes[2][2] * c;
-    return [x * camera.directionX + y * camera.directionY, x * camera.rightX + y * camera.rightY, z];
-  });
-  const visible = corners.filter(([depth]) => depth >= NEAREST);
-  if (visible.length === 0) return null;
+    depth[corner] = x * camera.directionX + y * camera.directionY;
+    side[corner] = x * camera.rightX + y * camera.rightY;
+    up[corner] = at[2] + axes[0][2] * a + axes[1][2] * b + axes[2][2] * c - camera.z;
+    if (depth[corner] >= NEAREST) inFront++;
+  }
+  if (inFront === 0) return null;
+  Object.assign(reaches, { nearest: Infinity, left: Infinity, right: -Infinity, low: Infinity, high: -Infinity });
+  for (let corner = 0; corner < 8; corner++) {
+    if (depth[corner] >= NEAREST) includePoint(depth[corner], side[corner], up[corner]);
+  }
   /* Somebody stands in the middle of it: only the part in front of them counts. */
-  if (visible.length < corners.length) {
+  if (inFront < 8) {
     for (const [from, to] of EDGES) {
-      const [first, second] = [corners[from], corners[to]];
-      if (first[0] < NEAREST === second[0] < NEAREST) continue;
-      const share = (NEAREST - first[0]) / (second[0] - first[0]);
-      visible.push([NEAREST, first[1] + (second[1] - first[1]) * share, first[2] + (second[2] - first[2]) * share]);
+      if (depth[from] < NEAREST === depth[to] < NEAREST) continue;
+      const share = (NEAREST - depth[from]) / (depth[to] - depth[from]);
+      const between = (list: Float64Array) => list[from] + (list[to] - list[from]) * share;
+      includePoint(NEAREST, between(side), between(up));
     }
   }
-  let nearest = Infinity;
-  let [left, right, top, bottom] = [Infinity, -Infinity, Infinity, -Infinity];
-  for (const [depth, side, z] of visible) {
-    const column = columnAtSide(camera, side, depth);
-    const row = rowAtHeight(camera, z, depth);
-    nearest = Math.min(nearest, depth);
-    left = Math.min(left, column);
-    right = Math.max(right, column);
-    top = Math.min(top, row);
-    bottom = Math.max(bottom, row);
-  }
-  left = Math.max(0, Math.floor(left));
-  right = Math.min(COLUMNS - 1, Math.ceil(right));
-  top = Math.max(0, Math.floor(top));
-  bottom = Math.min(ROWS - 1, Math.ceil(bottom));
-  return left > right || top > bottom ? null : { left, right, top, bottom, nearest };
+  const left = Math.max(0, Math.floor(columnOfSide(camera, reaches.left)));
+  const right = Math.min(COLUMNS - 1, Math.ceil(columnOfSide(camera, reaches.right)));
+  const top = Math.max(0, Math.floor(rowOfSlope(camera, reaches.high)));
+  const bottom = Math.min(ROWS - 1, Math.ceil(rowOfSlope(camera, reaches.low)));
+  return left > right || top > bottom ? null : { left, right, top, bottom, nearest: reaches.nearest };
 }
 
 /* ---------- running into it ---------- */
@@ -303,7 +318,7 @@ function runsIntoBall({ origin, size }: SeenPart, lookX: number, lookY: number, 
   const x = fromX + alongX * distance;
   const y = fromY + alongY * distance;
   const z = fromZ + alongZ * distance;
-  const length = Math.hypot(x / size[0], y / size[1], z / size[2]);
+  const length = lengthOf(x / size[0], y / size[1], z / size[2]);
   hit.distance = distance;
   hit.face = "side";
   hit.across = 0.5 + Math.atan2(x, y) / (Math.PI * 2);
@@ -344,14 +359,14 @@ function runsIntoTube({ origin, size, part }: SeenPart, lookX: number, lookY: nu
   let end: Face | null = null;
   const toStart = -origin[2] / lookZ;
   if (toStart >= NEAREST && toStart < distance) {
-    if (Math.hypot(origin[0] + lookX * toStart, origin[1] + lookY * toStart) <= radius) {
+    if (lengthOf(origin[0] + lookX * toStart, origin[1] + lookY * toStart, 0) <= radius) {
       distance = toStart;
       end = "bottom";
     }
   }
   const toEnd = (length - origin[2]) / lookZ;
   if (!part.isOpen && toEnd >= NEAREST && toEnd < distance) {
-    if (Math.hypot(origin[0] + lookX * toEnd, origin[1] + lookY * toEnd) <= endRadius) {
+    if (lengthOf(origin[0] + lookX * toEnd, origin[1] + lookY * toEnd, 0) <= endRadius) {
       distance = toEnd;
       end = "top";
     }
@@ -371,8 +386,8 @@ function runsIntoTube({ origin, size, part }: SeenPart, lookX: number, lookY: nu
     hit.normalZ = end === "top" ? 1 : -1;
     return true;
   }
-  const around = Math.hypot(x, y) || 1;
-  const tilt = Math.hypot(1, growth) * (isInside ? -1 : 1);
+  const around = lengthOf(x, y, 0) || 1;
+  const tilt = lengthOf(1, growth, 0) * (isInside ? -1 : 1);
   hit.face = "side";
   hit.across = 0.5 + Math.atan2(x, y) / (Math.PI * 2);
   hit.down = 1 - (origin[2] + lookZ * distance) / length;
@@ -405,7 +420,7 @@ function paintHit(
   if (isLamp && !glows) brightness = 0.25;
   if (!glows) {
     const towards = -(normalX * lookX + normalY * lookY + normalZ * lookZ);
-    const facing = Math.max(0, towards / Math.hypot(lookX, lookY, lookZ));
+    const facing = Math.max(0, towards / lengthOf(lookX, lookY, lookZ));
     const above = Math.max(0, normalX * upness[0] + normalY * upness[1] + normalZ * upness[2]);
     brightness *= (SHADE.least + SHADE.facing * facing + SHADE.above * above) * light.at(cell, distance);
   }
@@ -436,7 +451,7 @@ function drawShadow(screen: Screen, camera: Camera, place: ModelPlace, radius: n
     for (let column = left; column <= right; column++) {
       const cell = row * COLUMNS + column;
       if (Math.abs(screen.depths[cell] - distance) > ON_THE_FLOOR * distance) continue;
-      const fromMiddle = Math.hypot(distance - depth, camera.sides[column] * distance - side) / radius;
+      const fromMiddle = lengthOf(distance - depth, camera.sides[column] * distance - side, 0) / radius;
       if (fromMiddle >= 1) continue;
       const share = DARKEST + (1 - DARKEST) * fromMiddle * fromMiddle;
       for (const colors of [screen.ink, screen.paper]) {

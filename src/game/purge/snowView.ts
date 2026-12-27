@@ -87,11 +87,12 @@ function drawGroundColumn(view: SnowView, column: number): number {
     (directionX < 0 ? camera.x - ray.tileX : ray.tileX + 1 - camera.x) * distancePerTileX;
   let nextY =
     (directionY < 0 ? camera.y - ray.tileY : ray.tileY + 1 - camera.y) * distancePerTileY;
-  let bottom = ROWS;
+  let bottom = view.glassRows ? view.glassRows.bottoms[column] + 1 : ROWS;
+  const highest = view.glassRows?.tops[column] ?? 0;
   const maxDistance = sightDistance(game);
   const startsAt = view.glass?.[column] ?? 0;
 
-  for (let count = 0; count < MAX_TILES && bottom > 0; count++) {
+  for (let count = 0; count < MAX_TILES && bottom > highest; count++) {
     if (!isInside(level, ray.tileX, ray.tileY) || ray.distance > maxDistance) break;
     const leaving = Math.min(nextX, nextY);
     const index = tileIndex(level, ray.tileX, ray.tileY);
@@ -138,11 +139,17 @@ const LIGHT_UP = 0.62;
 
 /* Every triangle has one brightness, so its edges can be seen. */
 function triangleBrightness({ slopeX, slopeY }: Triangle, { lightAngle }: SnowPalette): number {
-  const length = Math.hypot(slopeX, slopeY, 1);
+  const length = Math.sqrt(slopeX * slopeX + slopeY * slopeY + 1);
   const towardsLight = -(slopeX * Math.cos(lightAngle) + slopeY * Math.sin(lightAngle));
   const facing = (towardsLight * LIGHT_SIDE + LIGHT_UP) / length;
-  return 0.34 + Math.max(0, facing) ** 1.3 * 1.15;
+  return BRIGHTNESS_BY_FACING[Math.max(0, Math.min(FACING_STEPS, (facing * FACING_STEPS) | 0))];
 }
+
+/* Powers are slow, and there are thousands of triangles in every picture. */
+const FACING_STEPS = 1024;
+const BRIGHTNESS_BY_FACING = Float32Array.from({ length: FACING_STEPS + 1 }, (_, step) => {
+  return 0.34 + (step / FACING_STEPS) ** 1.3 * 1.15;
+});
 
 /* Fills the rows between the ground so far and the far edge of this triangle. */
 function drawTriangle(
@@ -302,7 +309,7 @@ const EYE_WHITE: Color = [232, 232, 236];
 const IRIS: Color = [240, 116, 178];
 const PUPIL: Color = [22, 10, 20];
 
-function drawSkyColumn({ camera, game, screen }: SnowView, column: number, horizonRow: number) {
+function drawSkyColumn({ camera, game, screen, glassRows }: SnowView, column: number, horizonRow: number) {
   const { x: directionX, y: directionY } = columnDirection(camera, column);
   const length = Math.hypot(directionX, directionY);
   const angle = Math.atan2(directionY, directionX);
@@ -313,11 +320,11 @@ function drawSkyColumn({ camera, game, screen }: SnowView, column: number, horiz
   const haze = hazeOf(game);
   const clearness = 1 - whiteoutOf(game);
 
-  for (let row = 0; row < horizonRow; row++) {
+  for (let row = glassRows?.tops[column] ?? 0; row < horizonRow; row++) {
     const elevation = camera.slopes[row] / length;
     const height = Math.max(0, Math.min(1, elevation / 0.9));
     const aboveMoon = (elevation - SNOW_FLOOR.moonHeight) / SNOW_FLOOR.moonSize;
-    const fromMoon = Math.hypot(besideMoon, aboveMoon);
+    const fromMoon = Math.sqrt(besideMoon * besideMoon + aboveMoon * aboveMoon);
     const glow = Math.max(0, 1 - (fromMoon - 1) / 2.6) ** 2 * 0.35 * (1 - haze * 0.75) * clearness;
     const cell = row * COLUMNS + column;
     screen.depths[cell] = SKY_DEPTH;

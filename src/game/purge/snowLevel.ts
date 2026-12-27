@@ -2,6 +2,7 @@
    power: a line of dead lamps leads from it to a generator on the other side of the map. */
 
 import { createBus } from "./bus";
+import { BUS_STOP } from "./specialConfig";
 import { countStepsTo, createRandom, distanceBetween, stepsAt } from "./geometry";
 import { buildBoilerHouse } from "./boilerHouse";
 import { createLevel, setTile, tileIndex, type Level } from "./level";
@@ -42,7 +43,7 @@ export function setUpSnow(game: Game) {
     ...lamps.map((point): Prop => ({ kind: "pole", ...point })),
     { kind: "mast", ...mast },
     { kind: "generator", ...generator },
-    { kind: "busStop", ...busStop },
+    { kind: "busStop", ...busStop, angle: Math.PI / 2 },
     ...bridgeRemains(start),
   ];
   game.snow = createSnow(game, findPlaces(plan), lamps);
@@ -128,6 +129,8 @@ function tryCreateLevel(random: () => number): SnowPlan {
 
   const terrain = createHills(random);
   for (const place of [start, busStop, mast, generator, exit]) flatten(terrain, place, 3);
+  /* Something as big as a bus has to be able to kneel there. */
+  flatten(terrain, { x: busStop.x, y: busStop.y + BUS_STOP.inFront }, 5);
   flatten(terrain, lake, LAKE_RADIUS + 1);
   flatten(terrain, racks, 4);
   for (const point of [...heaters, ...lamps]) flatten(terrain, point, 1);

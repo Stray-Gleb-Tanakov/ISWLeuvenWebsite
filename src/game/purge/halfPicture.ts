@@ -1,7 +1,7 @@
-/* Something that fills the whole screen and takes long to draw: only half of its cells are worked out, and the
-   rest is filled in. Used for the ICE. */
+/* Something that fills the whole screen and takes long to draw: only half of its cells are worked out, or even less
+   where there's not much to see, and the rest is filled in. Used for the ICE. */
 
-import { COLUMNS, ROWS, type Screen } from "./screen";
+import { COLUMNS, mixPacked, ROWS, type Screen } from "./screen";
 
 /* From this many cells of the screen on it's worth it. */
 export const BIG = 12_000;
@@ -12,6 +12,10 @@ export interface ScreenArea {
   top: number;
   bottom: number;
 }
+
+/* Up to this much, of twice 255, nobody sees that two colours aren't the same. */
+const PLAIN = 12;
+const SAME_DEPTH = 0.06;
 
 /* Of two packed colours. */
 function differenceOf(first: number, second: number): number {
@@ -41,6 +45,35 @@ export class HalfPicture {
     this.drawnIn[cell] = this.picture;
     this.colors[cell] = screen.ink[cell];
     this.depths[cell] = screen.depths[cell];
+  }
+
+  /* For a cell whose four neighbours across the corners are there already. If all of them look nearly the same, so does
+     this one. Returns false if somebody has to look. */
+  guess(screen: Screen, cell: number): boolean {
+    const { drawnIn, colors, depths, picture } = this;
+    const [first, second] = [cell - COLUMNS - 1, cell - COLUMNS + 1];
+    const [third, fourth] = [cell + COLUMNS - 1, cell + COLUMNS + 1];
+    const isThere = (other: number) => drawnIn[other] === picture;
+    if (!isThere(first) || !isThere(second) || !isThere(third) || !isThere(fourth)) return false;
+    const step = Math.abs(depths[first] - depths[fourth]) + Math.abs(depths[second] - depths[third]);
+    if (step > SAME_DEPTH) return false;
+    const one = mixPacked(colors[first], colors[fourth], 0.5);
+    const two = mixPacked(colors[second], colors[third], 0.5);
+    const isPlain =
+      differenceOf(colors[first], colors[fourth]) < PLAIN &&
+      differenceOf(colors[second], colors[third]) < PLAIN &&
+      differenceOf(one, two) < PLAIN;
+    if (!isPlain) return false;
+    const color = mixPacked(one, two, 0.5);
+    const depth = (depths[first] + depths[fourth]) / 2;
+    /* Something else can be in front of it here. */
+    if (depth > screen.depths[cell]) return false;
+    screen.glyphs[cell] = 0;
+    screen.ink[cell] = color;
+    screen.paper[cell] = color;
+    screen.depths[cell] = depth;
+    this.remember(screen, cell);
+    return true;
   }
 
   fillIn(screen: Screen, { left, right, top, bottom }: ScreenArea) {

@@ -115,12 +115,18 @@ export class Controls {
       sit: isDown(KEYS.sit),
       use: isDown(KEYS.use),
       weapon: this.readWeapon(player),
+      choice: this.readChoice(),
     };
     this.tapped.clear();
     this.mouseMovement = 0;
     this.mouseMovementY = 0;
     this.wheelSteps = 0;
     return input;
+  }
+
+  private readChoice(): number | undefined {
+    const choice = WEAPON_ORDER.findIndex((_, index) => this.tapped.has(`Digit${index + 1}`));
+    return choice < 0 ? undefined : choice;
   }
 
   private readWeapon(player: Player): WeaponId | undefined {

@@ -3,7 +3,7 @@
 
 import { columnDirection, type Camera } from "./camera";
 import { grainAt, iceGrain } from "./iceGrain";
-import { theIce } from "./iceWall";
+import { theIce } from "./iceCold";
 import { floorAt } from "./level";
 import { COLUMNS, packColor, ROWS, unpackColor, type Color, type Screen } from "./screen";
 import type { Game } from "./types";

@@ -57,9 +57,9 @@ const keys: Painter = (face, across, down) => {
   return { color: isGap ? PLASTIC : BLACK, brightness: isGap ? 0.8 : 1.7 };
 };
 
-export function laptop(isDead: boolean): Model {
+export function laptop(isDead: boolean, paintScreen = screenPainter(isDead)): Model {
   const color = isDead ? PLASTIC : GREY;
-  const lid = box([0, 0, 0], [0.46, 0.018, 0.31], color, { paint: screenPainter(isDead) });
+  const lid = box([0, 0, 0], [0.46, 0.018, 0.31], color, { paint: paintScreen });
   const parts = [
     box([0, 0.03, 0], [0.46, 0.3, 0.024], color, { paint: keys }),
     ...moved(turned([lid], { pitch: 0.24 }), [0, -0.11, 0.022]),

@@ -14,6 +14,8 @@ export interface Paint {
   brightness: number;
   /* Lamps stay visible in the dark. */
   glows: boolean;
+  /* How much light it gets from a lamp right beside it, from 0 to 1. */
+  lit?: number;
   /* It's glass, with the real courtyard behind it. */
   seesThrough?: boolean;
 }
@@ -63,7 +65,7 @@ export function paintWall(spot: WallSpot, floor: number, time: number): Paint {
   if (isEdge) return plain("█", color, 0.45);
 
   if (isRackAt(spot.hash)) return paintRack(spot, color, time);
-  const hasLamp = spot.hash % 8 === 0;
+  const hasLamp = (spot.hash & 7) === 0;
   if (hasLamp) return paintLampPanel(spot, color, time);
   return paintDecoration(floor, spot, color, time) ?? paintFlatPanel(spot, color);
 }
@@ -92,38 +94,7 @@ export function hashOfWall(tileX: number, tileY: number, side: number, height: n
 }
 
 /* A server rack, and not a panel with something on it. */
-export const isRackAt = (hash: number): boolean => hash % 4 !== 0;
-
-export interface ShaftSpot {
-  hash: number;
-  across: number;
-  /* Measured from where the fall began. */
-  height: number;
-}
-
-/* This high between two rings of light. They pass less than twice per second. */
-const RING_DISTANCE = 9;
-
-/* A wall that goes by at full speed: the lamps are streaks, and only the big things keep a shape.
-   Everything changes slowly from top to bottom, otherwise it would flicker. */
-export function paintShaftWall({ hash, across, height }: ShaftSpot, floor: number): Paint {
-  const color = floorColor(floor);
-  const inRing = height - Math.floor(height / RING_DISTANCE) * RING_DISTANCE;
-  if (inRing < 0.7) {
-    const edge = 1 - Math.abs(inRing - 0.35) / 0.35;
-    return { glyph: "█", color: HAZARD, brightness: 0.15 + edge * 0.45, glows: true };
-  }
-  const isStreak = across > 0.1 && across < 0.17;
-  if (isStreak) {
-    const glow = 0.35 + 0.3 * Math.sin(height * 0.9 + (hash % 63));
-    return { glyph: "█", color: ledColor(hash), brightness: glow, glows: true };
-  }
-  const isPipe = hash % 5 === 0 && across > 0.55 && across < 0.8;
-  if (isPipe) return plain("█", METAL, across < 0.6 ? 0.9 : 0.55);
-  const isSeam = across < 0.03 || across > 0.97;
-  const isGroove = (across * 9) % 1 < 0.18;
-  return plain("█", color, isSeam || isGroove ? 0.3 : 0.5 + (hash % 5) * 0.03);
-}
+export const isRackAt = (hash: number): boolean => (hash & 3) !== 0;
 
 /* A server rack: seven units with a lamp, and vents or drive bays next to it. */
 function paintRack(spot: WallSpot, color: Color, time: number): Paint {

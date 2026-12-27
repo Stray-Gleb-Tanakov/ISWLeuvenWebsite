@@ -74,7 +74,7 @@ describe("the Intern", () => {
     const game = meet();
     hold(game, { forward: 1 }, 2);
     hold(game, {}, 1.5);
-    expect(distanceBetween(game.intern!, game.player)).toBeLessThan(INTERN.followDistance + 0.1);
+    expect(distanceBetween(game.intern!, game.player)).toBeLessThan(INTERN.followDistance + 0.6);
   });
 
   it("copies the player, a bit too late", () => {

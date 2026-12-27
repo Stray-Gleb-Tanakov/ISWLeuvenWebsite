@@ -6,7 +6,8 @@
    there is a white room, and a window in its door. ISW-Chan is real. She comes every day, and goes home
    to that kitchen every night. ISW are her initials, and the player had forgotten.
 
-   novella-late-shift.txt, after going back in: the same day again, and she doesn't remember the last one.
+   novella-late-shift.txt, after going back in: the same day again and again, and she never remembers the last one.
+   After that the player is really back on the first floor.
 
    novella-new-year.txt, after going home when nobody is left: nobody brought them to a hospital, and they
    die in a cold kitchen on New Year's Eve.
@@ -47,11 +48,14 @@ export interface NovellaLine {
   effect?: NovellaEffect;
 }
 
-export type Story = "stayed" | "glass" | "early" | "dayRoom" | "alone";
+export type Slideshow = "stayed" | "glass" | "early" | "dayRoom" | "alone";
+/* The sixth ending has no slideshow: the player does all of it with their own hands, see herRoom.ts. */
+export type Story = Slideshow | "unplugged";
 /* In the order of the title screen. */
-export const STORIES: Story[] = ["stayed", "glass", "early", "dayRoom", "alone"];
+export const SLIDESHOWS: Slideshow[] = ["stayed", "glass", "early", "dayRoom", "alone"];
+export const STORIES: Story[] = [...SLIDESHOWS, "unplugged"];
 
-const SCRIPTS: Record<Story, string> = {
+const SCRIPTS: Record<Slideshow, string> = {
   stayed: lateShiftScript,
   glass: glassScript,
   early: earlyScript,
@@ -59,9 +63,10 @@ const SCRIPTS: Record<Story, string> = {
   alone: newYearScript,
 };
 
-/* Null when the run didn't get to an ending. Whoever knows about the hospital sees going back in from the
+/* Null when the run didn't get to an ending, or to one without a slideshow. Whoever knows about the hospital sees going back in from the
    outside, but only once. */
-export function storyOf({ ending, knowsHerName }: Game, found: Story[]): Story | null {
+export function storyOf({ ending, knowsHerName }: Game, found: Story[]): Slideshow | null {
+  if (ending === "unplugged") return null;
   if (ending === "home") return "glass";
   const seesDayRoom = knowsHerName && !found.includes("dayRoom");
   if (ending === "stayed" && seesDayRoom) return "dayRoom";
@@ -69,12 +74,13 @@ export function storyOf({ ending, knowsHerName }: Game, found: Story[]): Story |
 }
 
 /* Every slideshow that this morning can still end in, so their pictures can be loaded beforehand. */
-export function storiesAhead(game: Game, found: Story[]): Story[] {
+export function storiesAhead(game: Game, found: Story[]): Slideshow[] {
   const endings: Ending[] = [hasNobodyLeft(game) ? "alone" : "home", "stayed"];
   if (game.knowsHerName) endings.push("early");
   return endings.map((ending) => storyOf({ ...game, ending }, found)!);
 }
 
+/* All of them are pictures, except for "floors". That's a film without any text, see anotherDay.ts. */
 export const SCENE_IDS = [
   "01-blocks",
   "02-kitchen",
@@ -93,8 +99,11 @@ export const SCENE_IDS = [
   "15-breakfast",
   "16-new-year",
   "17-clock",
+  "floors",
 ] as const;
 export type SceneId = (typeof SCENE_IDS)[number];
+export const FILM: SceneId = "floors";
+export const PICTURE_IDS = SCENE_IDS.filter((id) => id !== FILM);
 
 export interface NovellaScene {
   id: SceneId;
@@ -120,8 +129,14 @@ function internFact({ intern, wayUp, hasMetIntern }: Game): NovellaFacts["intern
   return hasMetIntern ? "gone" : "never met";
 }
 
-export function createNovella(story: Story, facts: NovellaFacts): NovellaScene[] {
-  return readScript(SCRIPTS[story], facts);
+/* So many days go by when somebody goes back in for the first time. */
+export const DAYS_IN_LATE_SHIFT = 4;
+
+export function createNovella(story: Slideshow, facts: NovellaFacts): NovellaScene[] {
+  const scenes = readScript(SCRIPTS[story], facts);
+  /* After that it's one more race through the floors, and one more morning. */
+  const isUsedToIt = story === "stayed" && facts.day > 1;
+  return isUsedToIt ? scenes.slice(-2) : scenes;
 }
 
 /* ---------- the pace ---------- */
@@ -140,6 +155,7 @@ export const STORY_TITLES: Record<Story, string> = {
   early: "you're early",
   dayRoom: "night shift",
   alone: "31 December 2019",
+  unplugged: "23:59",
 };
 
 /* The same number that ISW-Chan gives in the other game, for whoever needs it after this. Checked on

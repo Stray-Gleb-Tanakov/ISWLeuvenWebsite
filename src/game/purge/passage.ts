@@ -3,6 +3,7 @@
    somebody who is already leaving. */
 
 import { angleTo, normalizeAngle } from "./geometry";
+import { HER_ROOM } from "./specialConfig";
 import type { Game, Passage, PassageGoal, PassageKind, Point } from "./types";
 
 /* In seconds. */
@@ -78,7 +79,9 @@ function shareBetween(time: number, from: number, to: number): number {
 }
 
 /* How far the doors of the lift are shut, from 0 to 1. */
-export function liftDoorsShut({ passage, status }: Game): number {
+export function liftDoorsShut({ passage, status, herRoom, time: now }: Game): number {
+  const leavesAt = herRoom?.leavesAt ?? null;
+  if (leavesAt !== null) return shareBetween(now - leavesAt, HER_ROOM.doorsFrom, HER_ROOM.doorsUntil);
   if (passage?.kind !== "lift") return 0;
   if (status === "choosingUpgrade") return 1;
   const { time, isArriving } = passage;

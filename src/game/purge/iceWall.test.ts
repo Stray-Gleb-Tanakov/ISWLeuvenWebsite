@@ -6,11 +6,13 @@ import { takeDayOff } from "./dayOff";
 import { createGame } from "./game";
 import { distanceBetween } from "./geometry";
 import { ICE, ICE_PIECES, VALVE } from "./iceConfig";
-import { breakIce, howAwake, isSmashable, jerkAt, theIce, thicknessOf } from "./iceWall";
+import { lightInTheCold, theIce } from "./iceCold";
+import { breakIce, howAwake, isSmashable, jerkAt, thicknessOf } from "./iceWall";
 import { carryOn, packRun } from "./savedRun";
 import { addRobot, createEmptyRoom, hold, press } from "./testRoom";
 import type { Game, GameEvent } from "./types";
 import { Voice } from "./voice";
+import { climbTo } from "./wayUp";
 
 const happened = (game: Game, type: GameEvent["type"]) => game.events.filter((event) => event.type === type).length;
 
@@ -47,10 +49,10 @@ describe("the ICE", () => {
     hold(game, { use: true }, ICE.tearTime + 0.1);
     expect(game.stuckToIce).toBeNull();
     expect(game.player.health).toBe(100 - ICE.tearDamage);
-    /* It needs a moment, and it's a bit thinner now. */
+    /* It needs a moment. But it isn't any thinner: nobody beats it by hugging it. */
     hold(game, {}, 1);
     expect(game.stuckToIce).toBeNull();
-    expect(thicknessOf(robot)).toBeLessThan(0.95);
+    expect(thicknessOf(robot)).toBeGreaterThan(0.9);
   });
 
   it("keeps whoever stays, but not in easy mode", () => {
@@ -138,16 +140,130 @@ describe("the ICE", () => {
     expect(other.game.items.length).toBeGreaterThan(usual);
     expect(other.game.isInTheIce).toBe(false);
     const voice = new Voice(() => 0);
-    const arrives = { type: "iceArrives", x: 0, y: 0 } as const;
+    const arrives = { type: "iceArrives", isAgain: false, x: 0, y: 0 } as const;
     expect(voice.react(game, { ...arrives, hasPlayerInside: true })).toContain("your jacket");
     expect(voice.react(game, { ...arrives, hasPlayerInside: false })).not.toContain("your jacket");
+  });
+});
+
+describe("there's no end to it", () => {
+  it("can't be beaten with a blade alone, but steam finishes it in seconds", () => {
+    const { game, robot } = meetIce(3);
+    robot.cooldown = Infinity;
+    for (let swing = 0; swing < 100; swing++) {
+      damageRobot(game, robot, 58, "blade", game.player, 0);
+      hold(game, {}, 0.8);
+    }
+    expect(thicknessOf(robot)).toBeGreaterThan(0.9);
+    expect(happened(game, "iceShrugs")).toBeLessThan(2);
+
+    game.props.push({ kind: "valve", x: robot.x + 0.6, y: robot.y, angle: 0, openedAt: game.time });
+    hold(game, {}, VALVE.steamFor - 0.5);
+    expect(isSmashable(robot)).toBe(true);
+    /* And without any heat it freezes again. */
+    game.props = [];
+    hold(game, {}, 20);
+    expect(isSmashable(robot)).toBe(false);
+  });
+
+  it("is a lot faster while nobody looks", () => {
+    const distanceAfter = (angle: number) => {
+      const { game, robot } = meetIce(6);
+      game.player.angle = angle;
+      const from = robot.x;
+      hold(game, {}, 2.3);
+      return from - robot.x;
+    };
+    expect(distanceAfter(Math.PI)).toBeGreaterThan(distanceAfter(0) * 1.25);
+  });
+
+  it("freezes again after somebody has smashed it, but not forever", () => {
+    const game = createGame(3, ICE.floor);
+    Object.assign(game, { nextAmbushAt: Infinity, fansOffUntil: Infinity });
+    let visits = 0;
+    for (let round = 0; round < ICE.visits + 2; round++) {
+      game.robots = [];
+      for (let second = 0; second < ICE.growsAgainAfter + 10 && !theIce(game); second++) hold(game, {}, 1);
+      const ice = theIce(game);
+      if (!ice) continue;
+      visits++;
+      breakIce(game, ice);
+    }
+    expect(visits).toBe(ICE.visits);
+  });
+
+  it("finds somebody again who has left it behind", () => {
+    const game = createGame(3, ICE.floor);
+    game.robots = [];
+    game.nextAmbushAt = Infinity;
+    hold(game, {}, ICE.arrivesAfter + 1);
+    const ice = theIce(game)!;
+    ice.cooldown = Infinity;
+    const steps = [...game.stepsToPlayer];
+    const furthest = steps.indexOf(Math.max(...steps));
+    Object.assign(ice, { x: (furthest % game.level.width) + 0.5, y: Math.floor(furthest / game.level.width) + 0.5 });
+    const before = distanceBetween(ice, game.player);
+    hold(game, {}, ICE.findsAgainAfter + 1);
+    expect(distanceBetween(ice, game.player)).toBeLessThan(before);
+  });
+
+  it("comes in easy mode too, but not on the way up", () => {
+    const easy = createGame(3, ICE.floor);
+    takeDayOff(easy, { word: "x", everybodyDies: false });
+    hold(easy, {}, ICE.arrivesAfter + 2);
+    expect(theIce(easy)).not.toBeNull();
+
+    const game = createGame(3, ICE.floor);
+    game.wayUp = { startedAt: 0, dog: null, hasBadge: false };
+    climbTo(game, ICE.floor);
+    hold(game, {}, ICE.arrivesAfter + 2);
+    expect(theIce(game)).toBeNull();
+  });
+
+  it("empties the flashlight, and puts out the lamps where it has been", () => {
+    const { game, robot } = meetIce(2);
+    robot.cooldown = Infinity;
+    game.level.light.fill(0.3);
+    game.player.torchOn = true;
+    const { battery } = game.player;
+    hold(game, {}, 3);
+    const lost = battery - game.player.battery;
+    game.robots = [];
+    const later = game.player.battery;
+    hold(game, {}, 3);
+    expect(lost).toBeGreaterThan((later - game.player.battery) * 2);
+    expect(Math.min(...game.level.light)).toBeLessThan(0.05);
+    expect(lightInTheCold(game)).toBe(1);
+  });
+});
+
+describe("letting go", () => {
+  it("happens in the dark, and then it's somewhere else", () => {
+    const game = createGame(3, ICE.floor);
+    game.robots = [];
+    game.nextAmbushAt = Infinity;
+    hold(game, {}, ICE.arrivesAfter + 1);
+    const ice = theIce(game)!;
+    const { x, y, angle } = game.player;
+    Object.assign(ice, { x: x + Math.cos(angle) * 0.8, y: y + Math.sin(angle) * 0.8, facing: angle + Math.PI });
+    hold(game, {}, 0.5);
+    expect(game.stuckToIce).not.toBeNull();
+    hold(game, { use: true }, ICE.tearTime + 0.1);
+    expect(game.stuckToIce).toBeNull();
+    expect(game.torchDeadUntil).toBeGreaterThan(game.time);
+    hold(game, {}, ICE.darkFor);
+    expect(distanceBetween(ice, game.player)).toBeGreaterThan(5);
+    expect(happened(game, "iceLeaves")).toBe(1);
+    expect(game.torchDeadUntil).toBe(0);
   });
 });
 
 describe("what makes it worse", () => {
   it("opens its eyes and breathes once somebody is stuck, and not before", () => {
     const { game } = meetIce(0.7);
-    expect(howAwake(game)).toBe(0);
+    /* They are watching already, but not with their eyes wide open. */
+    expect(howAwake(game)).toBeLessThan(0.75);
+    expect(howAwake(meetIce(5).game)).toBe(0);
     hold(game, {}, ICE.wakesAfter);
     expect(happened(game, "iceBreathes")).toBe(0);
     hold(game, {}, ICE.wakesIn + 0.1);

@@ -69,6 +69,16 @@ export function iceGrain(): IceGrain {
   return grain;
 }
 
+/* The closest spot, for things that are never seen from close by. The pictures are two tiles wide, and then they start
+   again, the other way around so that there is no edge. */
+export function repeatedGrainAt(picture: Float32Array, along: number, up: number): number {
+  const column = Math.floor(along * PER_TILE) & (2 * SIZE - 1);
+  const row = Math.floor(up * PER_TILE) & (2 * SIZE - 1);
+  const mirroredColumn = column < SIZE ? column : 2 * SIZE - 1 - column;
+  const mirroredRow = row < SIZE ? row : 2 * SIZE - 1 - row;
+  return picture[mirroredRow * SIZE + mirroredColumn];
+}
+
 /* Between the spots, so that nobody can see them. x from -1 to 1, z from 0 to 2. */
 export function grainAt(picture: Float32Array, x: number, z: number): number {
   const column = Math.max(0, Math.min(SIZE - 1.001, (x + 1) * PER_TILE));

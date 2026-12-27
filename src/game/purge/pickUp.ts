@@ -1,6 +1,6 @@
-/* The helpdesk on the way back up. The people in the chairs are still there, and the stairs are locked.
-   Somebody has to ring the bell on the counter. Then ISW-Chan does what she was supposed to do seven years ago:
-   she picks up. */
+/* The helpdesk on the way back up. The people in the chairs are still there. After a moment, or when somebody rings the
+   bell on the counter, ISW-Chan does what she was supposed to do seven years ago: she picks up. The stairs are open all
+   the time. */
 
 import { distanceBetween } from "./geometry";
 import { putDown } from "./helpdesk";
@@ -30,7 +30,6 @@ const isOnTheLine = ({ call, health }: Robot): boolean => call !== undefined && 
 /* Called when the player comes back to this floor. */
 export function openTickets(game: Game) {
   if (game.floor !== HELPDESK_FLOOR || !game.helpdesk) return;
-  game.liftPowered = false;
   Object.assign(game.helpdesk, { serving: HELPDESK.yourNumber, turn: "givenUp", hasTicket: true });
   game.helpdesk.answer = { saidLines: 0, nextAt: Infinity, isDone: false };
   for (const robot of game.robots.filter(isOnTheLine)) {
@@ -63,6 +62,7 @@ export function ringCounter(game: Game) {
 export function updatePickUp(game: Game) {
   const { helpdesk, time } = game;
   const answer = helpdesk?.answer;
+  if (isWaitingForBell(game) && time - game.floorStartedAt > PICK_UP.byHerselfAfter) ringCounter(game);
   if (!answer || answer.isDone || time < answer.nextAt) return;
   const onTheLine = game.robots.filter(isOnTheLine);
   if (answer.saidLines === 0) {
@@ -85,6 +85,5 @@ export function updatePickUp(game: Game) {
     return;
   }
   Object.assign(answer, { isDone: true, nextAt: -Infinity });
-  game.liftPowered = true;
   game.events.push({ type: "chanPicksUp", line: AFTERWARDS, isFirst: false });
 }

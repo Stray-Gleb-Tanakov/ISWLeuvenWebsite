@@ -1,7 +1,8 @@
 /* The numbers behind the floors between the numbered ones: the fall, the snow and OFF. */
 
 export const STUCK_LIFT = {
-  ceiling: 2.05,
+  /* Three metres. Close enough to hear him breathe. */
+  ceiling: 1.12,
   light: 0.85,
   emergencyLight: 0.26,
   /* Seconds of music before it stops, and tiles per second. */
@@ -27,7 +28,7 @@ export const STUCK_LIFT = {
   remembersFor: 2.4,
   guessChance: 0.3,
   /* How far the ceiling bends, and how high the hole is that he makes. */
-  dent: 0.16,
+  dent: 0.1,
   holeHeight: 6,
 
   /* The leaning, as slopes per tile from the middle. */
@@ -190,6 +191,50 @@ export const BUS = {
   sight: 62,
 };
 
+/* The one place where it stops. Distances in tiles, times in seconds. */
+export const BUS_STOP = {
+  /* From the stop to the middle of the bus. */
+  inFront: 3.4,
+  readsSignFrom: 3.2,
+  forgetsSignFrom: 12,
+  /* Whoever gets here after its time finds it on the ground already. */
+  isThereUntil: 3,
+  comesFrom: 58,
+  goesUntil: 60,
+  kneelTime: 4.2,
+  seenFrom: 10,
+  givesUpAt: 26,
+  doorReach: 1.5,
+  elbows: 0.3,
+  light: 0.8,
+  lightRange: 5,
+};
+
+export const BUS_RIDE = {
+  light: 0.62,
+  ceiling: 1.02,
+  /* How far one can see from up there. */
+  sight: 44,
+  /* How big somebody is who's sitting. */
+  sitsAt: 0.84,
+  /* Tiles per second, and how long it takes to get up and down. */
+  speed: 2.1,
+  getsUpIn: 5,
+  /* How far it leans with every step, as a slope, and how much it goes up and down. */
+  lean: 0.03,
+  bob: 0.1,
+  asksToSitAfter: 24,
+  /* For an answer. After that it goes on by itself. */
+  waitsForAnswer: 18,
+  stormTakes: 9,
+  sitReach: 0.75,
+  doorReach: 0.95,
+  /* In front of the player's own door. */
+  getsOffAt: 3.6,
+  seesHouseAfter: 3.2,
+  waitsAtHome: 7,
+};
+
 /* Sliding down a slope while crouching. */
 export const SLIDE = {
   /* From this slope on a crouching player starts to slide, and above this speed they keep going. */
@@ -320,6 +365,50 @@ export const MORNING = {
   lineBeforeFade: 2.6,
   fadeTime: 3.4,
   fadeAfter: 6.6,
+};
+
+/* The room below the last floor. Times are in seconds. */
+export const HER_ROOM = {
+  light: 0.85,
+  corridorLight: 0.13,
+  ceiling: 1.08,
+  /* She mentions the button this long after the stairs have opened. */
+  buttonAfter: 7,
+  buttonReach: 1.1,
+  firstLineAfter: 2.2,
+  lastLineAfter: 14,
+  /* So nobody walks back out by accident. */
+  liftOpensAfterLine: 2,
+  plugReach: 1.05,
+  /* The beanbag and the cat. */
+  restReach: 0.85,
+  pauseAfterSitting: 2.5,
+  getsLouderAt: 37,
+  hintFor: 5,
+  laptopReach: 1.3,
+  pullTime: 17.5,
+  pushTime: 2.2,
+  wiggleEvery: 1.3,
+  dipFor: 0.8,
+  deepestDip: 0.6,
+  /* How long there is nothing at all, not even a hint. */
+  darkFor: 6,
+  /* The program of 2019 needs this long to start, and this is how much light there is then. */
+  startTime: 3.4,
+  lightLeft: 0.26,
+  /* The next question can be asked before the last answer has been read completely. */
+  asksEarly: 2,
+  liftOpensAnyway: 45,
+  turnSpeed: 3,
+  /* Whoever sits down looks at her first, and then wherever they like. */
+  turnsFor: 1.4,
+  /* On the way out, counted from the moment the doors begin to shut. */
+  doorsFrom: 0.8,
+  doorsUntil: 5.4,
+  countsAt: 3,
+  lastWordsAt: 6.8,
+  overAt: 11,
+  question413: 413,
 };
 
 export const OFF = {

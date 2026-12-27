@@ -12,17 +12,21 @@ import { hangOnWall, isFreeSpot, wallSpots } from "./wallSpots";
 
 export const isCanteen = (floor: number): boolean => floor === CANTEEN_FLOOR;
 
-export function furnishCanteen(game: Game, { rooms }: GeneratedLevel) {
-  const servers = rooms.find(({ theme }) => theme === "servers")!;
-  const stack = middleOfStack(servers);
-  game.props.push({ kind: "serverStack", ...stack, angle: 0 });
+/* Before anything else, because it takes up most of its room. */
+export function putUpStack(game: Game, generated: GeneratedLevel) {
+  game.props.push({ kind: "serverStack", ...middleOfStack(generated), angle: 0 });
+}
+
+export function furnishCanteen(game: Game, generated: GeneratedLevel) {
+  const { rooms } = generated;
+  const stack = middleOfStack(generated);
   for (const room of rooms.filter(({ theme }) => theme === "copyRoom")) placeCopier(game, room);
   fillBellies(game);
   layCables(game, stack);
 }
 
-function middleOfStack(room: Room): Point {
-  const { x, y, width, height } = stackIn(room);
+function middleOfStack({ rooms }: GeneratedLevel): Point {
+  const { x, y, width, height } = stackIn(rooms.find(({ theme }) => theme === "servers")!);
   return { x: x + width / 2, y: y + height / 2 };
 }
 

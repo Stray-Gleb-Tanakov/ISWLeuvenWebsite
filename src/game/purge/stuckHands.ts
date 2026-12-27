@@ -124,9 +124,14 @@ const shapes: OwnShape[] = ARMS.flatMap((arm, index): OwnShape[] => {
 
 /* ---------- the picture ---------- */
 
-class HandsPicture {
-  readonly colors = new Uint8Array(COLUMNS * ROWS * 3);
+export interface Hands {
+  colors: Uint8Array;
   /* How frozen the player has to be before it's white there, or NOTHING where there is no hand. */
+  whiteFrom: Float32Array;
+}
+
+class HandsMaker implements Hands {
+  readonly colors = new Uint8Array(COLUMNS * ROWS * 3);
   readonly whiteFrom = new Float32Array(COLUMNS * ROWS).fill(NOTHING);
   private nextRow = 0;
 
@@ -134,8 +139,7 @@ class HandsPicture {
     return this.nextRow >= ROWS;
   }
 
-  work(milliseconds: number) {
-    const until = performance.now() + milliseconds;
+  workUntil(until: number) {
     while (!this.isDone && performance.now() < until) this.makeRow(this.nextRow++);
   }
 
@@ -178,12 +182,34 @@ class HandsPicture {
   }
 }
 
-let picture: HandsPicture | null = null;
+let picture: Hands | null = null;
+let maker: HandsMaker | null = null;
 
-/* Call this every frame while there is still time. */
-export function prepareHands(milliseconds: number) {
-  picture ??= new HandsPicture();
-  picture.work(milliseconds);
+export const hasHands = (): boolean => picture !== null;
+
+export function keepHands(hands: Hands) {
+  picture = hands;
+}
+
+/* All of it at once, for the other thread. */
+export function takeHands(): Hands {
+  const { colors, whiteFrom } = makeAll();
+  return { colors, whiteFrom };
+}
+
+function makeAll(): HandsMaker {
+  const all = new HandsMaker();
+  all.workUntil(Infinity);
+  return all;
+}
+
+/* Works on it until this moment, and returns true once it's done. */
+export function makeHands(until: number): boolean {
+  if (picture) return true;
+  maker ??= new HandsMaker();
+  maker.workUntil(until);
+  if (maker.isDone) picture = maker;
+  return maker.isDone;
 }
 
 interface StuckState {
@@ -195,7 +221,7 @@ interface StuckState {
 }
 
 export function drawStuckHands(screen: Screen, { frozen, pull, time, brightness }: StuckState) {
-  prepareHands(Infinity);
+  makeHands(Infinity);
   const { colors, whiteFrom } = picture!;
   /* They only come off a bit, and then the ice wants them back. */
   const shakeX = Math.round(Math.sin(time * 41) * pull * 1.6);

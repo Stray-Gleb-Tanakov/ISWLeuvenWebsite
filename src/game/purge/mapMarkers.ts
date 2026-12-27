@@ -165,7 +165,9 @@ function markHouses(game: Game, mark: Mark) {
 
 /* The lift, and everything that hangs next to it or in the wings of the first floor. */
 function markWalls(game: Game, mark: Mark) {
-  const { exit, props, liftPowered } = game;
+  const { exit, props, liftPowered, wayUp } = game;
+  const below = wayUp?.below;
+  const wayOut = wayUp ? "stairs" : "lift";
   for (const prop of props) {
     if (prop.kind === "lever" && isSeen(game, prop)) mark(prop, "L", GOLD, "lever");
     if (prop.kind === "punchClock" && isSeen(game, prop)) mark(prop, "c", MINT, "punch clock");
@@ -182,8 +184,9 @@ function markWalls(game: Game, mark: Mark) {
   if (suitLocker && isSeen(game, suitLocker)) mark(suitLocker, "s", liftPowered ? GOLD : GREY, "work clothes");
   if (isSeen(game, exit)) {
     const place = { x: exit.x + 0.5, y: exit.y + 0.5 };
-    mark(place, "◆", liftPowered ? GOLD : GREY, liftPowered ? "lift" : "lift, no power");
+    mark(place, "◆", liftPowered ? GOLD : GREY, liftPowered ? wayOut : "lift, no power");
   }
+  if (below && !game.special && isSeen(game, below)) mark(below, "◆", GREY, "lift, down");
 }
 
 function markDangers(game: Game, mark: Mark) {

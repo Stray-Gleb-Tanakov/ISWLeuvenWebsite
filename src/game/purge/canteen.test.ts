@@ -135,7 +135,7 @@ describe("the Lunch Break", () => {
     hold(game, { use: true }, 0.4);
     expect(game.status).toBe("dead");
     expect(game.killer).toContain("delicious");
-    expect(game.bodyFall?.isEaten).toBe(true);
+    expect(game.bodyFall?.eatenBy).toBe(robot.id);
   });
 
   it("doesn't like the taste of anybody in easy mode", () => {
@@ -216,14 +216,13 @@ describe("the Lunch Break", () => {
     };
     const forearm = arm.model().parts.filter(isOfLength(0.3)).at(-1)!;
     const wrist = forearm.at.map((from, axis) => from + forearm.axes[2][axis] * forearm.size[2]);
-    /* Past the throat, in the middle, and between the upper and the lower teeth. */
+    /* Past the throat, in the middle, and between the upper and the lower blades. */
     expect(wrist[1]).toBeLessThan(LUNCH.mouthAt);
     expect(Math.abs(wrist[0])).toBeLessThan(0.05);
-    const tips = kneelingLunchModel(game, wreck)
-      .parts.filter(({ shape, size }) => shape === "tube" && size[1] < 0.002)
-      .map(({ at, axes, size }) => at[2] + axes[2][2] * size[2]);
-    expect(wrist[2]).toBeGreaterThan(Math.min(...tips));
-    expect(wrist[2]).toBeLessThan(Math.max(...tips));
+    const rollers = kneelingLunchModel(game, wreck).parts.filter(({ shape }) => shape === "tube");
+    const [upper, lower] = rollers.map(({ at }) => at[2]);
+    expect(wrist[2]).toBeGreaterThan(lower);
+    expect(wrist[2]).toBeLessThan(upper);
 
     /* And it comes out again with something in the hand. */
     const before = arm.model().parts.length;

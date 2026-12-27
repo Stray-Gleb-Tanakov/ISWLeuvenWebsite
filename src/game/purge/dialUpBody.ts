@@ -2,7 +2,7 @@
    along. */
 
 import { BodyAlbum } from "./bodyAlbum";
-import { across, ballAround, between, darker, minus, normalize, plus, type ColorAt } from "./bodyParts";
+import { across, ballAround, between, darker, minus, plus, type ColorAt } from "./bodyParts";
 import { UNDYED } from "./bodyPictureView";
 import { pictureSize, type BodyShape } from "./bodyPictures";
 import {
@@ -23,10 +23,10 @@ import {
   dialUpStance,
   longBonesOf,
   type DialUpPoseId,
-  type LongArm,
   type LongBones,
   type LongLimb,
 } from "./dialUpPoses";
+import { longHand, type HandLook } from "./longHands";
 import type { Vector } from "./model";
 import type { Color } from "./screen";
 
@@ -47,6 +47,8 @@ const skinColor: ColorAt = (x, y, z) => {
   const mark = Math.sin(x * 240 + y * 190 + Math.sin(z * 17) * 2.4) * Math.sin(z * 21 + x * 13);
   return mark > 0.6 ? PULLED : darker(SKIN, 0.92 + mark * 0.1);
 };
+
+const HANDS: HandLook = { skinColor, nail: NAIL, size: 1, long: 1 };
 
 const skinShape = (distance: Distance, points: Vector[], margin: number, thick: number): BodyShape => ({
   distance,
@@ -121,43 +123,6 @@ function bareLimb({ start, joint, end }: LongLimb, radii: number[], knob: number
     0.012,
   );
   return skinShape(shape, [start, joint, end], 0.05, 0.036);
-}
-
-/* Four fingers with one joint too many, and a thumb that is as long as they are. */
-function handOf({ joint, end, wrist }: LongArm, side: 1 | -1, spread: number, curl: number): BodyShape {
-  const arm = normalize(minus(end, joint));
-  const [sin, cos] = [Math.sin(wrist), Math.cos(wrist)];
-  const way: Vector = [arm[0], arm[1] * cos - arm[2] * sin, arm[2] * cos + arm[1] * sin];
-  /* Fingers bend towards what's in front of it. */
-  const bends: Vector = [0, -way[2], way[1]];
-  const palm = plus(end, way, 0.062);
-  const pieces: Distance[] = [limb(end, palm, 0.0165, 0.0255), limb(across(palm, -0.014), across(palm, 0.014), 0.017)];
-  const tips: Vector[] = [];
-  const finger = (root: Vector, sideways: number, length: number, turn: number) => {
-    let from = root;
-    let angle = turn;
-    [0.4, 0.34, 0.3].forEach((share, joints) => {
-      angle += curl * (0.35 + joints * 0.4);
-      const direction = plus(plus([0, 0, 0], way, Math.cos(angle)), bends, Math.sin(angle));
-      const to = plus(from, across(direction, sideways), length * share);
-      pieces.push(limb(from, to, 0.0082 - joints * 0.0014, 0.0068 - joints * 0.0014));
-      if (joints > 0) pieces.push(egg(from, [0.0084, 0.0084, 0.0084]));
-      from = to;
-    });
-    tips.push(from);
-  };
-  [-1.5, -0.5, 0.5, 1.5].forEach((place) => {
-    const length = 0.172 - Math.abs(place + 0.4) * 0.018;
-    finger(plus(across(palm, place * 0.0125), way, 0.012), place * spread * 0.16, length, 0);
-  });
-  finger(across(plus(end, way, 0.026), -side * 0.02), -side * (0.42 + spread * 0.3), 0.13, 0.3);
-  return {
-    ...skinShape(together(pieces, 0.0042), [end, ...tips], 0.03, 0.026),
-    colorAt: (x, y, z) => {
-      const toTip = Math.min(...tips.map((spot) => Math.hypot(x - spot[0], y - spot[1], z - spot[2])));
-      return toTip < 0.017 ? NAIL : darker(skinColor(x, y, z), 0.7 + Math.min(0.3, toTip * 3));
-    },
-  };
 }
 
 /* No shoe fits any more. */
@@ -278,7 +243,7 @@ function shapesOf(id: DialUpPoseId): BodyShape[] {
     trousersOf(bones),
     ...arms.map((arm) => bareLimb(arm, [0.026, 0.0215, 0.0145], 0.0245)),
     ...legs.map((leg) => bareLimb(leg, [0.036, 0.029, 0.0185], 0.034)),
-    ...arms.map((arm, index) => handOf(arm, isLeft(index), spread, curl)),
+    ...arms.map((arm, index) => longHand({ ...arm, side: isLeft(index), spread, curl }, HANDS)),
     ...legs.map((leg, index) => footOf(leg, isLeft(index))),
     ...headOf(bones),
     ...lineOf(bones),

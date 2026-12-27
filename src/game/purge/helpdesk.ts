@@ -8,6 +8,7 @@ import { HELPDESK, HELPDESK_FLOOR, ON_HOLD } from "./helpdeskConfig";
 import { surfaceAt } from "./level";
 import { isPickedUp } from "./pickUp";
 import { createRobot, dropItem } from "./spawn";
+import { haveAllStopped } from "./peace";
 import type { Call, CallState, Game, Helpdesk, Point, Prop, Robot } from "./types";
 import { giveUpTurn, isForgiven, isYourTurn, updateYourTurn } from "./yourTurn";
 
@@ -166,6 +167,7 @@ const CALM: CallState[] = ["sitting", "listening", "returning"];
 
 /* Somebody has cut the line, or done something just as bad. */
 export function cutLine(game: Game, side: Side) {
+  if (haveAllStopped(game)) return;
   const helpdesk = game.helpdesk;
   if (!helpdesk) return;
   helpdesk.angryUntil = game.time + HELPDESK.staysAngryFor;
@@ -249,6 +251,7 @@ export function pullTicket(game: Game) {
 }
 
 export function buttonInReach(game: Game): Prop | null {
+  if (haveAllStopped(game)) return null;
   const { helpdesk, time } = game;
   if (!helpdesk || time < helpdesk.pressedAt + HELPDESK.buttonPause) return null;
   return inReach(game, "nextButton");

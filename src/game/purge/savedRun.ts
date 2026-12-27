@@ -2,23 +2,18 @@
    floors behind them, because they have to walk back up through those. The next floor itself isn't in it.
    Whoever carries on later simply arrives there again. */
 
-import { FLOOR_COUNT, SPECIAL_FLOORS } from "./config";
+import { FLOOR_COUNT } from "./config";
 import { createGame } from "./game";
 import { createRandom } from "./geometry";
+import { nextPlaceDown, type Place } from "./nextPlace";
 import type { Yesterday } from "./recording";
 import { goToNextPlace } from "./specialFloors";
-import type { Game, SpecialFloor } from "./types";
+import type { Game } from "./types";
 import { updateOldSave } from "./oldSaves";
-import { climbOn } from "./wayUp";
+import { climbOn, goesBelow } from "./wayUp";
 
 /* Change this number when an old save can't be used any more. */
 const SAVE_VERSION = 1;
-
-/* The floor the player is on their way to. */
-export interface Place {
-  floor: number;
-  special: SpecialFloor | null;
-}
 
 /* These belong to the floor the player leaves, or are kept somewhere else. */
 const STAYS_BEHIND: (keyof Game)[] = [
@@ -48,6 +43,8 @@ const STAYS_BEHIND: (keyof Game)[] = [
   "heap",
   "vault",
   "morning",
+  "herRoom",
+  "busRide",
   "passage",
   "dressing",
   "hiding",
@@ -59,13 +56,9 @@ const STAYS_BEHIND: (keyof Game)[] = [
 
 /* ---------- where to ---------- */
 
-function nextPlaceDown({ floor, special }: Game): Place {
-  const specials = SPECIAL_FLOORS[floor] ?? [];
-  const next = specials[special ? specials.indexOf(special) + 1 : 0];
-  return next ? { floor, special: next } : { floor: floor + 1, special: null };
-}
-
-function nextPlaceUp({ floor, special }: Game): Place {
+function nextPlaceUp(game: Game): Place {
+  const { floor, special } = game;
+  if (goesBelow(game)) return { floor, special: "herRoom" };
   if (floor === FLOOR_COUNT - 1 && !special) return { floor, special: "meeting" };
   if (floor === 0) return { floor, special: "morning" };
   return { floor: floor - 1, special: null };

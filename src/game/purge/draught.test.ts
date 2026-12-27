@@ -75,7 +75,7 @@ describe("the draught", () => {
 
   it("is only there on the way down", () => {
     const game = createGame(3, 1);
-    game.wayUp = { startedAt: 0, dog: null, hasBadge: false, risen: 0 };
+    game.wayUp = { startedAt: 0, dog: null, hasBadge: false };
     standAt(game, liftOf(game));
     expect(game.draught).toBe(0);
     const first = createGame(3);

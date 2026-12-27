@@ -4,6 +4,7 @@ import { playArchiveSound } from "./archiveSounds";
 import { CENTRED, playNoise, playTone, softer, type SoundPosition } from "./audio";
 import { playDayShiftSound } from "./dayShiftSounds";
 import { angleTo, distanceBetween } from "./geometry";
+import { playBusSound } from "./busSounds";
 import { playCanteenSound } from "./canteenSounds";
 import { playHidingSound } from "./hidingSounds";
 import { playIceSound } from "./iceSounds";
@@ -28,6 +29,7 @@ import { playStoreySound } from "./storeySounds";
 import { playClubSound } from "./clubSounds";
 import { playWeaponSound } from "./weaponSounds";
 import { playHelpdeskSound } from "./helpdeskSounds";
+import { playHerRoomSound } from "./herRoomSounds";
 import { playRootSound } from "./rootSounds";
 import { playNexusSound } from "./nexusSounds";
 import { playWinterSound } from "./winterSounds";
@@ -49,6 +51,8 @@ export function playEventSounds(game: Game) {
     playHelpdeskSound(event, place);
     playRootSound(event, place);
     playNexusSound(event, place);
+    if (game.herRoom) playHerRoomSound(event);
+    playBusSound(event, (source) => (game.busRide ? CENTRED : farPositionOf(game, source, BUS.hearingRange)));
     playWeaponSound(event, place);
     playStoreySound(event, place);
     playWallSound(event, place);
@@ -183,16 +187,6 @@ function playEventSound(game: Game, event: GameEvent) {
       return playTone({ from: 233, duration: 1.6, volume: 0.09, wave: "triangle", delay: 0.4 });
     case "climbs":
       return playClimbing();
-    case "wreckRises":
-      playTone({ from: 70, to: 330, duration: 1.2, wave: "sawtooth", ...softer(position, 0.2) });
-      return playNoise({
-        from: 400,
-        to: 1500,
-        duration: 1.1,
-        filter: "bandpass",
-        sharpness: 5,
-        ...softer(position, 0.6),
-      });
     case "badgeFound":
       /* The sound the Intern made when it talked, but slower. */
       playTone({ from: 880, to: 1180, duration: 0.3, volume: 0.08, wave: "triangle" });
@@ -559,7 +553,7 @@ function playClimbing() {
 }
 
 /* The last chord. It isn't finished when she lies, and it is when she doesn't. */
-const LAST_CHORDS: Record<Ending, number[]> = {
+const LAST_CHORDS: Partial<Record<Ending, number[]>> = {
   home: [0, 7, 14, 17],
   stayed: [0, 7, 12, 16],
   early: [0, 7, 16, 21],
@@ -567,7 +561,7 @@ const LAST_CHORDS: Record<Ending, number[]> = {
 };
 
 function playEnding(ending: Ending) {
-  LAST_CHORDS[ending].forEach((note, index) => {
+  LAST_CHORDS[ending]?.forEach((note, index) => {
     const from = 174.6 * 2 ** (note / 12);
     const pan = index * 0.3 - 0.45;
     playTone({ from, duration: 6.5, volume: 0.1, wave: "triangle", delay: 1.6 + index * 0.35, pan });

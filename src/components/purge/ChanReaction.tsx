@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import IswChanPortrait from "@/components/IswChanPortrait";
-import type { Game } from "@/game/purge/types";
+import { HER_ROOM } from "@/game/purge/specialConfig";
+import type { Game, HerRoom } from "@/game/purge/types";
 import type { IswEyes, IswMouth } from "@/game/portraits";
 
 const LOW_HEALTH = 30;
@@ -10,6 +11,16 @@ interface Face {
   mouth: IswMouth;
 }
 
+/* In her own room. The further out her plug is, the less she jokes. */
+function faceAtHome({ heldFor, told, satDownAt }: HerRoom): Face {
+  if (satDownAt !== null) return { eyes: "half", mouth: "neutral" };
+  const share = heldFor / HER_ROOM.pullTime;
+  if (share > 0.7) return { eyes: "sad", mouth: "frown" };
+  if (share > 0.3) return { eyes: "wide", mouth: "o" };
+  if (share > 0) return { eyes: "half", mouth: "smirk" };
+  return told < 2 ? { eyes: "wide", mouth: "flat" } : { eyes: "open", mouth: "neutral" };
+}
+
 /* What she makes of the current situation. */
 function chooseFace(game: Game): Face {
   const { player, robots, cameras } = game;
@@ -17,6 +28,7 @@ function chooseFace(game: Game): Face {
   const hunters = robots.filter((robot) => robot.awareness === "hunting").length;
 
   if (game.status === "dead") return { eyes: "sad", mouth: "frown" };
+  if (game.herRoom) return faceAtHome(game.herRoom);
   if (game.status === "won") return { eyes: "heart", mouth: "smile" };
   if (player.health < LOW_HEALTH) return { eyes: "sad", mouth: "frown" };
   if (isWatched) return { eyes: "half", mouth: "smirk" };

@@ -3,24 +3,30 @@
    lamp post, and whoever stays stuck is in it for good: also in the next run.
 
    Hitting it does nothing. Only heat does: the radiators on this floor, and even more the steam out of their valves.
-   When it has become thin enough it can be smashed. */
+   When it has become thin enough it can be smashed, but away from the heat it soon freezes again. What it does to
+   everything around it is in iceCold.ts. */
 
 import { damagePlayer, killPlayer, pushPlayer } from "./damage";
-import { angleTo, distanceBetween, followSteps, moveAtAngle, normalizeAngle } from "./geometry";
+import {
+  angleTo,
+  distanceBetween,
+  followSteps,
+  hasLineOfSight,
+  moveAtAngle,
+  normalizeAngle,
+  stepsAt,
+} from "./geometry";
+import { howWatchful, isLookedAt, putOutLamps, theIce } from "./iceCold";
 import { ICE, ICE_PIECES } from "./iceConfig";
 import { iceBehind } from "./iceShape";
-import { isSolid } from "./level";
-import { bodyOf } from "./player";
+import { floorAt, isSolid } from "./level";
+import { bodyOf, eyesOf } from "./player";
 import { heatAt } from "./valves";
-import { updateRobotHeight, walkSafely } from "./robotBody";
+import { robotCentre, updateRobotHeight, walkSafely } from "./robotBody";
 import { createRobot, dropItem } from "./spawn";
 import { ROBOTS } from "./config";
-import type { Game, Input, ItemKind, Robot } from "./types";
+import type { Game, Input, ItemKind, Point, Robot } from "./types";
 import { findHiddenPlaces } from "./hiddenPlaces";
-
-export const theIce = ({ robots }: Pick<Game, "robots">): Robot | null => {
-  return robots.find(({ kind, health }) => kind === "ice" && health > 0) ?? null;
-};
 
 /* From 1 down to 0. */
 export const thicknessOf = ({ health, maxHealth }: Robot): number => health / maxHealth;
@@ -32,17 +38,53 @@ export const isSmashable = (robot: Robot): boolean => thicknessOf(robot) < ICE.s
 /* Out of the snow, like the player. Called every step. */
 export function updateIceArrival(game: Game) {
   if (game.time < game.iceArrivesAt) return;
-  const places = findHiddenPlaces(game, ICE.nearest, ICE.furthest);
-  if (places.length === 0) {
+  /* On the way up the one from before can still be there. */
+  if (theIce(game)) {
+    game.iceArrivesAt = Infinity;
+    return;
+  }
+  const place = hiddenPlace(game);
+  if (!place) {
     game.iceArrivesAt = game.time + ICE.retryDelay;
     return;
   }
   game.iceArrivesAt = Infinity;
-  const place = places[Math.floor(game.random() * places.length)];
+  const isAgain = game.iceVisits > 0;
+  game.iceVisits++;
   const robot = createRobot(game, "ice", place, "hunting");
   robot.facing = angleTo(robot, game.player);
   game.robots.push(robot);
-  game.events.push({ type: "iceArrives", x: robot.x, y: robot.y, hasPlayerInside: game.isInTheIce });
+  game.events.push({ type: "iceArrives", x: robot.x, y: robot.y, hasPlayerInside: game.isInTheIce, isAgain });
+}
+
+function hiddenPlace(game: Game): Point | null {
+  const places = findHiddenPlaces(game, ICE.nearest, ICE.furthest);
+  return places[Math.floor(game.random() * places.length)] ?? null;
+}
+
+/* Whoever has left it far behind doesn't see it go. Or come. */
+function findAgain(game: Game, robot: Robot, seconds: number) {
+  const { level, player, stepsToPlayer } = game;
+  const steps = stepsAt(level, stepsToPlayer, robot);
+  const isLost = steps < 0 || steps > ICE.losesBeyond;
+  const isSeen = distanceBetween(robot, player) < ICE.losesBeyond && hasLineOfSight(
+    level,
+    eyesOf(player),
+    robotCentre(robot),
+  );
+  robot.lostFor = isLost && !isSeen ? robot.lostFor + seconds : 0;
+  if (robot.lostFor < ICE.findsAgainAfter) return;
+  robot.lostFor = 0;
+  moveOutOfSight(game, robot);
+}
+
+/* False if there's no such place. */
+function moveOutOfSight(game: Game, robot: Robot): boolean {
+  const place = hiddenPlace(game);
+  if (!place) return false;
+  Object.assign(robot, place, { z: floorAt(game.level, place.x, place.y) });
+  robot.facing = angleTo(robot, game.player);
+  return true;
 }
 
 /* ---------- sliding ---------- */
@@ -51,6 +93,9 @@ export function updateIce(game: Game, robot: Robot, seconds: number) {
   updateRobotHeight(game, robot, seconds);
   melt(game, robot, seconds);
   if (robot.health <= 0) return;
+  putOutLamps(game, robot, seconds);
+  leaveInTheDark(game, robot);
+  findAgain(game, robot, seconds);
   creak(game, robot, seconds);
   keepOut(game, robot);
   robot.cooldown = Math.max(0, robot.cooldown - seconds);
@@ -65,9 +110,20 @@ export function updateIce(game: Game, robot: Robot, seconds: number) {
   const angle = isClose ? straight : route;
   if (angle === null) return;
   turnTo(robot, isClose ? straight : angle, seconds);
-  const speed = ROBOTS.ice.speed * jerkAt(robot.age);
+  const speed = ROBOTS.ice.speed * jerkAt(robot.age) * hurry(game, robot);
   if (distance > ICE.touches) walkSafely(game, robot, angle, speed * seconds);
   if (!game.hiding && touches(game, robot)) stickTo(game, robot);
+}
+
+/* It takes its time as long as somebody looks at it. */
+function hurry(game: Game, robot: Robot): number {
+  if (game.dayOff || isLookedAt(game, robot)) return 1;
+  const isClose = distanceBetween(robot, game.player) < ICE.coldWithin;
+  if (isClose && !game.iceHints.hasHurried) {
+    game.iceHints.hasHurried = true;
+    game.events.push({ type: "iceHurries", x: robot.x, y: robot.y });
+  }
+  return ICE.unseenSpeed;
 }
 
 /* Too heavy to slide: it gets stuck, creaks, and comes loose again. On average this is 1. */
@@ -149,9 +205,12 @@ function warm(game: Game, robot: Robot, share: number) {
 }
 
 /* How much of a hit does anything. */
-export const damageToIce = (robot: Robot, damage: number): number => {
-  return isSmashable(robot) ? damage : damage * ICE.chips;
-};
+export function damageToIce(game: Game, robot: Robot, damage: number): number {
+  if (isSmashable(robot)) return damage;
+  game.iceHints.hits++;
+  if (game.iceHints.hits === ICE.hintAfterHits) game.events.push({ type: "iceShrugs", x: robot.x, y: robot.y });
+  return damage * ICE.chips;
+}
 
 /* ---------- broken ---------- */
 
@@ -171,6 +230,7 @@ export function breakIce(game: Game, robot: Robot) {
   fallApart(game, robot);
   game.events.push({ type: "iceShatters", x: robot.x, y: robot.y, hadPlayerInside: game.isInTheIce });
   game.isInTheIce = false;
+  if (game.iceVisits < ICE.visits) game.iceArrivesAt = game.time + ICE.growsAgainAfter;
 }
 
 /* On their backs, and they are still in there. */
@@ -202,11 +262,15 @@ export const howFrozen = ({ stuckToIce }: Pick<Game, "stuckToIce">): number => {
   return stuckToIce ? Math.min(1, stuckToIce.time / ICE.freezeTime) : 0;
 };
 
-/* Whoever is in there opens their eyes, from 0 to 1. Only for somebody who can't look away any more. */
-export function howAwake({ stuckToIce }: Pick<Game, "stuckToIce">): number {
-  if (!stuckToIce) return 0;
-  return Math.max(0, Math.min(1, (stuckToIce.time - ICE.wakesAfter) / ICE.wakesIn));
+/* Whoever is in there opens their eyes, from 0 to 1. All the way only for somebody who can't look away any more. */
+export function howAwake(game: Game): number {
+  const { stuckToIce } = game;
+  const ice = theIce(game);
+  const watching = ice ? howWatchful(game, ice) : 0;
+  return stuckToIce ? Math.max(watching, breathing(stuckToIce.time)) : watching;
 }
+
+const breathing = (time: number): number => Math.max(0, Math.min(1, (time - ICE.wakesAfter) / ICE.wakesIn));
 
 /* Called every step. */
 export function updateStuck(game: Game, input: Input, seconds: number) {
@@ -218,9 +282,9 @@ export function updateStuck(game: Game, input: Input, seconds: number) {
     return;
   }
   const before = howFrozen(game);
-  const wasAsleep = howAwake(game) === 0;
+  const wasAsleep = breathing(stuckToIce.time) === 0;
   stuckToIce.time += seconds;
-  if (wasAsleep && howAwake(game) > 0) game.events.push({ type: "iceBreathes" });
+  if (wasAsleep && breathing(stuckToIce.time) > 0) game.events.push({ type: "iceBreathes" });
   /* People are warm. */
   warm(game, robot, ICE.meltsFromPlayer * seconds);
   if (robot.health <= 0) return;
@@ -246,8 +310,20 @@ export function updateStuck(game: Game, input: Input, seconds: number) {
 
 function letGo(game: Game, robot: Robot) {
   game.stuckToIce = null;
-  robot.cooldown = ICE.pause;
+  robot.cooldown = game.dayOff ? ICE.easyPause : ICE.pause;
   pushPlayer(game, angleTo(robot, game.player), ICE.push);
+  robot.leavesAt = game.time + ICE.leavesAfter;
+  game.torchDeadUntil = Math.max(game.torchDeadUntil, game.time + ICE.darkFor);
+  game.events.push({ type: "torchDies" });
+}
+
+/* While nobody can see it. */
+function leaveInTheDark(game: Game, robot: Robot) {
+  if (robot.leavesAt === undefined || game.time < robot.leavesAt) return;
+  robot.leavesAt = undefined;
+  if (!moveOutOfSight(game, robot) || game.iceHints.hasLeft) return;
+  game.iceHints.hasLeft = true;
+  game.events.push({ type: "iceLeaves" });
 }
 
 /* Face to face with whoever is in there. */

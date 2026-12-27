@@ -7,7 +7,7 @@ import type { DayOff, Game, Robot, RobotKind } from "./types";
 /* The story needs these. All they lose is some of their health. */
 export const NEEDED_ROBOTS: RobotKind[] = ["nexus", "off", "roof", "heap", "echo"];
 /* These can stay at home. */
-const TOO_SCARY: RobotKind[] = ["night", "ice", "dialup", "crawler"];
+const TOO_SCARY: RobotKind[] = ["night", "dialup", "crawler"];
 const ONE_IN = 7;
 export const BOSS_HEALTH = 0.4;
 const DAMAGE = 0.35;
@@ -45,8 +45,9 @@ export const dayOffGreeting = ({ everybodyDies }: DayOffChoice) =>
 
 /* Which ones stay depends on their number, so it's the same ones every time somebody looks. */
 function hasToWork({ kind, id, belly }: Robot): boolean {
-  /* Without the fuse in there nobody gets any further. */
-  if (NEEDED_ROBOTS.includes(kind) || belly === "fuse") return true;
+  /* Without the fuse in there nobody gets any further. And everybody should meet the ICE once: it lets go of
+     people who have the day off. */
+  if (NEEDED_ROBOTS.includes(kind) || kind === "ice" || belly === "fuse") return true;
   return !TOO_SCARY.includes(kind) && id % ONE_IN === 0;
 }
 

@@ -127,7 +127,7 @@ function collapse(game: Game, brokenAt: number) {
 
 /* ---------- the fall ---------- */
 
-function startFall(game: Game) {
+export function startFall(game: Game) {
   const { player, level } = game;
   const shaft = game.shaft!;
   Object.assign(shaft, { phase: "falling", time: 0, speed: -player.speedZ, nextRobotAt: 5 });

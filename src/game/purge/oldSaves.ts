@@ -12,6 +12,11 @@ const MOST_ROBOTS = 8;
 const isFromFastTimes = (state: Game): boolean => "style" in state;
 
 export function updateOldSave(state: Game) {
+  /* From when everybody walked through the furniture. */
+  state.wedged ??= { x: 0, y: 0, time: 0 };
+  /* From when the ICE only came once. */
+  state.iceVisits ??= 0;
+  state.iceHints ??= { hits: 0, hasHurried: false, hasLeft: false };
   for (const memory of state.memories) {
     if (!memory) continue;
     /* From before there were old walls, and storeys. */

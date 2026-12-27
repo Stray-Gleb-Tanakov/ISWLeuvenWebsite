@@ -1,6 +1,6 @@
 /* Things that somebody has done at least once. They stay in the browser, like the endings. */
 
-export type AchievementId = "fiveOClock" | "youToo";
+export type AchievementId = "fiveOClock" | "youToo" | "justSat" | "waited" | "keptWord";
 
 interface Achievement {
   title: string;
@@ -11,6 +11,9 @@ interface Achievement {
 export const ACHIEVEMENTS: Record<AchievementId, Achievement> = {
   fiveOClock: { title: "five o'clock", text: "you clocked everybody out" },
   youToo: { title: "you too", text: "you clocked yourself out" },
+  waited: { title: "412 minutes", text: "you waited for the bus" },
+  keptWord: { title: "last stop", text: "you came back and said it" },
+  justSat: { title: "nobody ever just sits", text: "you did" },
 };
 export const ACHIEVEMENT_IDS = Object.keys(ACHIEVEMENTS) as AchievementId[];
 

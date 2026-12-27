@@ -99,7 +99,7 @@ export function damageRobot(
   let damage = baseDamage * heapMultiplier;
   if (isBackstab) damage *= FROM_BEHIND;
   if (robot.kind === "lunch") damage = throughArmour(robot, source, damage);
-  if (robot.kind === "ice") damage = damageToIce(robot, damage);
+  if (robot.kind === "ice") damage = damageToIce(game, robot, damage);
   if (robot.kind === "plow") damage = damageToPlow(robot, damage);
   if (robot.kind === "onhold") hurtOnHold(game, robot, method);
   if (robot.kind === "root") {

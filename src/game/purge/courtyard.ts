@@ -148,7 +148,7 @@ export function createCourtyard(seed: number): Courtyard {
     { kind: "swing", ...PLAYGROUND },
     { kind: "heater", ...heater },
     ...poles.map((pole): Prop => ({ kind: "pole", ...pole })),
-    ...placeBirches(level, places, random),
+    ...placeBirches(level, places, poles, random),
   ];
   const points = { start: START, corner: CORNER, playground: PLAYGROUND, kiosk };
   return { level, houses, ...points, props };
@@ -237,14 +237,15 @@ function streetLamps(): Point[] {
   });
 }
 
-function placeBirches(level: Level, places: Point[], random: () => number): Prop[] {
+function placeBirches(level: Level, places: Point[], poles: Point[], random: () => number): Prop[] {
   const birches: Prop[] = [];
   for (let attempt = 0; attempt < MOST_ATTEMPTS && birches.length < BIRCHES; attempt++) {
     const x = BIRCH_MARGIN + Math.floor(random() * (YARD_WIDTH - BIRCH_MARGIN * 2)) + 0.5;
     const y = BIRCH_MARGIN + Math.floor(random() * (YARD_HEIGHT - BIRCH_MARGIN * 2)) + 0.5;
     const isInTheWay = [...places, ...birches].some((place) => distanceBetween(place, { x, y }) < 4.5);
+    const isInPole = poles.some((pole) => distanceBetween(pole, { x, y }) < 1.5);
     const isOnSnow = level.surfaces[tileIndex(level, x, y)] === "snow";
-    if (!isInTheWay && isOnSnow) birches.push({ kind: "birch", x, y });
+    if (!isInTheWay && !isInPole && isOnSnow) birches.push({ kind: "birch", x, y });
   }
   return birches;
 }

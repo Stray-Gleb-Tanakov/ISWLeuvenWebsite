@@ -5,7 +5,7 @@ import { NEXUS_FLOOR } from "./config";
 import { createGame } from "./game";
 import { createIntern } from "./intern";
 import { DOORBELL, HOME } from "./morning";
-import { STORIES, storyOf, type Story } from "./novella";
+import { SLIDESHOWS, storyOf, type Story } from "./novella";
 import { MORNING } from "./specialConfig";
 import { enterSpecialFloor } from "./specialFloors";
 import { decideAboutNexus, hold, press, switchOffNexus } from "./testRoom";
@@ -67,6 +67,7 @@ it.each(WAYS)("spares him: $spares, intern: $intern, read before: $found, end: $
   expect(storyOf(game, way.found)).toBe(way.story);
 });
 
-it("there is a way to every story", () => {
-  expect(new Set(WAYS.map(({ story }) => story))).toEqual(new Set(STORIES));
+/* The sixth ending has none, see herRoom.test.ts. */
+it("there is a way to every slideshow", () => {
+  expect(new Set(WAYS.map(({ story }) => story))).toEqual(new Set(SLIDESHOWS));
 });

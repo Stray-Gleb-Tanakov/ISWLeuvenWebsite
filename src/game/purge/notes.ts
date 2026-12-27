@@ -13,6 +13,7 @@ import {
 import { floorAt, isSolid, surfaceAt } from "./level";
 import { eyesOf } from "./player";
 import type { Game, GameEvent, Point, Prop } from "./types";
+import { isFreeSpot } from "./wallSpots";
 
 export type LessonId = "blade" | "sneak" | "guns" | "run" | "jump" | "light" | "doors";
 
@@ -194,6 +195,10 @@ const CHAIR_PLACES = [
   { distance: 1.4, turn: -0.8 },
 ];
 
+/* Nothing else may be closer than this. */
+const BOARD_ROOM = 0.9;
+const CHAIR_ROOM = 0.5;
+
 /* Close to where the player comes in, with the chairs still around it. Nobody sat right in front. */
 export function placeWhiteboard(game: Game) {
   if (game.notes.board.length === 0) return;
@@ -205,7 +210,7 @@ export function placeWhiteboard(game: Game) {
     const x = place.x + Math.cos(towardsPlayer + turn) * distance;
     const y = place.y + Math.sin(towardsPlayer + turn) * distance;
     const isFree = !isSolid(game.level, x, y) && surfaceAt(game.level, x, y) === "ground";
-    if (isFree) game.props.push({ kind: "chair", x, y });
+    if (isFree && isFreeSpot(game, { x, y }, CHAIR_ROOM)) game.props.push({ kind: "chair", x, y });
   }
 }
 
@@ -219,7 +224,8 @@ function findPlaceForBoard(game: Game): Point | null {
       if (isSolid(level, x, y) || surfaceAt(level, x, y) !== "ground") continue;
       if (distance < 3 || distance > 6 || !wallBeside(level, place)) continue;
       const middle = { ...place, z: floorAt(level, x, y) + 0.7 };
-      if (hasLineOfSight(level, eyesOf(player), middle)) places.push(place);
+      const isInView = hasLineOfSight(level, eyesOf(player), middle);
+      if (isInView && isFreeSpot(game, place, BOARD_ROOM)) places.push(place);
     }
   }
   if (places.length === 0) return null;

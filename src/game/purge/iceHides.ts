@@ -2,7 +2,8 @@
 
 import type { Camera } from "./camera";
 import { castRay } from "./geometry";
-import { theIce, thicknessOf } from "./iceWall";
+import { theIce } from "./iceCold";
+import { thicknessOf } from "./iceWall";
 import { ROWS } from "./screen";
 import type { Game } from "./types";
 

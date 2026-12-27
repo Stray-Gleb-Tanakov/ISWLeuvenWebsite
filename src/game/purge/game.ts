@@ -4,6 +4,8 @@
    createGame() starts a run and updateGame() moves it on. Nothing here draws or makes a sound:
    everything that happens is added to game.events for the screen to show. */
 
+import { keepCompanionsApart } from "./companions";
+import { updateLampsBehind } from "./lampsBehind";
 import {
   NEXUS,
   TURN,
@@ -68,6 +70,7 @@ import {
   pickUpNearbyItems,
 } from "./player";
 import { separateRobots, updateRobot } from "./robots";
+import { keepOutOfRobots, keepOutOfThings } from "./makingRoom";
 import { canInterruptStory, createStory, interruptStory } from "./quietFloor";
 import { recordPlayer, type Yesterday } from "./recording";
 import { updateCameras } from "./securityCameras";
@@ -97,6 +100,7 @@ import { canPutOnSuit, needsSuit, putOnSuit, refuseLift, updateDressing } from "
 import { updateVents } from "./vents";
 import type {
   ChanMood,
+  Ending,
   Game,
   HeldButtons,
   Input,
@@ -107,6 +111,30 @@ import type {
 } from "./types";
 import { canGuessNumber, canPullSword, guessNumber, pullSword } from "./vault";
 import { goUp, startWayUp, updateWayUp } from "./wayUp";
+import {
+  askHelper,
+  isAtLiftBelow,
+  isHerRoomOver,
+  isHoldingPlug,
+  leaveHerRoom,
+  pressButtonBelow,
+  questionNow,
+} from "./herRoom";
+import { canKeepWord, keepWord, rememberBus } from "./busMemories";
+import {
+  canGetOff,
+  canGreetHim,
+  canPressStop,
+  getOff,
+  greetHim,
+  isOnSeat,
+  seatInReach,
+  standUp,
+  takeSeat,
+} from "./busRide";
+import { canGetIn, getIn, keepOutOfBus } from "./busStop";
+import { answerVoice, pressStop } from "./busTalk";
+import { canPetCat, canSitDown, getUp, isSitting, petCat, sitDown } from "./herRoomRest";
 import { updateHands } from "./handling";
 import { createRope } from "./rope";
 import { updateShots } from "./shots";
@@ -146,7 +174,7 @@ export const NO_INPUT: Input = {
   crouch: false,
 };
 
-const LIFT_REACH = 0.6;
+const LIFT_REACH = 0.9;
 const LIFT_HEAL = 35;
 const ROUTE_UPDATE_INTERVAL = 0.2;
 
@@ -237,6 +265,8 @@ export function createGame(
     wrapped: null,
     stuckToIce: null,
     iceArrivesAt: Infinity,
+    iceVisits: 0,
+    iceHints: { hits: 0, hasHurried: false, hasLeft: false },
     isInTheIce: false,
     ride: null,
     riderHintAt: null,
@@ -254,6 +284,11 @@ export function createGame(
     heap: null,
     vault: null,
     morning: null,
+    herRoom: null,
+    busRide: null,
+    busDueAt: null,
+    takesBus: false,
+    busAnswers: null,
     wayUp: null,
     memories: [],
     story: createStory([]),
@@ -269,6 +304,7 @@ export function createGame(
     hitStreak: 0,
     killer: null,
     bodyFall: null,
+    wedged: { x: 0, y: 0, time: 0 },
     sparedNexus: false,
     ending: null,
     knowsHerName: knowsHerName && !isNewHere,
@@ -304,12 +340,15 @@ export function updateGame(game: Game, playerInput: Input, seconds: number) {
   updateMetalDoors(game, seconds);
   const storey = storeyOf(game.level, game.player);
   movePlayer(game, input, seconds);
+  if (!isOnSeat(game)) keepOutOfThings(game, input, seconds);
+  keepOutOfBus(game);
   noticeStorey(game, storey);
   updateHiding(game, input, seconds);
   updateGrab(game, input, seconds);
   updateWrapped(game, input, seconds);
   updateStuck(game, input, seconds);
   if (!isStillPlaying(game)) return;
+  if (game.busRide && playerInput.choice !== undefined) answerVoice(game, playerInput.choice);
   handleButtons(game, input, seconds);
   game.heldButtons = {
     attack: input.attack,
@@ -337,8 +376,11 @@ export function updateGame(game: Game, playerInput: Input, seconds: number) {
   updateSpecialFloor(game, seconds);
   updateDraught(game);
   updateWayUp(game);
+  updateLampsBehind(game);
+  rememberBus(game);
   updateDog(game, seconds);
-  if (game.special === "morning" && updateMorning(game)) finishGame(game);
+  if (game.special === "morning" && updateMorning(game)) finishGame(game, game.morning!.choice!);
+  if (isHerRoomOver(game)) finishGame(game, "unplugged");
   if (!isStillPlaying(game)) return;
   if (game.time > game.nightShiftArrivesAt) spawnNightShift(game);
 
@@ -361,6 +403,8 @@ export function updateGame(game: Game, playerInput: Input, seconds: number) {
   }
   game.robots = game.robots.filter((robot) => robot.health > 0);
   separateRobots(game);
+  keepOutOfRobots(game);
+  keepCompanionsApart(game);
   updateCameras(game, seconds);
   updateVents(game, seconds);
   updatePhones(game, seconds);
@@ -375,6 +419,7 @@ export function updateGame(game: Game, playerInput: Input, seconds: number) {
   const canLeave = game.liftPowered && !isOnFoot;
   if (!canLeave || !isAtLift(game)) return;
   if (needsSuit(game)) refuseLift(game);
+  else if (game.herRoom) leaveHerRoom(game);
   else leaveThrough(game, wayOut(game));
 }
 
@@ -399,6 +444,14 @@ function allowedInput(game: Game, input: Input): Input {
     return { ...NO_INPUT, turn, look, use, run, forward };
   }
   if (game.pulledFor > 0) return { ...NO_INPUT, turn: input.turn, look: input.look, use: input.use };
+  if (game.herRoom && game.herRoom.leavesAt !== null) return NO_INPUT;
+  if (isSitting(game) || isOnSeat(game)) {
+    const { turn, look, use, forward, sideways } = input;
+    /* Whoever wants to walk gets up first. */
+    return { ...NO_INPUT, turn, look, use: use || forward !== 0 || sideways !== 0, crouch: !isOnSeat(game) };
+  }
+  /* On their knees in front of it. */
+  if (isHoldingPlug(game)) return { ...NO_INPUT, use: input.use, crouch: true };
   const isLeaving = game.morning !== null && game.morning.choice !== null;
   if (isLeaving) return { ...NO_INPUT, turn: input.turn, look: input.look };
   if (isPeaceful(game)) {
@@ -466,6 +519,14 @@ function handleButtons(game: Game, input: Input, seconds: number) {
     else if (canGoHome(game)) goHome(game);
     else if (canGoBack(game)) goBack(game);
     else if (canInterruptStory(game)) interruptStory(game);
+    else if (isAtLiftBelow(game)) pressButtonBelow(game);
+    else if (questionNow(game)) askHelper(game);
+    else if (canKeepWord(game)) keepWord(game);
+    else if (canGetIn(game)) getIn(game);
+    else if (game.busRide) useInBus(game);
+    else if (isSitting(game)) getUp(game);
+    else if (canSitDown(game)) sitDown(game);
+    else if (canPetCat(game)) petCat(game);
     else if (isAtGenerator(game)) pullCord(game);
     else if (canPutOnSuit(game)) putOnSuit(game);
     else if (phone) answerPhone(game, phone);
@@ -489,6 +550,15 @@ function handleButtons(game: Game, input: Input, seconds: number) {
   const isHolding = input.use && areHandsFree;
   if (lunchInReach(game)) updateReaching(game, isHolding, seconds);
   else updatePulling(game, isHolding, seconds);
+}
+
+function useInBus(game: Game) {
+  const seat = seatInReach(game);
+  if (isOnSeat(game)) standUp(game);
+  else if (canGetOff(game)) getOff(game);
+  else if (canPressStop(game)) pressStop(game);
+  else if (canGreetHim(game)) greetHim(game);
+  else if (seat) takeSeat(game, seat);
 }
 
 /* Returns false if there is nothing to use there. */
@@ -531,8 +601,7 @@ function decideAboutNexus(game: Game, nexus: Robot, wantsToSpare: boolean) {
   startWayUp(game, nexus, spared);
 }
 
-function finishGame(game: Game) {
-  const ending = game.morning!.choice!;
+function finishGame(game: Game, ending: Ending) {
   game.status = "won";
   game.ending = ending;
   game.events.push({ type: "won", ending });

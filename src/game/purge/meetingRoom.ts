@@ -23,9 +23,9 @@ const LAST_MEETING = [
   "any questions? (one. can we come)",
 ];
 const LEFT_BEHIND: { kind: ItemKind; x: number; y: number }[] = [
-  { kind: "heal", x: 11.5, y: 8.8 },
-  { kind: "heal", x: 13.5, y: 8.8 },
+  { kind: "heal", x: 11.3, y: 9.4 },
   { kind: "heal", x: 12.5, y: 9.4 },
+  { kind: "heal", x: 13.7, y: 9.4 },
   { kind: "battery", x: 7.5, y: 6.5 },
   { kind: "staples", x: 17.5, y: 8.5 },
   { kind: "toner", x: 6.5, y: 8.5 },

@@ -115,7 +115,7 @@ describe("on the floor", () => {
     expect(game.robots).toHaveLength(0);
   });
 
-  it("is standing again when the player comes back up, unless the battery is gone", () => {
+  it("stays down when the player comes back up", () => {
     const game = createGame(3);
     const [first, second] = dayShiftOf(game);
     for (const robot of [first, second]) damageRobot(game, robot, 999, "blade", game.player);
@@ -123,11 +123,11 @@ describe("on the floor", () => {
     game.wrecks[0].isStill = true;
     rememberFloor(game);
     game.time += 900;
-    game.wayUp = { startedAt: 0, dog: null, hasBadge: false, risen: 0 };
+    game.wayUp = { startedAt: 0, dog: null, hasBadge: false };
     climbTo(game, 0);
     hold(game, {}, 0.1);
-    expect(dayShiftOf(game)).toHaveLength(1);
-    expect(game.wrecks.filter(({ kind }) => kind === "dayshift")).toHaveLength(1);
+    expect(dayShiftOf(game)).toHaveLength(0);
+    expect(game.wrecks.filter(({ kind }) => kind === "dayshift")).toHaveLength(2);
   });
 });
 

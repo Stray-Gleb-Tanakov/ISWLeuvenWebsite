@@ -44,7 +44,7 @@ export function isPlaceFound(game: Game, id: SnowPlace["id"]): boolean {
 /* In the snow ISW-Chan can't see or hear anything until the generator runs. The courtyard isn't on any of
    her maps. */
 export function isOutOfReach({ special, snow }: Game): boolean {
-  if (special === "panelki") return true;
+  if (special === "panelki" || special === "bus") return true;
   return special === "snow" && snow!.poweredAt === null;
 }
 

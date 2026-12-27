@@ -55,7 +55,7 @@ export function createRobot(
     canBeOverclocked && game.random() < game.floor * OVERCLOCKED.chancePerFloor;
   let toughness = FIXED_HEALTH.includes(kind) ? 1 : healthMultiplier(game.floor);
   if (isOverclocked) toughness *= OVERCLOCKED.health;
-  const isEasier = NEEDED_ROBOTS.includes(kind) || kind === "lunch";
+  const isEasier = NEEDED_ROBOTS.includes(kind) || kind === "lunch" || kind === "ice";
   if (game.dayOff && isEasier) toughness *= BOSS_HEALTH;
   const health = Math.round(ROBOTS[kind].health * toughness);
   const size = isInHouse(game) ? HOUSE_SCALE : 1;

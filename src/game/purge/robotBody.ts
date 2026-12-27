@@ -5,6 +5,7 @@ import { applyGravity, moveAtAngle, moveWithCollision, type BodySize } from "./g
 import { waitsForDoor } from "./lessons";
 import { ceilingAt, floorAt, isVoid } from "./level";
 import { isFreeFalling, matchHeight } from "./shaft";
+import { wayAround } from "./solidThings";
 import { changeStorey, isHole } from "./storeys";
 import type { Game, Point3, Robot } from "./types";
 
@@ -35,7 +36,8 @@ export function moveRobot(game: Game, robot: Robot, angle: number, distance: num
 const LOOK_AHEAD = 0.5;
 
 /* Like moveRobot, but stops at the edge of the void. */
-export function walkSafely(game: Game, robot: Robot, angle: number, distance: number): boolean {
+export function walkSafely(game: Game, robot: Robot, wanted: number, distance: number): boolean {
+  const angle = isFlying(robot) ? wanted : wayAround(game, robot, wanted);
   const aheadX = robot.x + Math.cos(angle) * LOOK_AHEAD;
   const aheadY = robot.y + Math.sin(angle) * LOOK_AHEAD;
   const canFly = isFlying(robot) || isFreeFalling(game);

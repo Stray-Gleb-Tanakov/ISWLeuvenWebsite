@@ -15,10 +15,6 @@ const CONDITIONS: Record<string, (facts: NovellaFacts) => boolean> = {
   "there was a boy": ({ intern }) => intern !== "never met",
   "the dog is alive": ({ sparedNexus }) => sparedNexus,
   "the dog is dead": ({ sparedNexus }) => !sparedNexus,
-  "it's the first day": ({ day }) => day === 1,
-  "it's the second day": ({ day }) => day === 2,
-  "it's the third day": ({ day }) => day === 3,
-  "it's later than that": ({ day }) => day > 3,
 };
 
 export function readScript(script: string, facts: NovellaFacts): NovellaScene[] {

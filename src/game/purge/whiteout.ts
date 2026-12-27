@@ -15,7 +15,9 @@ const clampShare = (value: number) => Math.max(0, Math.min(1, value));
 
 /* From 0, nothing special, to 1. */
 export function whiteoutOf(game: Game): number {
-  const { special, player, exit, time, floorStartedAt, panelki } = game;
+  const { special, player, exit, time, floorStartedAt, panelki, snow } = game;
+  /* Seen from the bus. */
+  if (snow?.storm !== undefined) return snow.storm;
   if (special === "snow") {
     const past = player.x - exit.x - STARTS_AFTER;
     return clampShare(past / (ENDS_AFTER - STARTS_AFTER - 1));

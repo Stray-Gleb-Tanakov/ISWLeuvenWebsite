@@ -26,7 +26,8 @@ const RUN_KEY = "purge_run";
 const CLOSED_KEY = "purge_closed";
 const DIARY_KEY = "purge_diary";
 const ICE_KEY = "purge_ice";
-const ENDINGS: Ending[] = ["home", "stayed", "early", "alone"];
+const BUS_KEY = "purge_bus";
+const ENDINGS: Ending[] = ["home", "stayed", "early", "alone", "unplugged"];
 export const MOUSE_SPEED = { min: 0.3, max: 3, step: 0.1 };
 
 export interface BestRun {
@@ -96,8 +97,10 @@ const depthOf = ({ floor, isGoingUp, won }: BestRun): number => {
 
 /* Returns true if nobody has ever been further on this computer. */
 export function saveIfBest(game: Game): boolean {
-  const { floor, wayUp, status, time } = game;
-  const run: BestRun = { floor, isGoingUp: wayUp !== null, won: status === "won", seconds: time };
+  const { floor, wayUp, status, ending, time } = game;
+  /* Down there nobody gets any closer to home. */
+  const won = status === "won" && ending !== "unplugged";
+  const run: BestRun = { floor, isGoingUp: wayUp !== null, won, seconds: time };
   const best = loadBestRun();
   const isFurther = !best || depthOf(run) > depthOf(best);
   const isFaster = best !== null && run.won && best.won && run.seconds < best.seconds;
@@ -168,6 +171,19 @@ export function saveDiary(game: Game) {
 }
 
 export const loadDiary = (): string | null => read(DIARY_KEY);
+
+/* ---------- the bus ---------- */
+
+/* When it comes, like Date.now(). See busTimes.ts. */
+export function loadBusTime(): number | null {
+  const saved = Number(read(BUS_KEY) ?? NaN);
+  return Number.isFinite(saved) ? saved : null;
+}
+
+export function saveBusTime(dueAt: number | null) {
+  if (dueAt === null) remove(BUS_KEY);
+  else write(BUS_KEY, String(dueAt));
+}
 
 /* ---------- all endings the player has found ---------- */
 

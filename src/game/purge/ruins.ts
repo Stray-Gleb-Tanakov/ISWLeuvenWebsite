@@ -1,6 +1,7 @@
 /* Makes the first floor as old as it is: one half of it is frozen, most of the lamps are dead, pipes run under the
    ceiling, and nobody has picked anything up. Only what it looks like. The rooms come from levelGenerator.ts. */
 
+import { isTaken, reachOf } from "./elbowRoom";
 import { createRandom, distanceBetween, shuffle, wallBeside } from "./geometry";
 import {
   isSolid,
@@ -185,6 +186,8 @@ const LITTER: Litter[] = [
 ];
 const TILES_PER_PIECE = 13;
 const ATTEMPTS = 12;
+const LITTER_APART = 1.4;
+const TO_WALL = 0.26;
 
 export function litter(place: Place): Prop[] {
   const { room, random } = place;
@@ -198,6 +201,11 @@ export function litter(place: Place): Prop[] {
   return added;
 }
 
+function isOpenAround(level: Level, x: number, y: number): boolean {
+  const steps = [-1, 0, 1];
+  return steps.every((stepX) => steps.every((stepY) => !isSolid(level, x + stepX, y + stepY)));
+}
+
 function findSpot(place: Place, piece: Litter, added: Prop[]): Prop | null {
   const { level, old, room, start, exit, random, props } = place;
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
@@ -208,17 +216,24 @@ function findSpot(place: Place, piece: Litter, added: Prop[]): Prop | null {
     const isCold = old.frost[tileIndex(level, x, y)] > 0.35;
     const isWrongWeather = piece.needs !== undefined && isCold !== (piece.needs === "frost");
     const wall = wallBeside(level, spot);
-    const isWrongPlace = piece.isAgainstWall === true && wall === null;
-    const isTaken = [...props, ...added].some((other) => distanceBetween(other, spot) < 1.4);
+    const isLeaning = piece.isAgainstWall === true;
+    /* Something this big needs the tiles around it too. */
+    const isStuck = reachOf(piece.kind) > 0.5 && !isOpenAround(level, x, y);
+    const isWrongPlace = isLeaning ? wall === null : isStuck;
+    const others = [...props, ...added];
+    const isCrowded = others.some((other) => distanceBetween(other, spot) < LITTER_APART);
+    const isInside = isTaken(others, spot, reachOf(piece.kind));
     const lift = { x: exit.x + 0.5, y: exit.y + 0.5 };
     const isInTheWay = distanceBetween(start, spot) < 2.5 || distanceBetween(lift, spot) < 2;
-    if (!isFree || isWrongWeather || isWrongPlace || isTaken || isInTheWay) continue;
+    if (!isFree || isWrongWeather || isWrongPlace || isCrowded || isInside || isInTheWay) continue;
 
-    const toWall = piece.isAgainstWall && wall ? wall : { x: 0, y: 0 };
-    const beside = () => (random() - 0.5) * 0.3;
+    const toWall = isLeaning && wall ? wall : { x: 0, y: 0 };
+    /* Along the wall it can be anywhere, but not in it. */
+    const beside = (isTowardsWall: boolean) => (random() - 0.5) * (isTowardsWall ? 0.04 : 0.3);
     const index = tileIndex(level, x, y);
     const above = piece.hangs === undefined ? 0 : level.ceilings[index] - level.floors[index] - piece.hangs;
-    return { kind: piece.kind, x: spot.x + toWall.x * 0.26 + beside(), y: spot.y + toWall.y * 0.26 + beside(), above };
+    const lies = { x: spot.x + toWall.x * TO_WALL, y: spot.y + toWall.y * TO_WALL };
+    return { kind: piece.kind, x: lies.x + beside(toWall.x !== 0), y: lies.y + beside(toWall.y !== 0), above };
   }
   return null;
 }

@@ -27,6 +27,8 @@ export const HELPDESK = {
 
 /* On the way back up, see pickUp.ts. */
 export const PICK_UP = {
+  /* Seconds after the player has arrived. */
+  byHerselfAfter: 4,
   reach: 1.7,
   /* After the bell. */
   waitsFor: 2.6,

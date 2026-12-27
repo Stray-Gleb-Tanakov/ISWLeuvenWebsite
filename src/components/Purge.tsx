@@ -27,7 +27,9 @@ import {
   loadDiary,
   loadRun,
   loadYesterday,
+  loadBusTime,
   rememberFound,
+  saveBusTime,
   rememberIntro,
   rememberOpening,
   rememberIce,
@@ -49,9 +51,10 @@ import { isCanteen } from "@/game/purge/canteen";
 import { NEXUS_FLOOR, WEAPONS } from "@/game/purge/config";
 import { Controls } from "@/game/purge/controls";
 import { welcomeBack } from "@/game/purge/closedTab";
-import { DYING_TIME } from "@/game/purge/dying";
-import { prepareBodies } from "@/game/purge/bodiesReady";
+import { isOver } from "@/game/purge/dying";
+import { IN_THE_OPENING, prepareBodies } from "@/game/purge/bodiesReady";
 import { chooseUpgrade, createGame } from "@/game/purge/game";
+import { Pace } from "@/game/purge/hurrying";
 import { INTRO_SPEED, introInput, setUpIntroScene } from "@/game/purge/introScene";
 import { dayOffGreeting, takeDayOff, type DayOffChoice } from "@/game/purge/dayOff";
 import { isSecretWord, rememberTyping } from "@/game/purge/secretWord";
@@ -63,6 +66,7 @@ import {
   storiesAhead,
   storyOf,
   type NovellaFacts,
+  type Slideshow,
   type Story,
 } from "@/game/purge/novella";
 import { Opening } from "@/game/purge/opening";
@@ -76,6 +80,7 @@ import {
   CELL_WIDTH,
   COLUMNS,
   createFont,
+  FONT_FAMILY,
   printScreen,
   ROWS,
   Screen,
@@ -90,9 +95,11 @@ import { isMuted, setMuted, typing } from "@/lib/sfx";
 
 const WIDTH = COLUMNS * CELL_WIDTH;
 const HEIGHT = ROWS * CELL_HEIGHT;
-const FONT_FAMILY = "'JetBrains Mono', monospace";
 const HUD_INTERVAL = 100;
 const MAX_FRAME_SECONDS = 0.1;
+/* In milliseconds: how often the picture behind a menu is drawn, and how long a picture stays at least. */
+const STILL_INTERVAL = 250;
+const SHORTEST_FRAME = 9;
 /* Time to see what happened before the end screen covers it. */
 const ENDING_DELAY = 1500;
 const ANNOUNCEMENT_DURATION = 3000;
@@ -115,6 +122,7 @@ function createSession(): Session {
   const knowsHerName = loadFoundEndings().includes("glass");
   const game = createGame(seed, 0, mood, loadYesterday(), lastEnding, knowsHerName);
   game.isInTheIce = isInTheIce();
+  game.busDueAt = loadBusTime();
   const session = new Session(game, prefersCalm(), lastEnding);
   const shortcut = findShortcut(window.location);
   if (shortcut) takeShortcut(session.game, shortcut);
@@ -125,7 +133,10 @@ function createSession(): Session {
 function loadSession(): Session | null {
   const save = loadRun();
   const game = save && carryOn(save, loadYesterday());
-  return game ? new Session(game, prefersCalm()) : null;
+  if (!game) return null;
+  /* It comes when it comes, whatever was saved back then. */
+  game.busDueAt = loadBusTime();
+  return new Session(game, prefersCalm());
 }
 
 /* The room behind the text of the intro. */
@@ -156,7 +167,7 @@ const Purge = ({ onExit }: PurgeProps) => {
   const [announcement, setAnnouncement] = useState<Announcement | null>(null);
   const [isNewBest, setIsNewBest] = useState(false);
   /* The slideshow, and which one the player has just seen all of. */
-  const [novella, setNovella] = useState<{ story: Story; facts: NovellaFacts } | null>(null);
+  const [novella, setNovella] = useState<{ story: Slideshow; facts: NovellaFacts } | null>(null);
   const [seenStory, setSeenStory] = useState<Story | null>(null);
   const [mouseSpeed, setMouseSpeed] = useState(loadMouseSpeed);
   const [muted, setMutedState] = useState(isMuted);
@@ -204,7 +215,7 @@ const Purge = ({ onExit }: PurgeProps) => {
   }, [mouseSpeed]);
 
   /* The first monsters are photographed while the title is still on the screen. */
-  useEffect(() => prepareBodies(0), []);
+  useEffect(() => prepareBodies(0, hasSeenOpening() ? [] : IN_THE_OPENING), []);
 
   /* The game loop. */
   useEffect(() => {
@@ -217,6 +228,9 @@ const Purge = ({ onExit }: PurgeProps) => {
     let previousTime = performance.now();
     let hudUpdatedAt = 0;
     let endedAt: number | null = null;
+    /* When the last picture was drawn, and what for. */
+    const drawn = { at: 0, phase: phaseRef.current };
+    const pace = new Pace();
     void document.fonts.load(`bold 9px ${FONT_FAMILY}`).then(() => {
       font = createFont(FONT_FAMILY);
     });
@@ -226,12 +240,15 @@ const Purge = ({ onExit }: PurgeProps) => {
       const seconds = Math.min(MAX_FRAME_SECONDS, (time - previousTime) / 1000);
       previousTime = time;
       const controls = controlsRef.current!;
+      let hasMoved = false;
 
       if (phaseRef.current === "intro" && isCutRef.current) {
+        hasMoved = true;
         session.update(seconds * INTRO_SPEED, () => introInput(session.game));
       }
       const opening = openingRef.current?.show;
       if (opening) {
+        hasMoved = time - drawn.at > SHORTEST_FRAME;
         opening.advance(seconds);
         if (time - hudUpdatedAt > HUD_INTERVAL) {
           hudUpdatedAt = time;
@@ -245,6 +262,7 @@ const Purge = ({ onExit }: PurgeProps) => {
         const update = session.update(seconds, (stepSeconds) =>
           controls.readInput(session.game.player, stepSeconds),
         );
+        hasMoved = update.hasMoved;
         if (update.line) say(update.line);
         showAnnouncements(update.events, session.game.day);
         keepRun(session.game, update.events);
@@ -269,12 +287,15 @@ const Purge = ({ onExit }: PurgeProps) => {
         const hasWon = endedAt !== null && time - endedAt > ENDING_DELAY;
         /* Whoever dies falls over first, however slow the computer is. */
         const fall = session.game.bodyFall;
-        const hasFallen = fall !== null && fall.time >= DYING_TIME;
+        const hasFallen = fall !== null && isOver(fall);
         if (hasWon || hasFallen) {
           setIsNewBest(saveIfBest(session.game));
           saveYesterday(session.game);
           saveLastEnding(session.game);
-          setSeenStory(null);
+          /* This one has no slideshow, so there's nothing left to see. */
+          const isUnplugged = session.game.ending === "unplugged";
+          if (isUnplugged) rememberFound("unplugged");
+          setSeenStory(isUnplugged ? "unplugged" : null);
           const story = storyOf(session.game, loadFoundEndings());
           if (story) setNovella({ story, facts: novellaFacts(session.game) });
           goTo(story ? "novella" : "over");
@@ -282,6 +303,14 @@ const Purge = ({ onExit }: PurgeProps) => {
         }
       }
 
+      /* The slideshow covers everything, and it has a film of its own. */
+      if (phaseRef.current === "novella") return;
+      /* On a menu nothing moves, and during the game not as often as some screens want a new picture. */
+      const isNew = hasMoved || drawn.phase !== phaseRef.current || time - drawn.at > STILL_INTERVAL;
+      if (!isNew) return;
+      Object.assign(drawn, { at: time, phase: phaseRef.current });
+      const startedAt = performance.now();
+      session.effects.isHurried = pace.isHurried;
       if (opening && !opening.isAtTheTop) opening.draw(screen);
       else drawScene(screen, session.game, session.effects);
       if (phaseRef.current === "playing" && controls.isHeld("Tab")) {
@@ -289,6 +318,7 @@ const Purge = ({ onExit }: PurgeProps) => {
       }
       printScreen(screen, font, pixels);
       context.putImageData(image, 0, 0);
+      pace.add(performance.now() - startedAt);
     };
 
     frameRequest = requestAnimationFrame(drawFrame);
@@ -382,6 +412,7 @@ const Purge = ({ onExit }: PurgeProps) => {
       play();
     };
     if (hasSeenOpening() || findShortcut(window.location)) {
+      if (phase === "novella") arriveThrough(next.game, "dark");
       begin();
       return;
     }
@@ -391,6 +422,9 @@ const Purge = ({ onExit }: PurgeProps) => {
     void controlsRef.current?.captureMouse();
     playOpening(begin);
   };
+
+  const startRef = useRef(start);
+  startRef.current = start;
 
   const playOpening = (then: () => void) => {
     openingRef.current = { show: new Opening(prefersCalm()), then };
@@ -436,7 +470,9 @@ const Purge = ({ onExit }: PurgeProps) => {
         rememberFound(novella.story);
         setSeenStory(novella.story);
       }
-      goTo("over");
+      /* It's the same day again, so there's nothing to choose. */
+      if (novella?.story === "stayed" && hasFinished) startRef.current();
+      else goTo("over");
     },
     [goTo, novella],
   );
@@ -564,6 +600,7 @@ function keepRun(game: Game, events: GameEvent[]) {
     if (event.type === "playerFrozen") rememberIce(true);
     if (event.type === "iceShatters") rememberIce(false);
     if (event.type === "runSaved") saveRun(event.save);
+    if (event.type === "busClockSet") saveBusTime(event.dueAt);
     if (event.type !== "playerDied" && event.type !== "won") continue;
     forgetRun();
     saveDiary(game);

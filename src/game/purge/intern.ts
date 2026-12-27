@@ -2,6 +2,7 @@
    it follows them, copies what they do half a second later, and brings them things. It gives a bit of
    light. It can get hurt, and there is only one of it. */
 
+import { paceBehind, placeBeside, turnedTowards, wantsToFollow, wayToPlayer } from "./companions";
 import { CABLE, INTERN, PLAYER, WALK } from "./config";
 import { damageRobot } from "./damage";
 import {
@@ -15,6 +16,7 @@ import {
 import { floorAt, isSolid, isVoid, surfaceAt } from "./level";
 import { isPeaceful } from "./peace";
 import { isFreeFalling, placeBesideFaller } from "./shaft";
+import { wayAround } from "./solidThings";
 import type { Game, GameEvent, Intern, Item, Panelki, Point, Robot } from "./types";
 import { sendInternToLock } from "./vault";
 
@@ -151,10 +153,10 @@ function swing(game: Game, intern: Intern) {
 
 /* ---------- walking ---------- */
 
-function walkAlong(game: Game, intern: Intern, angle: number | null, seconds: number) {
+function walkAlong(game: Game, intern: Intern, angle: number | null, seconds: number, speed = INTERN.speed) {
   intern.isMoving = angle !== null;
   if (angle === null) return;
-  intern.angle = angle;
+  intern.angle = turnedTowards(intern.angle, angle, seconds);
   const x = intern.x + Math.cos(angle) * 0.4;
   const y = intern.y + Math.sin(angle) * 0.4;
   if (isVoid(game.level, x, y)) return;
@@ -162,7 +164,8 @@ function walkAlong(game: Game, intern: Intern, angle: number | null, seconds: nu
     waitAtRoad(game, intern);
     return;
   }
-  moveAtAngle(game.level, intern, angle, INTERN.speed * seconds, INTERN.body);
+  intern.walked = (intern.walked ?? 0) + speed * seconds;
+  moveAtAngle(game.level, intern, angle, speed * seconds, INTERN.body);
 }
 
 /* It isn't allowed to cross on its own. */
@@ -194,22 +197,22 @@ function followPlayer(game: Game, intern: Intern, seconds: number) {
     return;
   }
   const distance = distanceBetween(intern, player);
-  if (distance < INTERN.followDistance) {
+  if (!wantsToFollow(intern.isMoving, distance, INTERN.followDistance)) {
     intern.isMoving = false;
-    intern.angle = player.angle;
+    intern.angle = turnedTowards(intern.angle, player.angle, seconds);
     intern.lostFor = 0;
     return;
   }
-  const angle = followSteps(game.level, game.stepsToPlayer, intern, "closer");
-  walkAlong(game, intern, angle ?? angleTo(intern, player), seconds);
+  const pace = paceBehind(game, distance, INTERN.followDistance, INTERN.speed);
+  walkAlong(game, intern, wayToPlayer(game, intern), seconds, pace);
   intern.lostFor = distance > INTERN.lostDistance ? intern.lostFor + seconds : 0;
   if (intern.lostFor > INTERN.lostTime) catchUp(game, intern);
 }
 
 /* It knows the vents. */
 function catchUp(game: Game, intern: Intern) {
-  const { x, y, z } = game.lastSafePlace;
-  Object.assign(intern, { x, y, z, speedZ: 0, lostFor: 0 });
+  const place = placeBeside(game, game.lastSafePlace, INTERN.followDistance);
+  Object.assign(intern, { ...place, speedZ: 0, lostFor: 0 });
   speak(game, "found");
 }
 
@@ -246,7 +249,7 @@ function fetchItem(game: Game, intern: Intern, seconds: number) {
     return;
   }
   const angle = followSteps(game.level, steps, intern, "closer") ?? angleTo(intern, item);
-  walkAlong(game, intern, angle, seconds);
+  walkAlong(game, intern, wayAround(game, intern, angle), seconds);
 }
 
 /* Puts it down at the player's feet, who picks it up by standing there. */
@@ -310,9 +313,7 @@ export function bringInternAlong(game: Game) {
   const { intern, player } = game;
   if (!intern) return;
   Object.assign(intern, {
-    x: player.x,
-    y: player.y,
-    z: player.z,
+    ...placeBeside(game, player, INTERN.followDistance),
     speedZ: 0,
     lostFor: 0,
     fetching: null,

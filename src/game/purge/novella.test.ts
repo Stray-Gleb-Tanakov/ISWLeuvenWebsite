@@ -9,13 +9,16 @@ import { enterFloor } from "./floors";
 import { rememberEnding } from "./lastEnding";
 import {
   createNovella,
+  DAYS_IN_LATE_SHIFT,
+  FILM,
   HELPLINES,
   novellaFacts,
+  type NovellaFacts,
+  PICTURE_IDS,
   SCENE_IDS,
-  STORIES,
+  SLIDESHOWS,
   storiesAhead,
   storyOf,
-  type NovellaFacts,
 } from "./novella";
 import { readScript } from "./novellaScript";
 import { answerPhone } from "./phones";
@@ -39,11 +42,11 @@ describe("the novella", () => {
       for (const sparedNexus of [true, false]) {
         const scenes = [1, 2, 3, 4, 9].flatMap((day) => {
           const facts = { broken: 370, sparedNexus, intern, day };
-          return STORIES.flatMap((story) => createNovella(story, facts));
+          return SLIDESHOWS.flatMap((story) => createNovella(story, facts));
         });
         expect(new Set(scenes.map((scene) => scene.id))).toEqual(new Set(SCENE_IDS));
         for (const { id, lines } of scenes) {
-          expect(lines.length, id).toBeGreaterThan(0);
+          expect(lines.length > 0, id).toBe(id !== FILM);
           for (const { text } of lines) expect(text.length, text).toBeLessThanOrEqual(LONGEST_LINE);
         }
       }
@@ -111,7 +114,7 @@ describe("the novella", () => {
     expect(novellaFacts(game).intern).toBe("never met");
     game.hasMetIntern = true;
     expect(novellaFacts(game).intern).toBe("gone");
-    game.wayUp = { startedAt: 0, dog: null, hasBadge: true, risen: 0 };
+    game.wayUp = { startedAt: 0, dog: null, hasBadge: true };
     expect(novellaFacts(game).intern).toBe("badge");
     game.intern = createIntern(game, game.player);
     expect(novellaFacts(game).intern).toBe("alive");
@@ -167,7 +170,7 @@ describe("the novella", () => {
 
   it("has a prompt for every picture", () => {
     const prompts = readFileSync(resolve(__dirname, "../../../docs/novella-prompts.md"), "utf8");
-    for (const id of SCENE_IDS) expect(prompts).toContain(`### \`${id}\``);
+    for (const id of PICTURE_IDS) expect(prompts).toContain(`### \`${id}\``);
   });
 });
 
@@ -252,14 +255,20 @@ describe("the run after it", () => {
     expect(rememberEnding(game)).toEqual({ ending: "home", hadIntern: false });
   });
 
-  it("has a different late shift on the first three days, and another one after that", () => {
-    const texts = [1, 2, 3, 4].map((day) => {
-      const [scene] = createNovella("stayed", { ...FACTS, day });
-      expect(scene.lines.filter((line) => line.effect === "click")).toHaveLength(1);
-      return scene.lines.map((line) => line.text).join("\n");
+  it("has four different days in the late shift, and the player goes through all the floors in between", () => {
+    const scenes = createNovella("stayed", { ...FACTS, day: 1 });
+    const clock = "17-clock";
+    expect(scenes.map(({ id }) => id)).toEqual([clock, FILM, clock, FILM, clock, FILM, clock]);
+    const days = scenes.filter(({ id }) => id === clock);
+    expect(days).toHaveLength(DAYS_IN_LATE_SHIFT);
+    const texts = days.map(({ lines }) => {
+      expect(lines.filter((line) => line.effect === "click")).toHaveLength(1);
+      return lines.map((line) => line.text).join("\n");
     });
-    expect(new Set(texts).size).toBe(4);
+    expect(new Set(texts).size).toBe(DAYS_IN_LATE_SHIFT);
     for (const text of texts) expect(text).toContain("13:37");
+    /* Whoever does it again only gets the last of them. */
+    expect(createNovella("stayed", { ...FACTS, day: 5 })).toEqual(scenes.slice(-2));
   });
 
   it("only remembers endings, not deaths", () => {

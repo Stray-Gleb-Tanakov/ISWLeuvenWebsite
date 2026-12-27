@@ -143,7 +143,7 @@ function drawArm({ reach, walking, step, age, open, down }: LunchPose, side: 1 |
 /* ---------- the shredder ---------- */
 
 /* Steel discs next to each other, each with a few notches. */
-const bladePainter = (turnedBy: number): Painter => (face, across, down) => {
+export const bladePainter = (turnedBy: number): Painter => (face, across, down) => {
   if (face !== "side") return null;
   const disc = Math.floor(down * 27);
   if (disc % 2 === 1) return { color: DARK, brightness: 0.7 };
@@ -230,18 +230,18 @@ export interface ArmPose {
   age: number;
   /* What the hand has found, standing on its own foot. */
   holds: Part[];
+  /* Where the mouth is. */
+  mouth: { outside: Vector; inside: Vector };
 }
 
-/* In front of the teeth, in the middle between the upper and the lower ones, and all the way down. */
-const OUTSIDE: Vector = [0.05, 0.66, 0.42];
-const DEEP_INSIDE: Vector = [0, 0.1, 0.385];
 const FOREARM = 0.3;
 const FINGER_TIPS = [-0.022, 0, 0.022];
 
 /* The player's. It has the same place and looks the same way as the body it reaches into. */
-export function armInMouth({ playerAt, depth, age, holds }: ArmPose): Model {
+export function armInMouth({ playerAt, depth, age, holds, mouth }: ArmPose): Model {
+  const { outside, inside } = mouth;
   const [right, front] = playerAt;
-  const between = (index: 0 | 1 | 2) => OUTSIDE[index] + (DEEP_INSIDE[index] - OUTSIDE[index]) * depth;
+  const between = (index: 0 | 1 | 2) => outside[index] + (inside[index] - outside[index]) * depth;
   /* It can't see what it's doing in there. */
   const feel = depth > 0.7 ? Math.sin(age * 7) * 0.014 : 0;
   const wrist: Vector = [between(0) + feel, between(1), between(2) + feel * 0.5];

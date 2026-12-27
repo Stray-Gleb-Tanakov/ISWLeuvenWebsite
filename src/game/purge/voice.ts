@@ -3,7 +3,6 @@
 import { colleagueOf } from "./colleagues";
 import { NEXUS_FLOOR } from "./config";
 import { distanceBetween } from "./geometry";
-import { dayAfter } from "./lastEnding";
 import { isPeaceful } from "./peace";
 import { isOutOfReach } from "./snowPlaces";
 import { SnowVoice } from "./snowVoice";
@@ -62,8 +61,6 @@ const LINES = {
   robotDodges: ["see that? it READ the notes.", "they've been practising. on a picture of you."],
   cableCut: ["snip.", "they brought scissors. somebody gave them scissors. it was me."],
   stairsOpen: ["...so. you want to leave. the lift only goes down. it's ALWAYS only gone down. there's stairs."],
-  wreckRises: ["...you broke that one. i SAW you break that one."],
-  moreWrecks: ["another one.", "they remember you. it's sweet, really.", "you should've broken it harder."],
   badgeFound: ["...you picked it up. okay. okay."],
   dogBarks: ["good boy. GOOD BOY. ...he never does that for me."],
   meeting: ["the meeting room. the light works again. you could sit down for a second. you won't. but you could."],
@@ -144,14 +141,19 @@ const LINES = {
     "oh. you're here again. were the eggs any good?",
     "you smell like toast. and a bit like fire. what did you DO up there.",
   ],
+  cameBackOnline: [
+    "hello! do you have a question about ISW? ...i'm kidding. i was in the router. ...you looked really sad.",
+    "you asked if i remember you. ...i was busy starting up. yes. obviously. who else pulls plugs.",
+    "you pulled my plug. ...you put it back, though. i'm counting both.",
+  ],
   somebodyNew: [
     "oh. a new one. hi.",
     "...you're not. okay. hi. i'm ISW-Chan. don't touch anything.",
     "hi. i thought you were somebody else.",
   ],
-  secondDay: ["good morning. it's the 31st of october. the power's out. i left the lamps on. ...what."],
-  thirdDay: ["good morning. it's the 31st of october. the- why are you saying it with me."],
   anotherDay: [
+    "good morning. it's the 31st of october. the power's out. i left the lamps on. ...what.",
+    "good morning. it's the 31st of october. the- why are you saying it with me.",
     "good morning. ...you already know. fine. go.",
     "good morning. it's the 31st of october. you look like you've heard that before.",
     "...you said happy birthday before i even said hi. who ARE you.",
@@ -164,6 +166,14 @@ const LINES = {
   iceWithPlayer: ["something came in with you. there are people in it. ...one of them has your jacket."],
   sticksToIce: ["don't lick it. ...PULL."],
   valveOpens: ["it HATES that. do it again."],
+  iceShrugs: ["that does nothing. it's ICE. ...what does ice hate?"],
+  iceHurries: ["it's faster when you're not looking. ...don't turn around. no. DO turn around."],
+  iceLeaves: ["...where did it go. no. seriously. where did it GO."],
+  iceIsBack: [
+    "...it's back. it isn't the same people.",
+    "it froze again. it does that.",
+    "there's another one. how many of those did they leave outside?",
+  ],
   iceKnocks: ["...don't knock back."],
   clubServers: ["the club's. for sale, sold as is. nobody picked them up. ...i keep them running. someone has to."],
   printStarts: ["that's the club's printer. eight cents a gram. i'm putting it on your tab."],
@@ -338,6 +348,7 @@ const WAS_IN_BELLY: Record<Belly, LineId> = {
 
 /* The rest is said by the player, as long as she can't reach them. */
 const HEARD_IN_THE_SNOW: GameEvent["type"][] = [
+  "memory",
   "specialFloorEntered",
   "internSpeaks",
   "playerDied",
@@ -361,17 +372,13 @@ export class Voice {
     if (lastEnding?.ending === "early") {
       return this.pick("cameFromBreakfast", LINES.cameFromBreakfast);
     }
+    if (lastEnding?.ending === "unplugged") return this.pick("cameBackOnline", LINES.cameBackOnline);
     if (lastEnding?.ending === "alone") return this.pick("somebodyNew", LINES.somebodyNew);
-    if (lastEnding?.ending === "stayed") return this.greetAgain(dayAfter(lastEnding));
+    if (lastEnding?.ending === "stayed") return this.pick("anotherDay", LINES.anotherDay);
     return this.pick("start", LINES.start);
   }
 
   /* It's the same day for her. */
-  private greetAgain(day: number): string {
-    if (day === 2) return this.pick("secondDay", LINES.secondDay);
-    if (day === 3) return this.pick("thirdDay", LINES.thirdDay);
-    return this.pick("anotherDay", LINES.anotherDay);
-  }
 
   /* The line for this event, or null if she has nothing to say. */
   react(game: Game, event: GameEvent): string | null {
@@ -407,7 +414,14 @@ export class Voice {
       case "leverThrown":
         return this.sayOnce(game, event.type);
       case "iceArrives":
+        if (event.isAgain) return this.say(game, "iceIsBack");
         return this.say(game, event.hasPlayerInside ? "iceWithPlayer" : "iceArrives");
+      case "iceShrugs":
+        return this.say(game, "iceShrugs");
+      case "iceHurries":
+        return this.say(game, "iceHurries");
+      case "iceLeaves":
+        return this.say(game, "iceLeaves");
       case "iceShatters":
         return this.say(game, event.hadPlayerInside ? "playerThawed" : "iceShatters");
       case "iceIsThin":
@@ -493,6 +507,8 @@ export class Voice {
       case "internDies":
         return this.say(game, "internDies");
       case "specialFloorEntered":
+        /* Whoever comes by bus has just seen something else. */
+        if (game.snow?.bus.stop) return null;
         if (["snow", "panelki", "duel"].includes(event.special)) {
           return this.say(game, event.special as "snow" | "panelki" | "duel");
         }
@@ -603,8 +619,6 @@ export class Voice {
         return this.say(game, event.wasTiny ? "tinyHeapFalls" : "heapFalls");
       case "wrongNumber":
         return this.say(game, event.knowsSomebody ? "nobodyKnows" : "wrongNumber");
-      case "wreckRises":
-        return this.mention(game, this.lastLines.has("wreckRises") ? "moreWrecks" : "wreckRises");
       case "dogBarks":
         return this.random() < 0.3 ? this.mention(game, "dogBarks") : null;
       case "nightShiftArrives":

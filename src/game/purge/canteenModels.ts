@@ -1,4 +1,4 @@
-/* How everybody on the second floor holds themselves right now. What they look like is in modelsLunch.ts and
+/* How everybody on the second floor holds themselves right now. What they look like is in lunchModel.ts and
    modelsCanteen.ts. */
 
 import { LUNCH } from "./canteenConfig";
@@ -6,80 +6,84 @@ import { howFarTurned } from "./copies";
 import { distanceBetween } from "./geometry";
 import { floorAt } from "./level";
 import { howFarUpAgain, hungerOf, lunchInReach } from "./lunch";
+import { lunchBreak, mouthOfKneeling, type LunchLook } from "./lunchModel";
+import type { LunchPoseId } from "./lunchPoses";
 import type { Model } from "./model";
 import type { PlacedModel } from "./modelOf";
 import { paperPerson } from "./modelsCanteen";
-import { armInMouth, lunch, type LunchPose } from "./modelsLunch";
+import { armInMouth } from "./modelsLunch";
 import * as use from "./modelsUse";
+import { bladesAt, SWALLOW } from "./swallowing";
 import type { Belly, Game, Robot, Wreck } from "./types";
 
-/* How it holds itself while it's only walking around. */
-function wandering(robot: Robot): LunchPose {
-  const { age, walked, belly } = robot;
-  return {
-    age,
-    step: walked / LUNCH_STEP,
-    walking: 1,
-    open: 0.1 + Math.max(0, Math.sin(age * 0.7)) * 0.1,
-    reach: 0,
-    lean: 0.1,
-    sag: 0.6,
-    spin: age * 0.2,
-    isJammed: false,
-    glow: belly === "fuse" ? 1 : 0,
-    down: 0,
-  };
-}
-
-const LUNCH_STEP = 0.3;
+/* Tiles per step. */
+const STEP = 0.3;
 /* From here on it already lifts its hands. */
 const REACHES_FROM = 2.8;
+const BITES_PER_SECOND = 2.6;
 
-function lunchPose(game: Game, robot: Robot): LunchPose {
-  const { age, windup, mealTime, stunTime, awareness, isLookingInside } = robot;
-  const pose = wandering(robot);
-  const still = { ...pose, walking: 0 };
-  const risen = howFarUpAgain(game, robot);
-  if (risen < 1) return { ...still, down: 1 - risen, sag: 0.2, open: 0.3 };
-  if (game.grab?.robotId === robot.id) {
-    const open = Math.min(1, 0.7 + game.grab.time * 0.6);
-    return { ...still, open, reach: 1, lean: 0.26, sag: 0, spin: age * 2.6 };
-  }
-  if (stunTime > 0) return { ...still, open: 0.24, lean: -0.12, sag: 0.8, spin: 0, isJammed: true };
-  if (mealTime > 0) return { ...still, open: 0.3 + Math.sin(age * 9) * 0.22, lean: 0.55, sag: 1, spin: age * 2 };
-  if (awareness !== "hunting") return pose;
-  if (isLookingInside) return { ...still, open: 0.3 + Math.sin(age * 2) * 0.16, lean: 0.2, reach: 0.3, sag: 0 };
-  if (windup > 0) {
-    const share = 1 - windup / LUNCH.openTime;
-    const reach = 0.55 + share * 0.45;
-    return { ...pose, open: 0.45 + share * 0.55, reach, lean: 0.12 + share * 0.14, sag: 0, spin: age * 1.8 };
-  }
-  const near = Math.max(0, Math.min(1, (REACHES_FROM - distanceBetween(robot, game.player)) / 1.4));
-  const spin = age * (0.3 + near);
-  return { ...pose, open: 0.14 + near * 0.3, reach: near * 0.55, lean: 0.12, sag: 0.45 - near * 0.4, spin };
+type LunchNow = Omit<LunchLook, "glow">;
+
+const STANDS = { down: 0, tilt: 0 };
+
+/* Four pictures for two steps. Every step throws it from one side to the other. */
+function walkingLunch(robot: Robot, isClose: boolean): LunchNow {
+  const { age, walked } = robot;
+  const step = walked / STEP;
+  const pose = `${isClose ? "come" : "drag"}${Math.floor(step * 2) % 4}` as LunchPoseId;
+  const tilt = Math.sin(step * Math.PI) * 0.055 + Math.sin(age * 0.7) * 0.012;
+  return { pose, spin: age * (isClose ? 1.2 : 0.2), isJammed: false, balance: { down: 0, tilt } };
 }
 
-export const lunchModel = (game: Game, robot: Robot): Model => lunch(lunchPose(game, robot));
+function lunchNow(game: Game, robot: Robot): LunchNow {
+  const { age, windup, mealTime, stunTime, awareness, isLookingInside } = robot;
+  const calm = { isJammed: false, balance: STANDS };
+  const risen = howFarUpAgain(game, robot);
+  if (risen < 0.45) return { ...calm, pose: "kneeling", spin: 0 };
+  if (risen < 1) return { ...calm, pose: "sinking", spin: 0 };
+  const { bodyFall } = game;
+  if (bodyFall?.eatenBy === robot.id) {
+    const pose = bodyFall.time < SWALLOW.headBackAt ? "wide" : "feeding";
+    return { ...calm, pose, spin: bladesAt(bodyFall.time) };
+  }
+  if (game.grab?.robotId === robot.id) {
+    const tilt = Math.sin(age * 13) * 0.025;
+    return { pose: "wide", spin: age * 2.6, isJammed: false, balance: { down: 0, tilt } };
+  }
+  if (stunTime > 0) {
+    return { pose: "jammed", spin: 0, isJammed: true, balance: { down: 0, tilt: Math.sin(age * 31) * 0.02 } };
+  }
+  if (mealTime > 0) {
+    const isBiting = (age * BITES_PER_SECOND) % 1 < 0.5;
+    return { ...calm, pose: isBiting ? "biting" : "chewing", spin: age * 2 };
+  }
+  if (awareness !== "hunting") return walkingLunch(robot, false);
+  if (isLookingInside) return { ...calm, pose: "peeking", spin: age * 0.4 };
+  if (windup > 0) {
+    const share = 1 - windup / LUNCH.openTime;
+    return { ...calm, pose: share > 0.45 ? "wide" : "opening", spin: age * 1.8 };
+  }
+  return walkingLunch(robot, distanceBetween(robot, game.player) < REACHES_FROM);
+}
+
+export const lunchModel = (game: Game, robot: Robot): Model => {
+  return lunchBreak({ ...lunchNow(game, robot), glow: robot.belly === "fuse" ? 1 : 0 });
+};
 
 /* On its knees. The mouth stays open, so somebody can reach in. */
 export function kneelingLunchModel(game: Game, wreck: Wreck): Model {
-  const fed = wreck.fed!;
+  const { fellAt, belly } = wreck.fed!;
   const trying = hungerOf(game, wreck);
-  const falling = Math.min(1, (game.time - fed.fellAt) / 0.7);
-  const jerk = trying * Math.max(0, Math.sin(game.time * 3.1)) * Math.sin(game.time * 37);
-  return lunch({
-    age: game.time,
-    step: 0,
-    walking: 0,
-    open: 0.8 + jerk * 0.2 - trying * 0.25,
-    reach: 0.12 + Math.abs(jerk) * 0.3,
-    lean: 0.2,
-    sag: 0,
-    spin: trying > 0 ? game.time * trying * 1.5 : 0,
+  const isDown = game.time - fellAt > 0.35;
+  const isTrying = trying > 0 && Math.sin(game.time * 3.1) > 0.4 - trying * 0.5;
+  const kneeling = isTrying ? "hungry" : "kneeling";
+  return lunchBreak({
+    pose: isDown ? kneeling : "sinking",
+    spin: game.time * trying * 1.5,
     isJammed: trying === 0,
     /* The light leaves together with the hand. */
-    glow: fed.belly === "fuse" && shareDone(game, wreck) < HAS_IT_AT ? 1 : 0,
-    down: falling * falling,
+    glow: belly === "fuse" && shareDone(game, wreck) < HAS_IT_AT ? 1 : 0,
+    balance: { down: 0, tilt: isTrying ? Math.sin(game.time * 37) * trying * 0.02 : 0 },
   });
 }
 
@@ -125,6 +129,12 @@ export function placeArm(game: Game): PlacedModel | null {
   const front = away.x * Math.cos(facing) + away.y * Math.sin(facing);
   const right = away.x * Math.sin(facing) - away.y * Math.cos(facing);
   const holds = share > HAS_IT_AT ? FOUND[belly!](time).parts : [];
-  const model = () => armInMouth({ playerAt: [right, front], depth: depthOfArm(share), age: time, holds });
+  const model = () => armInMouth({
+    playerAt: [right, front],
+    depth: depthOfArm(share),
+    age: time,
+    holds,
+    mouth: mouthOfKneeling(),
+  });
   return { x, y, bottom: floorAt(level, x, y), model, angle: facing, minLight: 0.16 };
 }

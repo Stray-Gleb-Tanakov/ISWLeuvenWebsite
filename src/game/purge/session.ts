@@ -24,6 +24,8 @@ export interface SessionUpdate {
   events: GameEvent[];
   /* The last thing ISW-Chan said during this update. */
   line: string | null;
+  /* False if it's still the same moment. Many screens ask for a picture more often than anything moves. */
+  hasMoved: boolean;
 }
 
 export class Session {
@@ -46,10 +48,12 @@ export class Session {
   }
 
   update(seconds: number, readInput: (stepSeconds: number) => Input): SessionUpdate {
-    const update: SessionUpdate = { events: [], line: null };
+    const update: SessionUpdate = { events: [], line: null, hasMoved: false };
     this.effects.update(this.game, seconds);
     if (this.pauseLeft > 0) {
       this.pauseLeft -= seconds;
+      /* The rules stand still for a moment, but the picture still shakes. */
+      update.hasMoved = true;
       return update;
     }
 
@@ -57,6 +61,7 @@ export class Session {
     this.unusedTime = Math.min(this.unusedTime + seconds * speed, STEP_SECONDS * MAX_STEPS_PER_FRAME);
     while (this.unusedTime >= STEP_SECONDS && this.pauseLeft <= 0) {
       this.unusedTime -= STEP_SECONDS;
+      update.hasMoved = true;
       const input = this.autoPlay?.(this.game, STEP_SECONDS) ?? readInput(STEP_SECONDS);
       updateGame(this.game, input, STEP_SECONDS);
       this.handleEvents(update);

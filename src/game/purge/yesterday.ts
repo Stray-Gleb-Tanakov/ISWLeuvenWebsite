@@ -11,13 +11,14 @@ import { ACTIONS, type Habits, type RecordedStep } from "./recording";
 import { angleToChase, shoot, walk, type View } from "./robotActions";
 import { robotCentre } from "./robotBody";
 import { createRobot, dropItem } from "./spawn";
+import { haveAllStopped } from "./peace";
 import type { Game, Robot } from "./types";
 
 /* It starts a few seconds after the player, in the same place. So: behind them. Nobody sees it
    appear out of nothing, unless they stand there staring for too long. */
 export function updateYesterday(game: Game) {
   const { yesterday } = game;
-  if (!yesterday || !game.isRepeatedLevel || game.hasMetYesterday) return;
+  if (!yesterday || !game.isRepeatedLevel || game.hasMetYesterday || haveAllStopped(game)) return;
   const secondsOnFloor = game.time - game.floorStartedAt;
   if (secondsOnFloor < YESTERDAY.delay) return;
   const [start] = yesterday.steps;

@@ -1,16 +1,15 @@
 /* NEXUS, after somebody patted him. He walks along, bites what hunts the player, and lies down when
    there is nothing to do. */
 
+import { paceBehind, placeBeside, turnedTowards, wantsToFollow, wayToPlayer } from "./companions";
 import { DOG, PLAYER } from "./config";
 import { damageRobot } from "./damage";
 import {
   angleTo,
   applyGravity,
   distanceBetween,
-  followSteps,
   hasLineOfSight,
   moveAtAngle,
-  normalizeAngle,
 } from "./geometry";
 import { isPeaceful } from "./peace";
 import { robotCentre } from "./robotBody";
@@ -34,8 +33,8 @@ export function createDog({ x, y, z }: Point3): Dog {
 export function bringDogAlong(game: Game) {
   const dog = game.wayUp?.dog;
   if (!dog) return;
-  const { x, y, z } = game.player;
-  Object.assign(dog, { x, y, z, speedZ: 0, lostFor: 0, barksAt: game.time + DOG.barkPause });
+  const place = placeBeside(game, game.player, DOG.followDistance);
+  Object.assign(dog, { ...place, speedZ: 0, lostFor: 0, barksAt: game.time + DOG.barkPause });
 }
 
 export function updateDog(game: Game, seconds: number) {
@@ -72,7 +71,7 @@ function hunt(game: Game, dog: Dog, prey: Robot, seconds: number) {
     game.events.push({ type: "dogBarks", x: dog.x, y: dog.y });
   }
   if (distanceBetween(dog, prey) > DOG.reach) {
-    walk(game, dog, angleTo(dog, prey), seconds);
+    walk(game, dog, angleTo(dog, prey), DOG.speed, seconds);
     return;
   }
   dog.isMoving = false;
@@ -84,29 +83,27 @@ function hunt(game: Game, dog: Dog, prey: Robot, seconds: number) {
 
 function follow(game: Game, dog: Dog, seconds: number) {
   const distance = distanceBetween(dog, game.player);
-  if (distance < DOG.followDistance) {
+  if (!wantsToFollow(dog.isMoving, distance, DOG.followDistance)) {
     dog.isMoving = false;
     dog.lostFor = 0;
     return;
   }
-  const route = followSteps(game.level, game.stepsToPlayer, dog, "closer");
-  walk(game, dog, route ?? angleTo(dog, game.player), seconds);
+  walk(game, dog, wayToPlayer(game, dog), paceBehind(game, distance, DOG.followDistance, DOG.speed), seconds);
   dog.lostFor = distance > DOG.lostDistance ? dog.lostFor + seconds : 0;
   if (dog.lostFor > DOG.lostTime) comeBack(game, dog);
 }
 
 function turnTo(dog: Dog, angle: number, seconds: number) {
-  const from = dog.facing ?? angle;
-  dog.facing = normalizeAngle(from + normalizeAngle(angle - from) * Math.min(1, seconds * DOG.turnSpeed));
+  dog.facing = turnedTowards(dog.facing ?? angle, angle, seconds);
 }
 
-function walk(game: Game, dog: Dog, angle: number, seconds: number) {
+function walk(game: Game, dog: Dog, angle: number, speed: number, seconds: number) {
   dog.isMoving = true;
-  moveAtAngle(game.level, dog, angle, DOG.speed * seconds, DOG.body);
+  dog.walked = (dog.walked ?? 0) + speed * seconds;
+  moveAtAngle(game.level, dog, angle, speed * seconds, DOG.body);
   turnTo(dog, angle, seconds);
 }
 
 function comeBack(game: Game, dog: Dog) {
-  const { x, y, z } = game.lastSafePlace;
-  Object.assign(dog, { x, y, z, speedZ: 0, lostFor: 0 });
+  Object.assign(dog, { ...placeBeside(game, game.lastSafePlace, DOG.followDistance), speedZ: 0, lostFor: 0 });
 }

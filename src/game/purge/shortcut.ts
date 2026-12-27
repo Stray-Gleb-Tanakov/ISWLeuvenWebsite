@@ -4,6 +4,8 @@
 
 import { CANTEEN_FLOOR } from "./canteenConfig";
 import { NEXUS_FLOOR, SPECIAL_FLOORS, WEAPON_ORDER } from "./config";
+import { createDog } from "./dog";
+import { findBusStop, getIn } from "./busStop";
 import { enterFloor } from "./floors";
 import { enterShowroom } from "./showroom";
 import { enterSpecialFloor } from "./specialFloors";
@@ -41,6 +43,23 @@ export function takeShortcut(game: Game, place: string) {
     /* There was nothing to pick up before the first one. */
     if (floor > 0) packBag(game, floor);
     enterFloor(game, floor);
+    return;
+  }
+  if (place === "herRoom") {
+    game.floor = NEXUS_FLOOR;
+    game.wayUp = { startedAt: game.time, dog: createDog(game.player), hasBadge: false };
+    enterSpecialFloor(game, "herRoom");
+    return;
+  }
+  if (place === "bus" || place === "busStop") {
+    game.floor = 1;
+    packBag(game, 2);
+    enterSpecialFloor(game, "snow");
+    /* It has been 412 minutes. */
+    game.busDueAt = 0;
+    const stop = findBusStop(game)!;
+    Object.assign(game.player, { x: stop.x - 1, y: stop.y - 3, angle: 1.2 });
+    if (place === "bus") getIn(game);
     return;
   }
   const special = place as SpecialFloor;

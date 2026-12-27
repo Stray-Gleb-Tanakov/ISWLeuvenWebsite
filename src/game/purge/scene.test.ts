@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { FLOOR_COUNT, PLAYER, WEAPON_ORDER } from "./config";
 import { Effects } from "./effects";
 import { flatsOfStairwell } from "./flats";
@@ -21,13 +21,12 @@ import { TestPlayer } from "./testPlayer";
 import type { RobotKind, SpecialFloor } from "./types";
 
 const FRAME = 1 / 60;
-const MAX_MILLISECONDS_PER_FRAME = 14;
-/* In here everything takes about twice as long as in the browser. */
-const MAX_MILLISECONDS_WITH_ICE = 24;
+/* On a fast processor with nothing else to do. In here everything takes about twice as long as in the browser. */
+const MAX_MILLISECONDS_PER_FRAME = 11;
+const MAX_MILLISECONDS_WITH_ICE = 16;
+/* OFF fills the whole screen when it stands in front of the player. */
+const MAX_MILLISECONDS_UP_CLOSE = 14;
 const PLAYER_EYES = 0.62;
-
-/* Tests have only one thread, so the game would take pictures of its monsters in every frame. Nobody needs them here. */
-vi.mock(import("./bodiesReady"), async (original) => ({ ...(await original()), prepareBodies: () => {} }));
 
 /* Lets the test runner say something in between. Otherwise it thinks that this file has stopped. */
 const takeABreak = () => new Promise((resolve) => setTimeout(resolve));
@@ -37,6 +36,33 @@ const takeABreak = () => new Promise((resolve) => setTimeout(resolve));
 function typicalTime(frameTimes: number[]): number {
   const sorted = [...frameTimes].sort((first, second) => first - second);
   return sorted[Math.floor(sorted.length / 4)];
+}
+
+/* How long countALot() takes on a fast processor, in milliseconds. */
+const FAST_COUNTING = 2.4;
+
+function countALot(): number {
+  const numbers = new Float32Array(4096);
+  const start = performance.now();
+  for (let step = 0; step < 2_000_000; step++) {
+    const index = Math.imul(step, 374761393) & 4095;
+    numbers[index] += Math.sqrt(step & 1023);
+  }
+  return performance.now() - start;
+}
+
+/* Some processors also have slow cores, and sometimes somebody is playing a game on the same computer. Then drawing may
+   take as much longer as everything else does. */
+function howSlowIsThisComputer(): number {
+  const times = Array.from({ length: 8 }, countALot);
+  return Math.max(1, typicalTime(times) / FAST_COUNTING);
+}
+
+function expectFast(frameTimes: number[], limit: number, name: string) {
+  const time = typicalTime(frameTimes);
+  const slowness = howSlowIsThisComputer();
+  console.log(`${name}: ${time.toFixed(2)} ms per frame, on a computer that is ${slowness.toFixed(1)} times slower`);
+  expect(time, name).toBeLessThan(limit * slowness);
 }
 
 function expectFullPicture(screen: Screen) {
@@ -76,8 +102,7 @@ describe("the picture", () => {
       drawMap(screen, game);
       expectFullPicture(screen);
     }
-    console.log(`${typicalTime(frameTimes).toFixed(2)} ms per frame`);
-    expect(typicalTime(frameTimes)).toBeLessThan(MAX_MILLISECONDS_PER_FRAME);
+    expectFast(frameTimes, MAX_MILLISECONDS_PER_FRAME, "floors");
   }, 60_000);
 
   it("is fast enough with the ICE right in front of the player", () => {
@@ -97,8 +122,7 @@ describe("the picture", () => {
       drawScene(screen, game, effects);
       frameTimes.push(performance.now() - start);
     }
-    console.log(`ICE: ${typicalTime(frameTimes).toFixed(2)} ms per frame`);
-    expect(typicalTime(frameTimes)).toBeLessThan(MAX_MILLISECONDS_WITH_ICE);
+    expectFast(frameTimes, MAX_MILLISECONDS_WITH_ICE, "ICE");
   }, 60_000);
 
   it("is complete on the stairs and in the kitchens, wherever the player looks", () => {
@@ -128,8 +152,7 @@ describe("the picture", () => {
       frameTimes.push(performance.now() - start);
       expectFullPicture(screen);
     }
-    console.log(`stairs: ${typicalTime(frameTimes).toFixed(2)} ms per frame`);
-    expect(typicalTime(frameTimes)).toBeLessThan(MAX_MILLISECONDS_PER_FRAME);
+    expectFast(frameTimes, MAX_MILLISECONDS_PER_FRAME, "stairs");
   }, 60_000);
 
   it("is complete in the basements, and while a door opens or shuts", () => {
@@ -174,17 +197,18 @@ describe("the picture", () => {
       "duel",
       "archive",
       "meeting",
+      "herRoom",
+      "bus",
       "morning",
     ];
     const screen = new Screen();
-    const times: string[] = [];
     for (const place of places) {
       await takeABreak();
       const game = createGame(77, 1);
       game.broken = { drone: 90, sweeper: 80, walker: 40, printer: 20 };
-      if (place === "meeting" || place === "morning") {
+      if (place === "meeting" || place === "morning" || place === "herRoom") {
         const dog = createDog(game.player);
-        game.wayUp = { startedAt: 0, dog, hasBadge: true, risen: 0 };
+        game.wayUp = { startedAt: 0, dog, hasBadge: true };
       }
       enterSpecialFloor(game, place);
       const testPlayer = new TestPlayer();
@@ -202,10 +226,8 @@ describe("the picture", () => {
         frameTimes.push(performance.now() - start);
         expectFullPicture(screen);
       }
-      times.push(`${place} ${typicalTime(frameTimes).toFixed(1)}`);
-      expect(typicalTime(frameTimes), place).toBeLessThan(MAX_MILLISECONDS_PER_FRAME);
+      expectFast(frameTimes, place === "duel" ? MAX_MILLISECONDS_UP_CLOSE : MAX_MILLISECONDS_PER_FRAME, place);
     }
-    console.log(`ms per frame: ${times.join(", ")}`);
   }, 60_000);
 
   it("shows every kind of robot", () => {

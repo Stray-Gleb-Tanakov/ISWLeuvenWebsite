@@ -5,15 +5,18 @@ import { copyModel, lunchModel } from "./canteenModels";
 import { INTERN } from "./config";
 import { dayShiftNow } from "./dayShiftLook";
 import { dialUpNow } from "./dialUpLook";
+import { offNow } from "./offModel";
+import { rackNow } from "./rackModel";
 import { heapScale } from "./heap";
 import { howAwake, thicknessOf } from "./iceWall";
 import { isInHouse } from "./indoors";
 import { isFlying, robotCentre } from "./robotBody";
-import { moved, turned, type Model } from "./model";
+import { moved, type Model } from "./model";
 import * as bosses from "./modelsBosses";
 import { iceWall } from "./modelsIce";
 import * as robots from "./modelsRobots";
 import * as snow from "./modelsSnow";
+import { hasTakenOver } from "./swallowFilm";
 import type { Color } from "./screen";
 import { colorOf, lampOf, ROBOT_COLORS } from "./robotLooks";
 import { isUnderSnow } from "./snowRobots";
@@ -22,7 +25,6 @@ import type { Game, Heap, Intern, Robot } from "./types";
 import { callerModel } from "./helpdeskModels";
 import { rootModel } from "./rootModel";
 import { houndModel } from "./houndModel";
-import { howFarUp } from "./wayUp";
 
 /* ---------- everybody else ---------- */
 
@@ -72,11 +74,6 @@ function augerModel(robot: Robot, look: robots.RobotLook): Model {
   return snow.snowHeap(robot.windup > 0 ? 1 + Math.sin(robot.age * 38) * 0.35 : 0);
 }
 
-function offMood({ stunTime, windup, actionTime }: Robot): "calm" | "stunned" | "striking" {
-  if (stunTime > 0) return "stunned";
-  return windup > 0 || actionTime > 0 ? "striking" : "calm";
-}
-
 function standing(game: Game, robot: Robot): Model {
   const look = lookOf(robot);
   const { kind, age, windup, awareness } = robot;
@@ -107,7 +104,7 @@ function standing(game: Game, robot: Robot): Model {
     case "drone":
       return robots.drone(look);
     case "walker":
-      return robots.walker(look);
+      return rackNow(robot, look);
     case "printer":
       return robots.printer(look, robot.shotsLeft > 0);
     case "courier":
@@ -125,9 +122,9 @@ function standing(game: Game, robot: Robot): Model {
     case "nexus":
       return houndModel(game, robot);
     case "dialup":
-      return dialUpNow(robot, howFarUp(game, robot));
+      return dialUpNow(robot);
     case "off":
-      return bosses.off(offMood(robot), look.lamp, age);
+      return offNow(robot);
     case "roof":
       return bosses.technicianLeg(look.color, look.lamp);
     case "heap":
@@ -150,27 +147,25 @@ export function isHidden(game: Game, robot: Robot): boolean {
   /* OFF isn't there when there is light on it. */
   if (robot.kind === "off") return isLitByTorch(game, robotCentre(robot));
   if (robot.kind === "roof") return robot.z > 0;
+  /* The player sees it from much closer now, see swallowView.ts. */
+  const { bodyFall } = game;
+  if (bodyFall?.eatenBy === robot.id && hasTakenOver(bodyFall.time)) return true;
   /* As long as it's asleep it hangs on the wall, see wallFurniture.ts. */
   return robot.kind === "radiator" && robot.awareness === "asleep" && isInHouse(game);
 }
 
-/* Their pictures already show them on their way up. */
-const GETS_UP_BY_ITSELF: Robot["kind"][] = ["dayshift", "dialup"];
-
 export function robotModel(game: Game, robot: Robot): Model {
   const model = standing(game, robot);
   if (isFlying(robot)) return { ...model, parts: moved(model.parts, [0, 0, Math.sin(robot.age * 2.4) * 0.05]) };
-  /* A wreck that gets up on the way back to the first floor. */
-  const up = GETS_UP_BY_ITSELF.includes(robot.kind) ? 1 : howFarUp(game, robot);
-  return up < 1 ? { ...model, parts: turned(model.parts, { roll: (1 - up) * 1.3 }) } : model;
+  return model;
 }
 
 export const technicianFace = ({ time }: Pick<Game, "time">): Model => bosses.technicianFace(time);
 
 const INTERN_COLOR: Color = [92, 186, 196];
 
-export function internModel(game: Game, { isMoving, swingTime, isDucking }: Intern): Model {
-  const look = { color: INTERN_COLOR, lamp: 1, step: game.time * 7, isWalking: isMoving, age: game.time };
+export function internModel(game: Game, { isMoving, swingTime, isDucking, walked = 0 }: Intern): Model {
+  const look = { color: INTERN_COLOR, lamp: 1, step: walked * 2.6, isWalking: isMoving, age: game.time };
   return robots.intern(look, swingTime > 0, isDucking);
 }
 

@@ -35,6 +35,7 @@ import { heardFrom, placeSeenFrom } from "./seam";
 import { updateAuger, updatePlow } from "./snowRobots";
 import { isArena } from "./spawn";
 import { huntAsYesterday, repeatYesterday } from "./yesterday";
+import { hasStopped } from "./peace";
 import type { Game, Robot, RobotKind } from "./types";
 import { updateOnHold } from "./onHold";
 import { updateRoot } from "./root";
@@ -42,9 +43,21 @@ import { minePlace } from "./wings";
 
 const SIGHT_RANGE = 16;
 
+/* On the way back up. */
+function standAround(game: Game, robot: Robot, seconds: number) {
+  applyPush(game, robot, seconds);
+  updateRobotHeight(game, robot, seconds);
+  if (robot.kind === "dayshift") mutter(game, robot, seconds);
+  if (robot.kind === "onhold") updateOnHold(game, robot, seconds);
+}
+
 export function updateRobot(game: Game, robot: Robot, seconds: number) {
   robot.age += seconds;
   robot.hurtTime = Math.max(0, robot.hurtTime - seconds);
+  if (hasStopped(game, robot)) {
+    standAround(game, robot, seconds);
+    return;
+  }
   if (robot.kind === "night") {
     updateNightShift(game, robot, seconds);
     return;
@@ -353,7 +366,7 @@ function separatePair(game: Game, first: Robot, second: Robot) {
   if (canBePushed(second)) moveRobot(game, second, angle, overlap / 2);
 }
 
-function canBePushed(robot: Robot): boolean {
+export function canBePushed(robot: Robot): boolean {
   const isFurniture = robot.kind === "walker" || robot.kind === "radiator";
   if (isFurniture) return robot.awareness !== "asleep";
   const isFixed = ROBOTS[robot.kind].speed === 0;

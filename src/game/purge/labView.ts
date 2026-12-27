@@ -1,7 +1,7 @@
 /* What the fourth floor is made of: white tiles in the laboratories, worn linoleum, and moss over everything that
    nobody has cleaned since. */
 
-import { grainAt, iceGrain } from "./iceGrain";
+import { grainAt, iceGrain, repeatedGrainAt } from "./iceGrain";
 import type { Color } from "./screen";
 import { hashTile, plain, type Paint } from "./walls";
 
@@ -124,11 +124,13 @@ export function violetAt({ violet }: LabLook, width: number, x: number, y: numbe
   const column = Math.floor(x - 0.5);
   const row = Math.floor(y - 0.5);
   if (column < 0 || row < 0) return 0;
+  const at = row * width + column;
+  const below = Math.min(at + width, violet.length - 2);
+  if (violet[at] + violet[at + 1] + violet[below] + violet[below + 1] === 0) return 0;
   const shareX = x - 0.5 - column;
   const shareY = y - 0.5 - row;
-  const at = row * width + column;
   const upper = violet[at] * (1 - shareX) + violet[at + 1] * shareX;
-  const lower = (violet[at + width] ?? 0) * (1 - shareX) + (violet[at + width + 1] ?? 0) * shareX;
+  const lower = violet[below] * (1 - shareX) + violet[below + 1] * shareX;
   return upper * (1 - shareY) + lower * shareY;
 }
 
@@ -155,8 +157,9 @@ const MOSS: Color[] = [
    ceiling. height is above the floor, or null for the floor and the ceiling themselves. */
 function mossAt(amount: number, along: number, up: number, height: number | null): number {
   const higherUp = height === null ? 1 : Math.max(1.3 - height * 0.62, (height - 1.9) * 1.1);
-  const most = amount * higherUp - 1 + cloudsAt(along * 0.8, up * 0.8) * 0.45;
-  return most < -MOST_BUMPS ? -1 : most + bumpsAt(along * 1.7 + 0.4, up * 1.7) * MOST_BUMPS;
+  const { clouds, bumps } = iceGrain();
+  const most = amount * higherUp - 1 + repeatedGrainAt(clouds, along * 0.8, up * 0.8) * 0.45;
+  return most < -MOST_BUMPS ? -1 : most + repeatedGrainAt(bumps, along * 1.7 + 0.4, up * 1.7) * MOST_BUMPS;
 }
 const MOST_BUMPS = 0.75;
 const BARE = -0.02;
@@ -174,10 +177,14 @@ export function mossOn(amount: number, x: number, y: number): Paint | null {
   return grown < BARE ? null : paintMoss(grown, x, y);
 }
 
-/* On a wall, on top of whatever is there. */
-export function overgrow(paint: Paint, amount: number, along: number, height: number): Paint {
+/* Thicker than this, and not even a lamp shines through. */
+const THICK_MOSS = 0.16;
+
+/* On a wall, on top of whatever is there. The wall itself is only painted where it can be seen. */
+export function overgrow(paintBehind: () => Paint, amount: number, along: number, height: number): Paint {
   const grown = mossAt(amount, along, height, height);
-  /* A lamp still shines through where it's thin. */
-  if (grown < BARE || (paint.glows && grown < 0.16)) return paint;
-  return paintMoss(grown, along, height) ?? paint;
+  const moss = grown < BARE ? null : paintMoss(grown, along, height);
+  if (moss && grown >= THICK_MOSS) return moss;
+  const paint = paintBehind();
+  return moss && !paint.glows ? moss : paint;
 }

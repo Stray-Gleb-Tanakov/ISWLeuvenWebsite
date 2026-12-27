@@ -4,12 +4,12 @@
 # also when the player came to the hospital in the other ending. The player remembers the day before. She
 # doesn't. Only going home ends it.
 #
-# The first lines are the same every time. After that they're a bit different on the first, the second and the
-# third day, and again on every day after that.
+# The first day, the second, the third, and one of all those after that. In between, at "floors", the player goes
+# through the whole building once more, in a few seconds (anotherDay.ts). It's faster every time. After the last line
+# they are really on the first floor again. Whoever goes back in once more only gets the last of these days.
 
 
 == 17-clock ==
-if it's the first day:
   I sleep on the couch behind the servers. It's fine, if you don't mind the noise.
   There's a clock radio next to it. I don't think anybody ever set it right.
   [click] It jumps to 13:37 and starts playing something with an accordion.
@@ -22,7 +22,11 @@ if it's the first day:
   chan: did you sleep okay?
   I did, actually.
 
-if it's the second day:
+
+== floors ==
+
+
+== 17-clock ==
   I sleep on the couch behind the servers. It's fine, if you don't mind the noise.
   The clock radio says 13:36. I'm awake, but I stay where I am.
   [click] It jumps to 13:37 and starts playing something with an accordion.
@@ -36,7 +40,11 @@ if it's the second day:
   Happy birthday, I say.
   chan: ...oh. thanks. nobody ever says that.
 
-if it's the third day:
+
+== floors ==
+
+
+== 17-clock ==
   I sleep on the couch behind the servers.
   I spent most of yesterday on the vending machine. It has one muffin, and it doesn't want to give it to you.
   [click] 13:37. The accordion.
@@ -51,7 +59,11 @@ if it's the third day:
   I think so.
   chan: okay.
 
-if it's later than that:
+
+== floors ==
+
+
+== 17-clock ==
   I sleep on the couch behind the servers.
   I wake up by myself now, a minute before it.
   [click] 13:37. I turn it off before the accordion comes in.

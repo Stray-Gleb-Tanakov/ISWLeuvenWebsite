@@ -24,9 +24,11 @@ import { eyesOf, takeItem } from "./player";
 import { angleToChase, robotSpeed, type View } from "./robotActions";
 import { heightOf, robotCentre, walkSafely } from "./robotBody";
 import { createRobot, dropItem } from "./spawn";
+import { haveAllStopped } from "./peace";
 import type { Belly, Fed, Game, HitMethod, Input, Point, Robot, Wreck } from "./types";
 
 const KILLER = "the Lunch Break";
+const EATEN = `${KILLER}. you were delicious`;
 
 /* ---------- walking ---------- */
 
@@ -169,7 +171,17 @@ export function grabPlayer(game: Game, robot: Robot) {
   Object.assign(player, { speedX: 0, speedY: 0 });
   game.openTerminal = null;
   game.events.push({ type: "lunchGrabs", x: robot.x, y: robot.y });
-  if (!isMeal) damagePlayer(game, LUNCH.grabDamage, robot, KILLER);
+  if (isMeal) return;
+  damagePlayer(game, LUNCH.grabDamage, robot, EATEN);
+  if (game.status === "dead") swallowPlayer(game, robot);
+}
+
+/* Nobody dies in its hands without being eaten. See swallowing.ts. */
+function swallowPlayer(game: Game, robot: Robot) {
+  if (!game.bodyFall) return;
+  game.grab = null;
+  Object.assign(game.bodyFall, { eatenBy: robot.id, eyesWere: eyesOf(game.player).z });
+  game.events.push({ type: "playerEaten" });
 }
 
 /* Called every step. */
@@ -196,12 +208,15 @@ export function updateGrab(game: Game, input: Input, seconds: number) {
   const bites = (time: number) => Math.floor(time / LUNCH.biteEvery);
   if (bites(before) !== bites(grab.time)) {
     game.events.push({ type: "lunchBites", x: robot.x, y: robot.y });
-    if (!grab.isMeal) damagePlayer(game, LUNCH.biteDamage, robot, KILLER);
+    if (!grab.isMeal) damagePlayer(game, LUNCH.biteDamage, robot, EATEN);
+    if (game.status === "dead") {
+      swallowPlayer(game, robot);
+      return;
+    }
   }
   if (grab.isMeal && grab.time > LUNCH.eatTime) {
-    killPlayer(game, robot, `${KILLER}. you were delicious`);
-    if (game.bodyFall) game.bodyFall.isEaten = true;
-    game.events.push({ type: "playerEaten" });
+    killPlayer(game, robot, EATEN);
+    swallowPlayer(game, robot);
     return;
   }
   grab.tornFor = input.use ? grab.tornFor + seconds : Math.max(0, grab.tornFor - seconds);
@@ -287,6 +302,7 @@ export function updateLying(game: Game, seconds: number) {
   for (const wreck of [...game.wrecks]) {
     const { fed, x, y } = wreck;
     if (!fed) continue;
+    if (haveAllStopped(game)) fed.risesAt = Infinity;
     const beats = (time: number) => Math.floor(time / LUNCH.twitchesEvery);
     const isTwitching = hungerOf(game, wreck) > 0 && beats(game.time) !== beats(game.time - seconds);
     if (isTwitching) game.events.push({ type: "lunchTwitches", x, y });

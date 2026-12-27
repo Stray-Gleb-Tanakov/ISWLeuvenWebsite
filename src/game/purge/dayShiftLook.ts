@@ -1,37 +1,17 @@
 /* What the Day Shift is doing right now, and which of its positions belongs to that. */
 
-import { hasBody } from "./bodiesReady";
 import { AWARENESS, DAY_SHIFT } from "./config";
 import { howFarRisen, twitchOf } from "./dayShift";
 import { bulbIn } from "./dayShiftBody";
 import { DAY_SHIFT_SIZE, dayShiftModel, type DayShiftLook } from "./dayShiftModel";
 import { stanceOf, type DayShiftPoseId } from "./dayShiftPoses";
-import { angleDifference, angleTo, distanceBetween } from "./geometry";
 import type { Model } from "./model";
 import { dayShift } from "./modelsDayShift";
-import type { Game, Point, Point3, Robot, Wreck } from "./types";
-
-/* ---------- until the real bodies are there ---------- */
-
-/* Their pictures need a few seconds after the page has loaded (see bodiesReady.ts). Whoever is faster than that meets
-   somebody who is made of simple parts, in the same position. */
-let areBodiesReal = false;
-
-const SEEN_WITHIN = 10;
-const SEEN_BESIDE = 1.1;
-
-/* Nobody changes while the player is looking. */
-export function giveThemBodies(player: Point & { angle: number }, robots: Robot[]) {
-  if (areBodiesReal || !hasBody("dayShift")) return;
-  const isSeen = robots.some((robot) => {
-    if (robot.kind !== "dayshift" || distanceBetween(player, robot) > SEEN_WITHIN) return false;
-    return Math.abs(angleDifference(player.angle, angleTo(player, robot))) < SEEN_BESIDE;
-  });
-  areBodiesReal = !isSeen;
-}
+import { hasRealBody } from "./realBodies";
+import type { Game, Point3, Robot, Wreck } from "./types";
 
 function modelOfLook(look: DayShiftLook): Model {
-  if (areBodiesReal) return dayShiftModel(look);
+  if (hasRealBody("dayShift")) return dayShiftModel(look);
   return dayShift({ ...stanceOf(look.pose), ...look, down: look.balance.down, twitch: 0 });
 }
 

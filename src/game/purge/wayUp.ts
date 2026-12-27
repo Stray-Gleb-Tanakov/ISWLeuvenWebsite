@@ -1,25 +1,27 @@
 /* The way back up. After NEXUS the player has to walk, because the lift only goes down. Every floor is
-   exactly how they left it: the same doors, the same wrecks. Some of the wrecks get back up. */
+   exactly how they left it: the same doors, the same wrecks. But hardly anybody fights any more, see peace.ts. */
 
-import { FLOOR_COUNT, NIGHT_SHIFT, WAY_UP } from "./config";
+import { FLOOR_COUNT, NEXUS_FLOOR, WAY_UP } from "./config";
 import { breakDoor } from "./damage";
 import { createDog } from "./dog";
 import { createMemory } from "./floorMemory";
 import { clearFloor, enterFloor, startFloor } from "./floors";
-import { countStepsTo, distanceBetween, hasLineOfSight, stepsAt } from "./geometry";
+import { countStepsTo, distanceBetween, stepsAt } from "./geometry";
 import { createHelpdesk } from "./helpdesk";
+import { mentionButton, openLiftBelow } from "./herRoom";
 import { HELPDESK_FLOOR } from "./helpdeskConfig";
-import { floorAt } from "./level";
 import { openAtOnce } from "./metalDoors";
 import { arriveThrough } from "./passage";
 import { openTickets } from "./pickUp";
 import { eyesOf } from "./player";
+import { isFlying } from "./robotBody";
 import { saveRun } from "./savedRun";
 import { angleOfLongestView } from "./securityCameras";
 import { createRobot, dropItem, isArena } from "./spawn";
 import { enterSpecialFloor } from "./specialFloors";
+import { STOREY_FLOOR } from "./storeyConfig";
 import { hasEverybodyLeft } from "./timeCards";
-import type { FloorMemory, Game, ItemKind, Point, Robot, RobotKind, Wreck } from "./types";
+import type { FloorMemory, Game, ItemKind, Point, Robot } from "./types";
 
 /* ---------- leaving NEXUS ---------- */
 
@@ -32,7 +34,6 @@ export function startWayUp(game: Game, nexus: Robot, spared: boolean) {
     startedAt: game.time,
     dog: spared ? createDog(nexus) : null,
     hasBadge: false,
-    risen: 0,
   };
   game.robots = game.robots.filter((robot) => robot !== nexus);
   if (!spared) game.wrecks.push({ x: nexus.x, y: nexus.y, kind: "nexus" });
@@ -47,6 +48,7 @@ function openStairs(game: Game) {
   game.exit = { x: Math.floor(game.entrance.x), y: Math.floor(game.entrance.y) };
   game.liftPowered = true;
   game.events.push({ type: "stairsOpen" });
+  openLiftBelow(game);
 }
 
 /* One floor closer to home. */
@@ -56,10 +58,17 @@ export function goUp(game: Game) {
 }
 
 export function climbOn(game: Game) {
-  if (game.floor === FLOOR_COUNT - 1 && !game.special) enterSpecialFloor(game, "meeting");
+  const comesFromBelow = game.special === "herRoom";
+  if (goesBelow(game)) enterSpecialFloor(game, "herRoom");
+  else if (game.floor === FLOOR_COUNT - 1 && !game.special) enterSpecialFloor(game, "meeting");
   else if (game.floor === 0) enterSpecialFloor(game, "morning");
   else climbTo(game, game.floor - 1);
-  arriveThrough(game, "dark");
+  arriveThrough(game, comesFromBelow || game.special === "herRoom" ? "lift" : "dark");
+}
+
+/* The player has pressed the button without a number, see herRoom.ts. */
+export function goesBelow({ floor, special, wayUp }: Game): boolean {
+  return floor === NEXUS_FLOOR && special === null && wayUp?.goesBelow === true;
 }
 
 /* ---------- the floors ---------- */
@@ -73,11 +82,14 @@ export function climbTo(game: Game, floor: number) {
     exit: { x: Math.floor(entrance.x), y: Math.floor(entrance.y) },
     liftPowered: true,
     nextCallAt: game.time + WAY_UP.phoneAfter,
-    nextAmbushAt: game.time + WAY_UP.firstAmbush,
-    nightShiftArrivesAt: nightShiftArrival(game, floor),
+    nextAmbushAt: Infinity,
+    nightShiftArrivesAt: Infinity,
+    iceArrivesAt: Infinity,
+    /* Nobody wants to be blown off a bridge on the way home. On the fourth floor the air carries people up. */
+    fansOffUntil: floor === STOREY_FLOOR ? 0 : Infinity,
   });
-  game.robots = game.robots.filter((robot) => !isTooCloseToStairs(robot, lift));
-  for (const robot of game.robots) calmDown(robot);
+  takeOutFuses(game);
+  pickLamps(game, floor, lift);
   dimLights(memory);
   const { player } = game;
   Object.assign(player, { x: lift.x + 0.5, y: lift.y + 0.5 });
@@ -87,16 +99,10 @@ export function climbTo(game: Game, floor: number) {
   if (floor === HELPDESK_FLOOR) game.helpdesk = createHelpdesk();
   openTickets(game);
   bringBadge(game, lift);
-  game.wayUp!.risen = 0;
+  Object.assign(game.wayUp!, { trail: [], nextLampAt: 0 });
   startFloor(game);
   player.angle = angleOfLongestView(game, eyesOf(player));
   game.events.push({ type: "climbs", floor, line: describeFloor(game, kills) });
-}
-
-/* It leaves people alone who walk with a big dog. */
-function nightShiftArrival({ time, wayUp }: Game, floor: number): number {
-  const staysAway = wayUp!.dog !== null || floor === 0;
-  return staysAway ? Infinity : time + NIGHT_SHIFT.firstArrival * WAY_UP.nightShiftHurry;
 }
 
 /* Only when somebody starts halfway, which is what the tests do. */
@@ -105,9 +111,28 @@ function inventMemory(game: Game, floor: number): FloorMemory {
   return createMemory(game);
 }
 
-/* Harsh is fine. Dying at the door isn't. */
-function isTooCloseToStairs(robot: Robot, lift: Point): boolean {
-  return robot.kind === "dialup" && distanceBetween(robot, lift) < WAY_UP.quietAroundStairs;
+/* The stairs don't need any. If one is still lying around, nobody should think that they do. */
+function takeOutFuses(game: Game) {
+  game.items = game.items.filter(({ kind }) => kind !== "fuse");
+  for (const prop of game.props) if (prop.kind === "fuseBox" || prop.kind === "rider") prop.isEmpty = true;
+}
+
+/* Everybody has gone, except for the people who are still on hold, and the Day Shift. On the first floor all of them are
+   still at work, because they have to be clocked out. On the others a few have taken over from somebody else. */
+function pickLamps(game: Game, floor: number, lift: Point) {
+  const wanted = WAY_UP.lamps[floor] ?? 0;
+  const isLamp = ({ kind, isAtWindow }: Robot) => kind === "dayshift" && !isAtWindow;
+  const isFar = (place: Point) => distanceBetween(place, lift) > WAY_UP.lampsFrom;
+  const lamps = game.robots.filter(isLamp);
+  const others = game.robots.filter((robot) => !isLamp(robot) && isFar(robot) && !isFlying(robot));
+  while (lamps.length < wanted && others.length > 0) {
+    lamps.push(createRobot(game, "dayshift", others.splice(Math.floor(game.random() * others.length), 1)[0], "patrol"));
+  }
+  const fighters = lamps.filter(isFar).slice(0, wanted);
+  const stay = game.robots.filter(({ kind, isAtWindow }) => kind === "onhold" || isAtWindow);
+  game.robots = [...stay, ...(floor === 0 ? lamps : fighters)];
+  for (const robot of game.robots) calmDown(robot);
+  for (const robot of fighters) robot.stillFights = true;
 }
 
 function calmDown(robot: Robot) {
@@ -142,13 +167,13 @@ function describeFloor(game: Game, kills: number): string {
   }
   switch (game.floor) {
     case 4:
-      return "floor 5. ...the stairs are locked. i think it's waiting for me. can you ring the bell at the counter?";
+      return "floor 5. ...they're all still on the line. give me a second. i think i have to get that.";
     case 3:
-      return `floor 4. ${kills} here. i counted. i always count things.`;
+      return `floor 4. nearly everybody has stopped. he was the one who made them. ...${kills} here. i counted.`;
     case 2:
       return "floor 3. you were scared of this one. i could hear it.";
     case 1:
-      return "floor 2. they're still eating. ...they'll want to share. say no.";
+      return "floor 2. nobody's eating any more. ...lunch is over.";
     default: {
       if (hasEverybodyLeft(game)) return "floor 1. ...it's empty. they all went home. you did that.";
       const minutes = Math.max(1, Math.round(game.time / 60));
@@ -172,10 +197,10 @@ export function updateWayUp(game: Game) {
   if (isArena(game)) {
     const isTime = game.time > game.wayUp.startedAt + WAY_UP.stairsOpenAfter;
     if (isTime && !game.liftPowered) openStairs(game);
+    mentionButton(game);
     return;
   }
   pickUpBadge(game);
-  wakeWrecks(game);
 }
 
 function pickUpBadge(game: Game) {
@@ -186,42 +211,6 @@ function pickUpBadge(game: Game) {
   game.props = game.props.filter((prop) => prop !== badge);
   game.wayUp!.hasBadge = true;
   game.events.push({ type: "badgeFound" });
-}
-
-const CAN_GET_UP: RobotKind[] = ["sweeper", "drone", "walker", "crawler", "mouse", "firewall"];
-
-/* Every wreck gets one chance, at the moment the player walks past it. */
-function wakeWrecks(game: Game) {
-  const { player, level } = game;
-  const wayUp = game.wayUp!;
-  if (game.time - game.floorStartedAt < WAY_UP.wrecksLieStillFor) return;
-  for (const wreck of [...game.wrecks]) {
-    if (wreck.isStill || wreck.fallen || distanceBetween(wreck, player) > WAY_UP.wakesWithin) continue;
-    const middle = { ...wreck, z: floorAt(level, wreck.x, wreck.y) + 0.3 };
-    if (!hasLineOfSight(level, eyesOf(player), middle)) continue;
-    const canRise = CAN_GET_UP.includes(wreck.kind) && wayUp.risen < WAY_UP.mostRise;
-    if (canRise && game.random() < WAY_UP.riseChance) raise(game, wreck);
-    else wreck.isStill = true;
-  }
-}
-
-function raise(game: Game, wreck: Wreck) {
-  game.wayUp!.risen++;
-  game.wrecks = game.wrecks.filter((other) => other !== wreck);
-  const robot = createRobot(game, wreck.kind, wreck, "hunting");
-  robot.maxHealth = Math.round(robot.maxHealth * WAY_UP.healthLeft);
-  robot.health = robot.maxHealth;
-  robot.isBroken = true;
-  robot.risesUntil = game.time + WAY_UP.riseTime;
-  robot.stunTime = WAY_UP.riseTime;
-  game.robots.push(robot);
-  game.events.push({ type: "wreckRises", x: robot.x, y: robot.y });
-}
-
-/* From 0, still on the floor, to 1. */
-export function howFarUp(game: Game, robot: Robot): number {
-  const left = Math.max(0, robot.risesUntil - game.time) / WAY_UP.riseTime;
-  return 1 - left;
 }
 
 /* Jonas can hear somebody on the stairs. */

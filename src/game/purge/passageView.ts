@@ -17,12 +17,13 @@ const STRIPES_FROM = ROWS - 9;
 
 export function drawPassage(screen: Screen, game: Game) {
   const shut = liftDoorsShut(game);
-  if (shut > 0) drawLiftDoors(screen, game.floor, shut);
+  /* The one below the last floor doesn't have a number. */
+  if (shut > 0) drawLiftDoors(screen, game.herRoom ? null : game.floor, shut);
   const darkness = passageDarkness(game);
   if (darkness > 0) dimScreen(screen, 1 - darkness);
 }
 
-function drawLiftDoors(screen: Screen, floor: number, shut: number) {
+function drawLiftDoors(screen: Screen, floor: number | null, shut: number) {
   const covered = Math.round(HALF * shut);
   for (let row = 0; row < ROWS; row++) {
     for (let step = 0; step < covered; step++) {
@@ -35,13 +36,13 @@ function drawLiftDoors(screen: Screen, floor: number, shut: number) {
 }
 
 /* column is where this piece is when the doors are shut. */
-function paintDoor(screen: Screen, cell: number, column: number, row: number, floor: number) {
+function paintDoor(screen: Screen, cell: number, column: number, row: number, floor: number | null) {
   const [red, green, blue] = colorOfDoor(column, row, floor);
   screen.fill(cell, red, green, blue);
   screen.depths[cell] = 0;
 }
 
-function colorOfDoor(column: number, row: number, floor: number): Color {
+function colorOfDoor(column: number, row: number, floor: number | null): Color {
   const fromEdge = column < HALF ? HALF - 1 - column : column - HALF;
   if (fromEdge < 2) return RUBBER;
   /* The lamp in the ceiling is on, and it isn't a strong one. */
@@ -53,7 +54,7 @@ function colorOfDoor(column: number, row: number, floor: number): Color {
 
   const across = (column - NUMBER.left) / NUMBER.width;
   const down = (row - NUMBER.top) / NUMBER.height;
-  const isNumber = isOnDigit(Math.min(FLOOR_COUNT, floor) + 1, across, down);
+  const isNumber = floor !== null && isOnDigit(Math.min(FLOOR_COUNT, floor) + 1, across, down);
   const grain = (hashTile(Math.floor(column / 2), 5) % 100) / 100;
   /* Somebody with a trolley comes by here every day. */
   const isScratch = hashTile(Math.floor(column / 7), row) % 90 === 0;

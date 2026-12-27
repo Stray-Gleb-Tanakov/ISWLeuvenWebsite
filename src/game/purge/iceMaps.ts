@@ -315,13 +315,38 @@ function makerOf(hasPlayerInside: boolean): IceMapMaker {
   return maker;
 }
 
-/* Call this every frame while there is still time. */
-export function prepareIceMaps(hasPlayerInside: boolean, milliseconds: number) {
-  makerOf(hasPlayerInside).work(milliseconds);
+/* The ones that another thread has made. */
+const finished = new Map<boolean, IceMaps>();
+
+export const hasIceMaps = (hasPlayerInside: boolean): boolean => finished.has(hasPlayerInside);
+
+export function keepIceMaps(hasPlayerInside: boolean, maps: IceMaps) {
+  finished.set(hasPlayerInside, maps);
+  makers.delete(hasPlayerInside);
 }
 
-/* The front is always finished, however long that takes. On the other sides somebody may still be missing. */
+/* All of it at once, for that thread. */
+export function takeIceMaps(hasPlayerInside: boolean): IceMaps {
+  const maker = new IceMapMaker(hasPlayerInside);
+  maker.work(Infinity);
+  return maker.maps;
+}
+
+/* Works on it until this moment, and returns true once it's done. */
+export function makeIceMaps(hasPlayerInside: boolean, until: number): boolean {
+  if (hasIceMaps(hasPlayerInside)) return true;
+  const maker = makerOf(hasPlayerInside);
+  maker.work(until - performance.now());
+  if (!maker.isDone) return false;
+  keepIceMaps(hasPlayerInside, maker.maps);
+  return true;
+}
+
+/* If they aren't there yet, the front is finished now, however long that takes. On the other sides somebody may still
+   be missing. */
 export function iceMapsOf(hasPlayerInside: boolean): IceMaps {
+  const known = finished.get(hasPlayerInside);
+  if (known) return known;
   const maker = makerOf(hasPlayerInside);
   maker.finishFront();
   return maker.maps;

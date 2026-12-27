@@ -172,7 +172,7 @@ describe("on the way back up", () => {
     const game = enterHelpdesk();
     prepare(game);
     rememberFloor(game);
-    game.wayUp = { startedAt: 0, dog: null, hasBadge: false, risen: 0 };
+    game.wayUp = { startedAt: 0, dog: null, hasBadge: false };
     climbTo(game, HELPDESK_FLOOR);
     game.passage = null;
     return game;
@@ -186,10 +186,11 @@ describe("on the way back up", () => {
 
   const spokenIn = (game: Game) => game.events.flatMap((event) => (event.type === "chanPicksUp" ? [event.line] : []));
 
-  it("the stairs stay shut until somebody rings, and then she picks up and they all hang up", () => {
+  it("the stairs are open all the time. Somebody rings, she picks up, and they all hang up", () => {
     const game = comeBack();
-    hold(game, {}, 5);
-    expect(game.liftPowered).toBe(false);
+    hold(game, {}, PICK_UP.byHerselfAfter - 1);
+    expect(count(game, "counterRings")).toBe(0);
+    expect(game.liftPowered).toBe(true);
     const waiting = game.robots.filter(({ call }) => call).length;
     expect(waiting).toBeGreaterThan(10);
     ring(game);

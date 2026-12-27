@@ -2,6 +2,7 @@
    staples. Without them it steps back when the arms open, and hits it when they have closed on nothing. */
 
 import { LUNCH } from "./canteenConfig";
+import { isSmashable } from "./iceWall";
 import { lunchInReach } from "./lunch";
 import { angleDifference, angleTo, distanceBetween } from "./geometry";
 import { hasShots, useWeaponOn } from "./testPlayerHands";
@@ -14,6 +15,8 @@ const LEAVES_ALONE_BEYOND = 3;
 const IN_THE_WAY = 1.35;
 
 export const isWorthFighting = (game: Game, robot: Robot): boolean => {
+  /* It's ice. */
+  if (robot.kind === "ice") return isSmashable(robot);
   /* Nobody hits somebody who only sits there. */
   if (robot.call && robot.call.state !== "up") return false;
   if (robot.kind === "onhold" || robot.kind === "dialup") return distanceBetween(robot, game.player) < IN_THE_WAY;

@@ -3,7 +3,7 @@ import { readdirSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createNovella, SCENE_IDS, STORIES, type NovellaFacts, type Story } from "@/game/purge/novella";
+import { createNovella, PICTURE_IDS, SLIDESHOWS, type NovellaFacts, type Slideshow } from "@/game/purge/novella";
 import { createGame } from "@/game/purge/game";
 import Novella from "./Novella";
 import { GameOverMenu } from "./PurgeMenus";
@@ -38,7 +38,7 @@ afterEach(() => {
 const wait = (seconds: number) => act(() => vi.advanceTimersByTime(seconds * 1000));
 const press = (code: string) => act(() => void fireEvent.keyDown(window, { code }));
 
-function show(isCalm = false, story: Story = "glass") {
+function show(isCalm = false, story: Slideshow = "glass") {
   const onDone = vi.fn();
   const { container } = render(<Novella story={story} facts={FACTS} isCalm={isCalm} onDone={onDone} />);
   /* The part that is typed letter by letter. */
@@ -110,11 +110,27 @@ it("the clock radio jumps from 13:36 to 13:37", () => {
   expect(before - litParts()).toBe(3);
 });
 
+it("the late shift goes from one day to the next, with the film in between", () => {
+  const onDone = vi.fn();
+  render(<Novella story="stayed" facts={FACTS} isCalm={false} onDone={onDone} />);
+  const days = createNovella("stayed", FACTS).filter(({ lines }) => lines.length > 0);
+  const lines = days.flatMap((day) => day.lines);
+  /* Tests have no canvas, so the film is over at once. */
+  for (const { text } of lines) {
+    expect(screen.getByRole("status").textContent).toBe(text);
+    expect(onDone).not.toHaveBeenCalled();
+    press("Enter");
+    press("Enter");
+  }
+  expect(onDone).toHaveBeenCalledWith(true);
+});
+
 it("the browser remembers which day it is, and its seed", () => {
   const game = createGame(77);
   game.ending = "stayed";
   saveLastEnding(game);
-  expect(loadLastEnding()).toEqual({ ending: "stayed", hadIntern: false, day: 2, seed: 77 });
+  /* Four of them have gone by in the ending. */
+  expect(loadLastEnding()).toEqual({ ending: "stayed", hadIntern: false, day: 5, seed: 77 });
   /* From before the days were counted. */
   localStorage.setItem("purge_ending", '{"ending":"stayed","hadIntern":true}');
   expect(loadLastEnding()).toEqual({ ending: "stayed", hadIntern: true });
@@ -160,7 +176,7 @@ describe("the kitchen on New Year's Eve", () => {
 });
 
 it("nothing gives an ending away: no warning at the start, and only a title at the end", () => {
-  for (const story of STORIES) {
+  for (const story of SLIDESHOWS) {
     const { container } = show(false, story);
     expect(container.textContent).not.toMatch(/sad|hospital|drinking|dying/);
     cleanup();
@@ -175,7 +191,7 @@ it("nothing gives an ending away: no warning at the start, and only a title at t
 });
 
 it("the other endings have their own story", () => {
-  for (const story of STORIES.filter((other) => other !== "glass")) {
+  for (const story of SLIDESHOWS.filter((other) => other !== "glass")) {
     const { container, onDone, typed } = show(false, story);
     for (const line of createNovella(story, FACTS).flatMap((scene) => scene.lines)) {
       press("Enter");
@@ -223,7 +239,7 @@ describe("the padded room", () => {
 
 it("every picture belongs to a scene, and is small enough for a phone", () => {
   const folder = resolve(__dirname, "../../assets/novella");
-  const names = [...SCENE_IDS, ...EXTRA_PICTURES].map(nameOf);
+  const names = [...PICTURE_IDS, ...EXTRA_PICTURES].map(nameOf);
   for (const file of readdirSync(folder).filter((name) => name !== "README.md")) {
     expect(names, file).toContain(nameOf(file));
     expect(statSync(resolve(folder, file)).size, file).toBeLessThan(300_000);
@@ -231,7 +247,7 @@ it("every picture belongs to a scene, and is small enough for a phone", () => {
 });
 
 it("there is a picture for every scene", () => {
-  for (const id of SCENE_IDS) expect(pictureOf(id), id).toBeTruthy();
+  for (const id of PICTURE_IDS) expect(pictureOf(id), id).toBeTruthy();
   for (const picture of [SNOW_PILED_UP, SNOW_LIT_UP, FIRST_SPARK]) expect(picture).toBeTruthy();
 });
 
@@ -245,7 +261,7 @@ it("the browser remembers how the last run ended", () => {
   const game = createGame(1);
   game.ending = "stayed";
   saveLastEnding(game);
-  expect(loadLastEnding()).toMatchObject({ ending: "stayed", day: 2 });
+  expect(loadLastEnding()).toMatchObject({ ending: "stayed", day: 5 });
   game.ending = null;
   saveLastEnding(game);
   expect(loadLastEnding()).toBeNull();
@@ -256,7 +272,7 @@ it("the browser remembers how the last run ended", () => {
 it("all endings can be found, also by somebody who goes home first", () => {
   localStorage.removeItem("purge_found");
   for (const ending of ["glass", "early", "dayRoom", "alone"] as const) rememberFound(ending);
-  expect(loadFoundEndings()).toEqual([...STORIES]);
+  expect(loadFoundEndings()).toEqual([...SLIDESHOWS]);
 });
 
 it("the browser remembers every ending that was found, once", () => {

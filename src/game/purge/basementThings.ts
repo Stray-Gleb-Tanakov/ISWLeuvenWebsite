@@ -43,7 +43,8 @@ export function furnishBasement(house: number, seed: number, random: () => numbe
       if (isTaken || random() < EMPTY_CAGES) continue;
       const { x, y } = cageMiddle(entrance, cage);
       const kind = LEFTOVERS[Math.floor(random() * LEFTOVERS.length)];
-      props.push({ kind, x: x + (random() - 0.5) * 0.8, y: y + (random() - 0.5) * 0.4 });
+      /* More to the left. On the right there may be something to take, see suppliesIn. */
+      props.push({ kind, x: x - 0.2 + (random() - 0.5) * 0.6, y: y + (random() - 0.5) * 0.4 });
     }
   }
   return props;
@@ -53,7 +54,7 @@ export function furnishBasement(house: number, seed: number, random: () => numbe
 export function suppliesIn(random: () => number): { kind: ItemKind; place: Point }[] {
   return Array.from({ length: PANELKI.entrances }, (_, entrance) => {
     const { x, y } = cageMiddle(entrance, Math.floor(random() * BIGGEST_CAGE));
-    return { kind: SUPPLIES[Math.floor(random() * SUPPLIES.length)], place: { x: x + 0.6, y: y - 0.3 } };
+    return { kind: SUPPLIES[Math.floor(random() * SUPPLIES.length)], place: { x: x + 0.75, y: y - 0.3 } };
   });
 }
 

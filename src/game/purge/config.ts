@@ -816,30 +816,27 @@ export const WAY_UP = {
   /* Seconds after NEXUS. */
   stairsOpenAfter: 6,
   healPerFloor: 20,
-  /* Dial-Up doesn't wait closer to the stairs than this. */
-  quietAroundStairs: 18,
-  /* Seconds before the first wreck on a floor moves. */
-  wrecksLieStillFor: 4,
   /* The share of the light that's left. */
   lightLeft: 0.4,
   phoneAfter: 9,
-  firstAmbush: 12,
-  /* The Night Shift comes after this share of its normal time. */
-  nightShiftHurry: 0.5,
+  /* How many of the Day Shift still fight, on every floor from the first one on. Nobody else does. */
+  lamps: [3, 1, 2, 2, 0],
+  /* They don't stand closer than this to where the player arrives. */
+  lampsFrom: 9,
+  /* The lamps that come on behind the player: how far apart, how far behind, and how many seconds between two. */
+  lampsApart: 3.4,
+  lampsBehind: 4.5,
+  lampsEvery: 0.5,
+  lampReach: 4.6,
+  lampLight: 0.62,
   badgeReach: 0.9,
-  /* Wrecks that get up again. */
-  wakesWithin: 5,
-  riseChance: 0.45,
-  riseTime: 1.3,
-  mostRise: 14,
-  healthLeft: 0.45,
+  /* What the heap throws. */
   brokenSpeed: 0.85,
   meetingLight: 0.95,
 };
 
 /* NEXUS, on the player's side. */
 export const DOG = {
-  turnSpeed: 9,
   body: { radius: 0.4, height: 0.7 },
   speed: 5.7,
   followDistance: 1.7,

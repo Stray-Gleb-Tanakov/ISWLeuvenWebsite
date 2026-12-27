@@ -4,14 +4,29 @@ import type { BodyAlbum } from "./bodyAlbum";
 import { dayShiftAlbum } from "./dayShiftBody";
 import { dialUpAlbum } from "./dialUpBody";
 import { houndAlbum } from "./houndBody";
+import { lunchAlbum } from "./lunchBody";
 import { callerAlbums } from "./onHoldPoses";
+import { offAlbum } from "./offBody";
+import { rackAlbum } from "./rackBody";
 import { rootAlbum } from "./rootBody";
 
-export type AlbumName = "dayShift" | "dialUp" | "root" | "thinCaller" | "wideCaller" | "hound";
+export type AlbumName =
+  | "dayShift"
+  | "lunch"
+  | "dialUp"
+  | "rack"
+  | "off"
+  | "root"
+  | "thinCaller"
+  | "wideCaller"
+  | "hound";
 
 export const ALBUMS: Record<AlbumName, BodyAlbum> = {
   dayShift: dayShiftAlbum,
+  lunch: lunchAlbum,
   dialUp: dialUpAlbum,
+  rack: rackAlbum,
+  off: offAlbum,
   root: rootAlbum,
   thinCaller: callerAlbums[0],
   wideCaller: callerAlbums[1],

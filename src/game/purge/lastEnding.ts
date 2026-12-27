@@ -6,12 +6,15 @@
 
 import { LAST_ENDING } from "./config";
 import { createIntern, speak } from "./intern";
+import { DAYS_IN_LATE_SHIFT } from "./novella";
 import type { Game, LastEnding } from "./types";
 
 export function rememberEnding({ ending, intern, day, seed }: Game): LastEnding | null {
   const isStuckInThisDay = day > 1 && ending === null;
-  if (ending === "stayed" || isStuckInThisDay) {
-    return { ending: "stayed", hadIntern: false, day: day + 1, seed };
+  if (isStuckInThisDay) return { ending: "stayed", hadIntern: false, day: day + 1, seed };
+  /* Quite a few of them have gone by in the ending itself. */
+  if (ending === "stayed") {
+    return { ending, hadIntern: false, day: Math.max(day, DAYS_IN_LATE_SHIFT) + 1, seed };
   }
   return ending ? { ending, hadIntern: intern !== null } : null;
 }

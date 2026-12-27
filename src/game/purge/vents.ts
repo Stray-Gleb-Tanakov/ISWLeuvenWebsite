@@ -12,6 +12,7 @@ import {
 import { floorAt } from "./level";
 import { chestOf } from "./player";
 import { createRobot } from "./spawn";
+import { haveAllStopped } from "./peace";
 import type { Game, Point, Vent } from "./types";
 
 /* spot is an open tile beside a wall. */
@@ -30,6 +31,7 @@ export function createVent(game: Game, spot: Point): Vent {
 }
 
 export function updateVents(game: Game, seconds: number) {
+  if (haveAllStopped(game)) return;
   for (const vent of game.vents) {
     if (vent.state !== "rattling") continue;
     vent.timeLeft -= seconds;

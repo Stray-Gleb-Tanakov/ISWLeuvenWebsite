@@ -18,7 +18,7 @@ import { climbTo } from "./wayUp";
 
 const happened = (game: Game, type: GameEvent["type"]) => game.events.filter((event) => event.type === type).length;
 const goUpstairs = (game: Game) => {
-  game.wayUp = { startedAt: 0, dog: null, hasBadge: false, risen: 0 };
+  game.wayUp = { startedAt: 0, dog: null, hasBadge: false };
 };
 
 function standAtPunchClock(game: Game) {

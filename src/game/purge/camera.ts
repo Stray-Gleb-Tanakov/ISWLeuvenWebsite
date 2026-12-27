@@ -6,7 +6,7 @@ import { CELL_HEIGHT, CELL_WIDTH, COLUMNS, ROWS, type Screen } from "./screen";
 import type { Game, Point, Point3 } from "./types";
 
 /* Half the width of the view at one tile away. 0.95 is a field of view of about 87 degrees. */
-const HALF_VIEW = 0.95;
+export const HALF_VIEW = 0.95;
 /* During a long fall the view gets a bit wider, which feels faster. */
 const RUSH_EXTRA_VIEW = 0.12;
 
@@ -29,8 +29,9 @@ export interface Camera extends Point3 {
   slopeEdges: Float32Array;
   /* How much narrower a row sees the world than a row through the middle of a level camera. */
   stretch: Float32Array;
-  /* How far the camera is tilted, in radians. Up is positive. */
+  /* How far the camera is tilted, in radians. Up is positive. slant is the same as a slope. */
   tilt: number;
+  slant: number;
   /* Half the width of the view at one tile away. */
   halfView: number;
   /* The size of something one tile big, one tile away, in the middle of the picture. */
@@ -39,25 +40,29 @@ export interface Camera extends Point3 {
 }
 
 export function createCamera(game: Game, effects: Effects): Camera {
-  const { player } = game;
-  const shake = effects.reducedMotion ? 0 : effects.shake;
-  const angle = player.angle + (Math.random() - 0.5) * shake * 0.018;
+  /* Whoever is being eaten doesn't decide any more where they look. */
+  const { swallowed } = effects;
+  const eyes = swallowed ?? { ...game.player, z: effects.eyeHeight };
+  const isHeld = swallowed !== null;
+  const shake = effects.reducedMotion || isHeld ? 0 : effects.shake;
+  const angle = eyes.angle + (Math.random() - 0.5) * shake * 0.018;
   const directionX = Math.cos(angle);
   const directionY = Math.sin(angle);
   const halfView = HALF_VIEW + (effects.reducedMotion ? 0 : effects.rush * RUSH_EXTRA_VIEW);
   const rowsPerTile = (COLUMNS * CELL_WIDTH) / (2 * halfView) / CELL_HEIGHT;
-  const lookingUp = Math.atan(player.pitch - leanForward(game, effects));
-  const tilt = lookingUp + viewMovement(effects, shake) / rowsPerTile;
+  const lookingUp = Math.atan(eyes.pitch - (isHeld ? 0 : leanForward(game, effects)));
+  const tilt = lookingUp + (isHeld ? 0 : viewMovement(effects, shake) / rowsPerTile);
   return {
-    x: player.x,
-    y: player.y,
-    z: effects.eyeHeight,
+    x: eyes.x,
+    y: eyes.y,
+    z: eyes.z,
     directionX,
     directionY,
     rightX: -directionY,
     rightY: directionX,
     ...createGrid(tilt, halfView, rowsPerTile),
     tilt,
+    slant: Math.tan(tilt),
     halfView,
     rowsPerTile,
     columnsPerTile: COLUMNS / (2 * halfView),
@@ -89,12 +94,19 @@ function createGrid(tilt: number, halfView: number, rowsPerTile: number): Grid {
     return share * furthest * (1 - spread) + Math.tan(share * furthestAngle) * spread;
   };
   return {
-    sides: Float32Array.from({ length: COLUMNS }, (_, column) => sideAt(column + 0.5)),
-    slopes: Float32Array.from({ length: ROWS }, (_, row) => slopeAt(row + 0.5)),
-    sideEdges: Float32Array.from({ length: COLUMNS + 1 }, (_, column) => sideAt(column)),
-    slopeEdges: Float32Array.from({ length: ROWS + 1 }, (_, row) => slopeAt(row)),
-    stretch: Float32Array.from({ length: ROWS }, (_, row) => stretchAt(row + 0.5)),
+    sides: listOf(COLUMNS, (column) => sideAt(column + 0.5)),
+    slopes: listOf(ROWS, (row) => slopeAt(row + 0.5)),
+    sideEdges: listOf(COLUMNS + 1, sideAt),
+    slopeEdges: listOf(ROWS + 1, slopeAt),
+    stretch: listOf(ROWS, (row) => stretchAt(row + 0.5)),
   };
+}
+
+/* Float32Array.from() does the same, but it's ten times slower, and this happens for every picture. */
+function listOf(length: number, numberAt: (index: number) => number): Float32Array {
+  const list = new Float32Array(length);
+  for (let index = 0; index < length; index++) list[index] = numberAt(index);
+  return list;
 }
 
 /* The way a column looks. For one tile ahead, so columns at the side go a longer way. */
@@ -106,30 +118,28 @@ export function columnDirection(camera: Camera, column: number): Point {
   };
 }
 
-/* Where a value belongs in a list of edges that goes up. 2.5 is in the middle between the edges 2 and 3. */
-function placeBetweenEdges(edges: Float32Array, value: number, sign: 1 | -1): number {
+/* Which column looks this far to the side. 2.5 is in the middle between the edges 2 and 3. */
+export function columnOfSide({ sideEdges }: Camera, side: number): number {
   let low = 0;
-  let high = edges.length - 1;
-  const wanted = value * sign;
+  let high = sideEdges.length - 1;
   while (high - low > 1) {
     const middle = (low + high) >> 1;
-    if (edges[middle] * sign <= wanted) low = middle;
+    if (sideEdges[middle] <= side) low = middle;
     else high = middle;
   }
-  const from = edges[low] * sign;
-  return low + (wanted - from) / (edges[low + 1] * sign - from);
+  const from = sideEdges[low];
+  return low + (side - from) / (sideEdges[low + 1] - from);
 }
 
-const columnOfSide = (camera: Camera, side: number) => placeBetweenEdges(camera.sideEdges, side, 1);
-const rowOfSlope = (camera: Camera, slope: number) => placeBetweenEdges(camera.slopeEdges, slope, -1);
 
-/* The stuck lift leans over. With reduced motion only a little. */
+/* The stuck lift leans over, and so does the bus on its long legs. With reduced motion only a little. */
 const CALM_LEAN = 0.2;
 
-function leanAlong({ stuckLift }: Game, effects: Effects, angle: number): number {
-  if (!stuckLift) return 0;
+function leanAlong({ stuckLift, busRide }: Game, effects: Effects, angle: number): number {
+  const leaning = stuckLift ?? busRide;
+  if (!leaning) return 0;
   const share = effects.reducedMotion ? CALM_LEAN : 1;
-  return (stuckLift.leanX * Math.cos(angle) + stuckLift.leanY * Math.sin(angle)) * share;
+  return (leaning.leanX * Math.cos(angle) + leaning.leanY * Math.sin(angle)) * share;
 }
 
 /* How far the floor goes down in front of the player, and on their right side. As slopes. */
@@ -175,8 +185,21 @@ export function columnAtSide(camera: Camera, side: number, depth: number): numbe
   return columnOfSide(camera, side / depth);
 }
 
+/* Further away from the picture than this is all the same. */
+const FAR_OUTSIDE = 5000;
+
 export function rowAtHeight(camera: Camera, height: number, depth: number): number {
   return rowOfSlope(camera, (height - camera.z) / depth);
+}
+
+/* The opposite of slopeAt() in createGrid(). This is asked thousands of times per picture. */
+export function rowOfSlope(camera: Camera, slope: number): number {
+  const slant = camera.slant;
+  const ahead = 1 + slope * slant;
+  /* Behind the plane of the picture. */
+  if (ahead <= 0) return slope < 0 ? FAR_OUTSIDE : -FAR_OUTSIDE;
+  const row = ROWS / 2 - ((slope - slant) / ahead) * camera.rowsPerTile;
+  return Math.max(-FAR_OUTSIDE, Math.min(FAR_OUTSIDE, row));
 }
 
 /* The opposite of rowAtHeight: how high something on this row is. */
@@ -208,24 +231,31 @@ const LEVEL = 0.002;
 export function straightenPicture(screen: Screen, camera: Camera) {
   if (Math.abs(camera.tilt) < LEVEL) return;
   const { sideEdges, stretch, halfView } = camera;
-  const glyphs = new Uint8Array(COLUMNS);
-  const ink = new Uint32Array(COLUMNS);
-  const paper = new Uint32Array(COLUMNS);
+  const { glyphs, ink, paper } = screen;
   for (let row = 0; row < ROWS; row++) {
     const start = row * COLUMNS;
-    glyphs.set(screen.glyphs.subarray(start, start + COLUMNS));
-    ink.set(screen.ink.subarray(start, start + COLUMNS));
-    paper.set(screen.paper.subarray(start, start + COLUMNS));
+    rowOf.glyphs.set(glyphs.subarray(start, start + COLUMNS));
+    rowOf.ink.set(ink.subarray(start, start + COLUMNS));
+    rowOf.paper.set(paper.subarray(start, start + COLUMNS));
+    const perColumn = (2 * halfView) / COLUMNS / stretch[row];
     let source = 0;
     for (let column = 0; column < COLUMNS; column++) {
-      const side = (((2 * (column + 0.5)) / COLUMNS - 1) * halfView) / stretch[row];
+      const side = (column + 0.5 - COLUMNS / 2) * perColumn;
       while (source < COLUMNS - 1 && sideEdges[source + 1] <= side) source++;
-      screen.glyphs[start + column] = glyphs[source];
-      screen.ink[start + column] = ink[source];
-      screen.paper[start + column] = paper[source];
+      if (source === column) continue;
+      glyphs[start + column] = rowOf.glyphs[source];
+      ink[start + column] = rowOf.ink[source];
+      paper[start + column] = rowOf.paper[source];
     }
   }
 }
+
+/* The row that is being straightened, as it was before. */
+const rowOf = {
+  glyphs: new Uint8Array(COLUMNS),
+  ink: new Uint32Array(COLUMNS),
+  paper: new Uint32Array(COLUMNS),
+};
 
 /* Where something is in the finished picture. Only for what is drawn after straightenPicture(). */
 export function placeInPicture(camera: Camera, point: Point3) {
@@ -274,26 +304,48 @@ const FLASH_RANGE = 12;
 /* The same circle, but for a picture that hasn't been straightened yet. */
 function beamThrough({ tilt, sides, stretch, halfView }: Camera): Float32Array {
   if (Math.abs(tilt) < LEVEL) return TORCH_BEAM;
-  const beam = new Float32Array(COLUMNS * ROWS);
-  for (let row = 0; row < ROWS; row++) {
+  tiltedBeam.fill(0);
+  for (let row = FIRST_LIT_ROW; row < ROWS - FIRST_LIT_ROW; row++) {
+    const scale = stretch[row] / halfView;
     for (let column = 0; column < COLUMNS; column++) {
-      const share = (sides[column] * stretch[row]) / halfView;
+      const share = sides[column] * scale;
+      if (share < -TORCH.beamRadius) continue;
+      if (share > TORCH.beamRadius) break;
       const shownColumn = Math.floor(((share + 1) / 2) * COLUMNS);
-      const isShown = shownColumn >= 0 && shownColumn < COLUMNS;
-      if (isShown) beam[row * COLUMNS + column] = TORCH_BEAM[row * COLUMNS + shownColumn];
+      tiltedBeam[row * COLUMNS + column] = TORCH_BEAM[row * COLUMNS + shownColumn];
     }
   }
-  return beam;
+  return tiltedBeam;
 }
+
+/* Only the latest picture needs it. */
+const tiltedBeam = new Float32Array(COLUMNS * ROWS);
+/* Above this row, and as far from the bottom, there is nothing but darkness. */
+const FIRST_LIT_ROW = Math.floor(TORCH_BEAM.findIndex((share) => share > 0) / COLUMNS);
 
 /* How bright something is, from 0 (black) to about 1. */
 export interface LightSource {
   at(cell: number, distance: number, roomLight: number): number;
+  /* For many cells at the same distance. */
+  onWall(distance: number, roomLight: number): WallLight;
 }
+
+/* The light in a cell is fixed + torch * beam[cell], but at most BRIGHTEST. */
+export interface WallLight {
+  fixed: number;
+  torch: number;
+  beam: Float32Array;
+}
+
+export const BRIGHTEST = 1.05;
+const NO_BEAM = new Float32Array(COLUMNS * ROWS);
 
 /* For the courtyard, as seen from a window. The flashlight doesn't get that far. */
 export const MOONLIGHT: LightSource = {
-  at: (_cell, distance, roomLight) => Math.min(1.05, roomLight * fadeWithDistance(distance, ROOM_LIGHT_RANGE)),
+  at: (_cell, distance, roomLight) => Math.min(BRIGHTEST, roomLight * fadeWithDistance(distance, ROOM_LIGHT_RANGE)),
+  onWall: (distance, roomLight) => {
+    return { fixed: roomLight * fadeWithDistance(distance, ROOM_LIGHT_RANGE), torch: 0, beam: NO_BEAM };
+  },
 };
 
 export class Light implements LightSource {
@@ -310,11 +362,23 @@ export class Light implements LightSource {
 
   /* roomLight is how bright that place is by itself. */
   at(cell: number, distance: number, roomLight: number): number {
-    const fromRoom = roomLight * fadeWithDistance(distance, ROOM_LIGHT_RANGE);
-    const fromTorch = this.torch * this.beam[cell] * fadeWithDistance(distance, TORCH.range);
-    const close = CLOSE_LIGHT * fadeWithDistance(distance, CLOSE_RANGE);
-    const fromFlash = this.flash * fadeWithDistance(distance, FLASH_RANGE);
-    return Math.min(1.05, fromRoom + fromTorch + close + fromFlash);
+    let light = this.withoutTorch(distance, roomLight);
+    const beam = this.torch * this.beam[cell];
+    if (beam > 0) light += beam * fadeWithDistance(distance, TORCH.range);
+    return light < BRIGHTEST ? light : BRIGHTEST;
+  }
+
+  onWall(distance: number, roomLight: number): WallLight {
+    const torch = this.torch * fadeWithDistance(distance, TORCH.range);
+    return { fixed: this.withoutTorch(distance, roomLight), torch, beam: this.beam };
+  }
+
+  /* Most cells are in the dark, and nothing times something doesn't have to be worked out. */
+  private withoutTorch(distance: number, roomLight: number): number {
+    let light = roomLight > 0 ? roomLight * fadeWithDistance(distance, ROOM_LIGHT_RANGE) : 0;
+    if (distance < CLOSE_RANGE) light += CLOSE_LIGHT * fadeWithDistance(distance, CLOSE_RANGE);
+    if (this.flash > 0) light += this.flash * fadeWithDistance(distance, FLASH_RANGE);
+    return light;
   }
 }
 

@@ -1,11 +1,10 @@
-/* 3D models of the ones who are too big for an office: Dial-Up, OFF, the technician, and the heap. */
+/* 3D models of the ones who are too big for an office: the technician and the heap. */
 
 import { createRandom } from "./geometry";
 import {
   ball,
   box,
   moved,
-  plus,
   resized,
   tube,
   turned,
@@ -25,40 +24,6 @@ const STEEL: Color = [178, 184, 192];
 const IRON: Color = [98, 104, 112];
 const RED: Color = [255, 58, 48];
 const AMBER: Color = [255, 186, 66];
-const WHITE_LAMP: Color = [236, 240, 248];
-
-/* ---------- Dial-Up ---------- */
-
-/* ---------- OFF ---------- */
-
-/* It has no colour, because there has never been any light on it. */
-const NOTHING: Color = [9, 10, 15];
-
-export function off(mood: "calm" | "stunned" | "striking", lamp: number, age: number): Model {
-  const eye = mood === "stunned" ? 0.042 : 0.02;
-  const reach = mood === "striking" ? 0.45 : 0.02;
-  const sway = Math.sin(age * 0.8) * 0.03;
-  const arms = [-1, 1].flatMap((side) => {
-    const elbow: Vector = [side * 0.3, reach * 0.4, 0.68 + reach * 0.5];
-    const hand: Vector = [side * (0.3 - reach * 0.2), reach, 0.3 + reach * 1.4];
-    const fingers = [-2, -1, 0, 1, 2].map((finger) => {
-      return tube(hand, plus(hand, [finger * 0.028, reach * 0.35 + 0.01, -0.17]), 0.01, NOTHING, { endRadius: 0.002 });
-    });
-    return [tube([side * 0.17, 0, 0.98], elbow, 0.035, NOTHING), tube(elbow, hand, 0.024, NOTHING), ...fingers];
-  });
-  const mouth = [-0.05, -0.025, 0, 0.025, 0.05].map((x) => {
-    return ball([sway + x, 0.105, 1.12 + Math.abs(x) * 0.5], 0.011, WHITE_LAMP, { glow: lamp });
-  });
-  const parts = [
-    ball([sway, 0, 1.2], [0.115, 0.105, 0.14], NOTHING),
-    ...[-0.048, 0.048].map((x) => ball([sway + x, 0.092, 1.22], eye, WHITE_LAMP, { glow: lamp })),
-    ...(mood === "striking" ? mouth : []),
-    tube([0, 0, 0.45], [0, 0, 1.02], 0.08, NOTHING, { endRadius: 0.17 }),
-    ...[-1, 1].map((side) => tube([side * 0.05, 0, 0.5], [side * 0.08, 0.01, 0], 0.04, NOTHING)),
-    ...arms,
-  ];
-  return { parts };
-}
 
 /* ---------- the technician ---------- */
 
@@ -75,7 +40,8 @@ export function technicianLeg(color: Color, lamp: number): Model {
     /* It ends in a screwdriver. */
     tube([0, 0, 0.0], [0, 0, 0.38], 0.004, STEEL, { endRadius: 0.05 }),
   ];
-  return { parts, shadow: 0.16 };
+  /* The lift is only three metres high, so his lamp is right in front of the player's face. */
+  return { parts: resized(parts, 0.62), shadow: 0.13 };
 }
 
 /* What looks in through the hole. */

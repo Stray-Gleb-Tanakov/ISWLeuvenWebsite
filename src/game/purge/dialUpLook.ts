@@ -44,7 +44,7 @@ function tiltOf({ mood }: Pick<DialUpLook, "mood">, { age, walked }: Robot): num
 }
 
 /* up: 1 stands, and less than that is still on its way up from the floor. */
-export function dialUpNow(robot: Robot, up: number): Model {
+export function dialUpNow(robot: Robot): Model {
   const look = moodAndPose(robot);
-  return dialUpModel({ ...look, time: robot.age, balance: { down: 1 - up, tilt: tiltOf(look, robot) } });
+  return dialUpModel({ ...look, time: robot.age, balance: { down: 0, tilt: tiltOf(look, robot) } });
 }

@@ -6,8 +6,7 @@ import { distanceBetween, stepsToSlope } from "./geometry";
 import { CreepingFrost } from "./creepingFrost";
 import { isBlowing } from "./hazards";
 import { ICE } from "./iceConfig";
-import { prepareIce } from "./iceReady";
-import { theIce } from "./iceWall";
+import { lightInTheCold, theIce } from "./iceCold";
 import { isOutside } from "./indoors";
 import { dyingView } from "./dying";
 import { isFreeFalling } from "./shaft";
@@ -22,10 +21,12 @@ import { randomBetween } from "./random";
 import { normalizeAngle } from "./geometry";
 import { isTorchWorking } from "./torch";
 import type { Color } from "./screen";
-import { STUCK_LIFT } from "./specialConfig";
+import { isFilmReady } from "./swallowFilm";
+import { swallowedView, type SwallowedView } from "./swallowing";
+import { SHAFT, STUCK_LIFT } from "./specialConfig";
 import { ROBOT_COLORS } from "./robotLooks";
 import { prepareBodies } from "./bodiesReady";
-import { giveThemBodies } from "./dayShiftLook";
+import { giveThemBodies } from "./realBodies";
 import type {
   Game,
   GameEvent,
@@ -90,6 +91,9 @@ const COLD_ENOUGH_FOR_BREATH = 0.3;
 const JAMS_AT = 0.75;
 
 /* Most values go from 1 (just happened) back to 0. */
+/* NEXUS walks along on the way up. */
+const WITH_THE_DOG = ["hound"] as const;
+
 export class Effects {
   particles: Particle[] = [];
   shake = 0;
@@ -116,6 +120,12 @@ export class Effects {
   torch = 1;
   /* The height of the player's eyes. Follows them smoothly up stairs. */
   eyeHeight: number = PLAYER.eyeHeight;
+  /* This computer can't keep up, see hurrying.ts. */
+  isHurried = false;
+  /* False for a film, which has asked for its own before. */
+  preparesPictures = true;
+  /* Where the eyes are while something eats the player. */
+  swallowed: SwallowedView | null = null;
   landing = 0;
   rush = 0;
   /* The last hyper beam, for as long as it can be seen. */
@@ -246,10 +256,6 @@ export class Effects {
       }
       case "robotMoves":
         this.leaveFootprint(event.x, event.y);
-        break;
-      case "wreckRises":
-        this.addSparks(event, this.eyeHeight - 0.45, 16, SPARK);
-        this.addShake(0.2);
         break;
       case "climbs":
         this.particles = [];
@@ -532,8 +538,7 @@ export class Effects {
     if (game.draught > 0) this.addDraught(game, seconds);
     this.addBreath(game, seconds);
     this.frost.update(game, seconds);
-    prepareIce(game);
-    prepareBodies(game.floor);
+    if (this.preparesPictures) prepareBodies(game.floor, game.wayUp?.dog ? WITH_THE_DOG : [], game.isInTheIce);
     giveThemBodies(player, game.robots);
     const speed = player.isOnGround ? Math.hypot(player.speedX, player.speedY) : 0;
     /* Every step is one deep bob. */
@@ -542,6 +547,7 @@ export class Effects {
     this.updateSway(player, seconds);
     this.updateShownWeapon(game, seconds);
     this.updateTorch(game, seconds);
+    this.updateSwallowed(game);
     this.updateEyeHeight(game, seconds);
     this.addAmbientSparks(game, seconds);
     this.addWind(game, seconds);
@@ -645,14 +651,23 @@ export class Effects {
 
   /* The torch fades slowly instead of flickering. It gets weaker as the Night Shift comes closer. */
   private updateTorch(game: Game, seconds: number) {
-    const target = torchTarget(game);
+    const target = torchTarget(game) * lightInTheCold(game);
     const maxChange = seconds * 2.2;
     const change = target - this.torch;
     this.torch += Math.max(-maxChange, Math.min(maxChange, change));
   }
 
+  /* Without that film it just gets dark in there. */
+  private updateSwallowed(game: Game) {
+    this.swallowed = this.reducedMotion || !isFilmReady() ? null : swallowedView(game);
+  }
+
+  isDyingCalmly({ bodyFall }: Game): boolean {
+    return this.reducedMotion || (bodyFall?.eatenBy !== undefined && this.swallowed === null);
+  }
+
   private updateEyeHeight(game: Game, seconds: number) {
-    const dying = dyingView(game, this.reducedMotion);
+    const dying = dyingView(game, this.isDyingCalmly(game));
     if (dying) {
       this.eyeHeight = game.player.z + dying.eyeHeight;
       return;
@@ -707,7 +722,7 @@ export class Effects {
     }
   }
 
-  /* The air comes from below, together with bits of the bridge. */
+  /* The air comes from below, with everything that is in it. */
   private addRushingAir({ player, shaft }: Game, seconds: number) {
     this.rush = Math.max(this.rush, 0.35);
     const count = Math.random() < (seconds * AIR_PER_SECOND) % 1 ? 1 : 0;
@@ -715,17 +730,19 @@ export class Effects {
     for (let index = 0; index < total; index++) {
       const angle = Math.random() * TURN;
       const distance = randomBetween(0.8, 5);
+      /* Dust at first. Further down it's snow, and the player falls faster than that. */
+      const isSnow = Math.random() < (shaft!.time / SHAFT.duration) ** 1.4 * 1.3;
       this.particles.push({
         x: player.x + Math.cos(angle) * distance,
         y: player.y + Math.sin(angle) * distance,
         height: player.z - randomBetween(3, 7),
-        speedX: 0,
-        speedY: 0,
+        speedX: isSnow ? randomBetween(-0.8, 0.8) : 0,
+        speedY: isSnow ? randomBetween(-0.8, 0.8) : 0,
         speedUp: this.reducedMotion ? 3 : shaft!.speed,
         timeLeft: 0.9,
-        glyph: "│",
-        color: WIND,
-        glows: true,
+        glyph: isSnow ? "*" : "·",
+        color: isSnow ? SNOW : DUST,
+        glows: isSnow,
         drifts: true,
       });
     }

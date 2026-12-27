@@ -8,10 +8,10 @@ import type { Story } from "@/game/purge/novella";
 
 const nothing = () => undefined;
 
-function showEnd(seenStory: Story | null) {
+function showEnd(seenStory: Story | null, killer = "the Day Shift") {
   const game = createGame(3);
   game.status = "dead";
-  game.killer = "the Day Shift";
+  game.killer = killer;
   keepDiary(game);
   const props = { game, seenStory, line: null, isNewBest: false, onRestart: nothing, onExit: nothing };
   render(<GameOverMenu {...props} />);
@@ -39,6 +39,11 @@ describe("the end screen", () => {
     fireEvent.click(screen.getByText("Run diary"));
     fireEvent.click(screen.getByText("copy"));
     expect(await screen.findByText(/won't let me copy/)).toBeTruthy();
+  });
+
+  it("lets whoever it was have the last word", () => {
+    showEnd(null, "the Lunch Break. you were delicious");
+    expect(screen.getByText("the Lunch Break got you on floor 1. you were delicious.")).toBeTruthy();
   });
 
   it("leaves the quiet endings alone", () => {

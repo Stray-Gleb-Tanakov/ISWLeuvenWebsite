@@ -1,6 +1,8 @@
 /* Background music. A low hum while nothing is going on, a bass line and drums during a fight, and a
    heartbeat when the player is badly hurt or the Night Shift is close. */
 
+import { playBusTick } from "./busSounds";
+import { playHerRoomTick } from "./herRoomSounds";
 import { getAudio, playNoise, playTone } from "./audio";
 import { distanceBetween } from "./geometry";
 import { playMuzakTick } from "./muzak";
@@ -50,6 +52,14 @@ export class Music {
 
 function playTick(game: Game, tick: number, delay: number) {
   if (game.special === "quiet") return;
+  if (game.herRoom) {
+    playHerRoomTick(game, tick, delay);
+    return;
+  }
+  if (game.busRide) {
+    playBusTick(game, tick, delay);
+    return;
+  }
   const tickInBar = tick % TICKS_PER_BAR;
   /* When the lift is stuck, there is only the lift. */
   if (game.stuckLift) {

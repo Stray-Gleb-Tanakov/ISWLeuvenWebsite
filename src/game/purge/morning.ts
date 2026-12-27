@@ -213,7 +213,8 @@ const excusesFor = (game: Game) => (hasNobodyLeft(game) ? LIGHT_IS_OFF : NOBODY_
 
 export function canGoBack({ morning, player }: Game): boolean {
   if (!morning || morning.choice) return false;
-  const hasLeft = morning.told >= 2;
+  /* She has said something, so nobody goes back in by accident. */
+  const hasLeft = morning.told >= 1;
   return hasLeft && distanceBetween(player, DOOR) < MORNING.doorReach;
 }
 

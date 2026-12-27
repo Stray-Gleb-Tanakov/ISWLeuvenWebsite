@@ -30,6 +30,7 @@ const VIEW: Camera = {
   sides: Float32Array.from({ length: COLUMNS }, (_, column) => ((2 * (column + 0.5)) / COLUMNS - 1) * HALF_VIEW),
   slopes: Float32Array.from({ length: ROWS }, (_, row) => (ROWS / 2 - row - 0.5) / ROWS_PER_TILE),
   sideEdges: Float32Array.from({ length: COLUMNS + 1 }, (_, column) => ((2 * column) / COLUMNS - 1) * HALF_VIEW),
+  slant: 0,
   slopeEdges: Float32Array.from({ length: ROWS + 1 }, (_, row) => (ROWS / 2 - row) / ROWS_PER_TILE),
   stretch: new Float32Array(ROWS).fill(1),
   tilt: 0,

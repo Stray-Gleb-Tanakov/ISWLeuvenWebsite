@@ -22,6 +22,8 @@ export interface BodyShape {
   dyeAt?: (x: number, y: number, z: number) => Dye;
   /* How much it shines, and whether dust stays on it. */
   shine: number;
+  /* For something that is black: how bright its edges are, from 0 to 255. It gets no other light. */
+  edge?: number;
   isDusty?: boolean;
   /* How far it goes on behind its front, in tiles. */
   thick: number;
@@ -73,13 +75,17 @@ export interface Extent {
 }
 
 export interface BodyPicture {
-  /* What somebody sees first, and what is behind that. For most bodies only where it's something thin, like a cord. */
+  /* What somebody sees first, and what is behind that. For most bodies only where it's something thin, like a
+     cord. */
   layers: readonly [Layer, Layer];
   extent: Extent;
 }
 
 export interface Layer {
-  /* How far every spot is towards whoever took the picture, or EMPTY. */
+  /* Most of a picture is empty. So this has a number for every spot, 0 where nothing is, and everything below only
+     exists for the others, in the order of these numbers. The first one is 1. */
+  numbers: Uint16Array;
+  /* How far it is towards whoever took the picture. */
   front: Float32Array;
   /* How far it goes on behind that. */
   thick: Float32Array;

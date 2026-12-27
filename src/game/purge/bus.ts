@@ -24,11 +24,13 @@ export function createBus(time: number): Bus {
 
 export function updateBus(game: Game, seconds: number) {
   const { bus } = game.snow!;
+  /* This time it stops here, see busStop.ts. */
+  if (bus.stop) return;
   if (!bus.isHere) {
     if (game.time > bus.comesAt) startRoute(game, bus);
     return;
   }
-  moveBus(game, bus, seconds);
+  walkBus(game, bus, seconds);
   if (bus.distanceLeft <= 0) {
     bus.isHere = false;
     bus.comesAt = game.time + BUS.pause;
@@ -54,7 +56,8 @@ function startRoute(game: Game, bus: Bus) {
   });
 }
 
-function moveBus(game: Game, bus: Bus, seconds: number) {
+/* One moment further on its way. */
+export function walkBus(game: Game, bus: Bus, seconds: number) {
   const stepsBefore = Math.floor(bus.walked / BUS.stride);
   const distance = BUS.speed * seconds;
   bus.walked += distance;
@@ -80,6 +83,7 @@ function putFootDown(game: Game, bus: Bus) {
     y: bus.y + Math.cos(bus.angle) * side,
   };
   game.events.push({ type: "busSteps", ...foot });
-  if (distanceBetween(foot, game.player) > BUS.footReach) return;
+  /* Nobody who has waited for it gets hurt. */
+  if (bus.stop || distanceBetween(foot, game.player) > BUS.footReach) return;
   damagePlayer(game, BUS.damage, foot, "the bus. it was on time");
 }

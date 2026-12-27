@@ -37,11 +37,12 @@ import {
   tileAt,
   type Surface,
 } from "./level";
-import { furnishCanteen, isCanteen } from "./canteen";
+import { furnishCanteen, isCanteen, putUpStack } from "./canteen";
 import { CANTEEN_FLOOR, LUNCH } from "./canteenConfig";
 import { ruinCanteen } from "./canteenLook";
 import { generateCanteen } from "./canteenPlan";
 import { bringDogAlong } from "./dog";
+import { isTaken, OWN_REACH } from "./elbowRoom";
 import { ICE } from "./iceConfig";
 import { bringInternAlong } from "./intern";
 import { createArena, generateLevel, type GeneratedLevel } from "./levelGenerator";
@@ -62,6 +63,7 @@ import { generateStoreys } from "./storeyPlan";
 import { hangUpSuit, wearSuit } from "./suit";
 import { addSnowDrifts } from "./snowDrifts";
 import { angleOfLongestView } from "./securityCameras";
+import { clearTheWay } from "./solidThings";
 import { createRobot, dropItem } from "./spawn";
 import { hangUpValves } from "./valves";
 import { createVent } from "./vents";
@@ -147,6 +149,7 @@ export function clearFloor(game: Game, floor: number) {
     wrapped: null,
     stuckToIce: null,
     iceArrivesAt: Infinity,
+    iceVisits: 0,
     ride: null,
     riderHintAt: null,
     riderHints: 0,
@@ -154,6 +157,8 @@ export function clearFloor(game: Game, floor: number) {
     dressing: null,
     liftRefusedAt: null,
     morning: null,
+    herRoom: null,
+    busRide: null,
     heap: null,
     vault: null,
     killsBeforeFloor: game.kills,
@@ -225,6 +230,7 @@ function setUpFloor(game: Game) {
 
   /* Before anything else, so that nothing stands on a bench. */
   if (game.floor === HELPDESK_FLOOR) furnishHelpdesk(game);
+  if (isCanteen(game.floor)) putUpStack(game, generated);
   const spots = new SpotPicker(game);
   if (sealedRoom) fillSealedRoom(game, sealedRoom);
   /* On the first floor they are in the fuse boxes. On the second somebody has eaten them. */
@@ -251,6 +257,7 @@ function setUpFloor(game: Game) {
     furnishCanteen(game, generated);
   }
   placeClubThings(game);
+  clearTheWay(game);
 
   player.angle = angleOfLongestView(game, eyesOf(player));
   /* He only comes when he's sent for. See takeFuse in player.ts. */
@@ -396,9 +403,10 @@ function placeFuses(game: Game, spots: SpotPicker) {
   const alreadyPlaced = game.items.filter((item) => item.kind === "fuse").length + inHands;
   for (let count = alreadyPlaced; count < game.fusesNeeded; count++) {
     const isInNewRoom = (spot: Spot) => spot.steps > 24 && !usedRooms.has(roomOf(spot));
+    const isGood = (spot: Spot) => canReturnFrom(game, spot) && isFreeForItem(game, spot);
     const spot =
-      spots.take((candidate) => isInNewRoom(candidate) && canReturnFrom(game, candidate)) ??
-      spots.take((candidate) => candidate.steps > 8 && canReturnFrom(game, candidate));
+      spots.take((candidate) => isInNewRoom(candidate) && isGood(candidate)) ??
+      spots.take((candidate) => candidate.steps > 8 && isGood(candidate));
     if (!spot) continue;
     usedRooms.add(roomOf(spot));
     dropItem(game, "fuse", spot);
@@ -418,7 +426,8 @@ function fillSealedRoom(game: Game, { left, top, right, bottom }: TileArea) {
       if (isFree) spots.push({ x: x + 0.5, y: y + 0.5 });
     }
   }
-  const takeSpot = () => spots.splice(Math.floor(random() * spots.length), 1)[0];
+  const free = spots.filter((spot) => !isTaken(game.props, spot, OWN_REACH.item));
+  const takeSpot = () => free.splice(Math.floor(random() * free.length), 1)[0];
   for (const kind of SEALED_ITEMS) dropItem(game, kind, takeSpot());
   /* On the first floor they are in the fuse boxes. */
   if (game.floor !== OLD_FLOOR) dropItem(game, "fuse", takeSpot());
@@ -432,21 +441,33 @@ function isAgainstWall({ level }: Game, spot: Point): boolean {
   return surfaceAt(level, spot.x, spot.y) === "ground" && wallBeside(level, spot) !== null;
 }
 
+/* The same, and nothing is standing there yet. The middle of whatever comes there is this far from that of the
+   tile. */
+const TO_WALL = 0.28;
+
+function isFreeWall(game: Game, spot: Point): boolean {
+  if (!isAgainstWall(game, spot)) return false;
+  const wall = wallBeside(game.level, spot)!;
+  const place = { x: spot.x + wall.x * TO_WALL, y: spot.y + wall.y * TO_WALL };
+  const isOnItem = game.items.some((item) => distanceBetween(item, place) < OWN_REACH.onWall + OWN_REACH.item);
+  return !isOnItem && !isTaken(game.props, place, OWN_REACH.onWall);
+}
+
 /* Spread out. The first one is close to where the player starts. */
 function placeLockers(game: Game, spots: SpotPicker) {
   for (let index = 0; index < FLOORS[game.floor].lockers; index++) {
     const maxSteps = index === 0 ? 14 : Infinity;
     const spot = spots.take((candidate) => {
       if (candidate.steps < 2 || candidate.steps >= maxSteps) return false;
-      if (!isAgainstWall(game, candidate)) return false;
+      if (!isFreeWall(game, candidate)) return false;
       return game.lockers.every((locker) => distanceBetween(locker, candidate) >= 3);
     });
     if (!spot) continue;
 
     const wall = wallBeside(game.level, spot)!;
     game.lockers.push({
-      x: spot.x + wall.x * 0.28,
-      y: spot.y + wall.y * 0.28,
+      x: spot.x + wall.x * TO_WALL,
+      y: spot.y + wall.y * TO_WALL,
       open: false,
       content: pickLockerContent(game, index),
     });
@@ -483,19 +504,38 @@ function pickPoorContent(game: Game): LockerContent {
   return roll < 0.76 ? "plate" : "nothing";
 }
 
+const ITEMS_APART = 0.5;
+/* The middle of a tile, and if that's taken, somewhere else on it. */
+const CORNERS = [
+  [0.5, 0.5],
+  [0.12, 0.12],
+  [0.88, 0.88],
+  [0.12, 0.88],
+  [0.88, 0.12],
+];
+
+function isFreeForItem(game: Game, spot: Point): boolean {
+  const { props, items, lockers, terminals, phones, robots, fans } = game;
+  const machines = fans.flatMap((fan) => (fan.kind === "side" ? [fan.machine] : []));
+  const others = [...items, ...lockers, ...terminals, ...phones, ...robots, ...machines];
+  const isApart = others.every((other) => distanceBetween(other, spot) > ITEMS_APART);
+  return isApart && !isTaken(props, spot, OWN_REACH.item);
+}
+
 function placeItems(game: Game, spots: SpotPicker, treasures: Point[]) {
   const { looseItems } = FLOORS[game.floor];
-  for (const kind of looseItems ?? [...LOOSE_ITEMS, ...LOCKED_ROOM_ITEMS]) {
-    const spot = spots.take(({ steps }) => steps > 6);
-    if (spot) dropItem(game, kind, spot);
-  }
   /* Somebody left a stapler next to the cake. */
   const cake = game.props.find(({ kind }) => kind === "oldCake");
   if (cake) dropItem(game, "staples", { x: cake.x - 0.34, y: cake.y + 0.5 });
+  for (const kind of looseItems ?? [...LOOSE_ITEMS, ...LOCKED_ROOM_ITEMS]) {
+    const spot = spots.take((candidate) => candidate.steps > 6 && isFreeForItem(game, candidate));
+    if (spot) dropItem(game, kind, spot);
+  }
   for (const { x, y } of treasures) {
     const kinds = TREASURES;
     const kind = kinds[Math.floor(game.random() * kinds.length)];
-    dropItem(game, kind, { x: x + 0.5, y: y + 0.5 });
+    const places = CORNERS.map(([cornerX, cornerY]) => ({ x: x + cornerX, y: y + cornerY }));
+    dropItem(game, kind, places.find((place) => isFreeForItem(game, place)) ?? places[1]);
   }
 }
 
@@ -561,7 +601,7 @@ function placeTerminals(game: Game, spots: SpotPicker) {
   for (let count = 0; count < FLOORS[game.floor].terminals; count++) {
     const spot = spots.take((candidate) => {
       const isSpreadOut = game.terminals.every((other) => distanceBetween(other, candidate) > 12);
-      return candidate.steps > 6 && isSpreadOut && isAgainstWall(game, candidate);
+      return candidate.steps > 6 && isSpreadOut && isFreeWall(game, candidate);
     });
     if (!spot) return;
     const wall = wallBeside(game.level, spot)!;
@@ -574,7 +614,7 @@ function placePhones(game: Game, spots: SpotPicker) {
   for (let count = 0; count < PHONE.perFloor; count++) {
     const spot = spots.take((candidate) => {
       const isSpreadOut = game.phones.every((phone) => distanceBetween(phone, candidate) > 12);
-      return candidate.steps > 8 && isSpreadOut && isAgainstWall(game, candidate);
+      return candidate.steps > 8 && isSpreadOut && isFreeWall(game, candidate);
     });
     if (!spot) return;
     const wall = wallBeside(game.level, spot)!;
@@ -586,6 +626,9 @@ function placePhones(game: Game, spots: SpotPicker) {
 /* What a kind of robot needs of its spot. */
 function isSpotFor(game: Game, kind: RobotKind, spot: Point): boolean {
   const surface = surfaceAt(game.level, spot.x, spot.y);
+  /* Nobody stands in a desk, or on the loot. */
+  const isOnItem = game.items.some((item) => distanceBetween(item, spot) < OWN_REACH.robot);
+  if (isOnItem || isTaken(game.props, spot, OWN_REACH.robot)) return false;
   if (kind === "walker" || kind === "vending") return isAgainstWall(game, spot);
   /* Not on the tables. */
   if (kind === "lunch") return surface === "ground";

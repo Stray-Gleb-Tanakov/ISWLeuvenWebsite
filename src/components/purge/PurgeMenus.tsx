@@ -9,7 +9,7 @@ import { houseOf } from "@/game/purge/flats";
 import { formatTime } from "@/game/purge/formatTime";
 import { visitedFlat } from "@/game/purge/indoors";
 import { HELPLINES, STORIES, STORY_TITLES, type Story } from "@/game/purge/novella";
-import type { Place } from "@/game/purge/savedRun";
+import type { Place } from "@/game/purge/nextPlace";
 import type { Game, SpecialFloor, UpgradeId } from "@/game/purge/types";
 import CopyDiary from "./CopyDiary";
 import { MOUSE_SPEED, type BestRun } from "./storage";
@@ -70,6 +70,8 @@ const PLACE_NAMES: Record<SpecialFloor, string> = {
   duel: "a dark room",
   archive: "the archive",
   meeting: "the meeting room",
+  herRoom: "the button without a number",
+  bus: "line 2",
   morning: "the way home",
 };
 
@@ -322,7 +324,7 @@ export const GameOverMenu = (props: GameOverMenuProps) => {
   const [showsDiary, setShowsDiary] = useState(false);
   const { title, description } = seenStory ? { title: STORY_TITLES[seenStory] } : describeEnding(game);
   /* Nobody gets points for these, and ISW-Chan has nothing to say about them. */
-  const isOnlyTitle = seenStory === "glass" || game.ending === "alone";
+  const isOnlyTitle = seenStory === "glass" || game.ending === "alone" || game.ending === "unplugged";
   const winColor = isOnlyTitle ? "text-slate-300" : "text-primary";
   const titleColor = game.status === "won" ? winColor : "text-red-400";
   return (
@@ -416,14 +418,20 @@ function placeOfDeath(game: Game): string {
   return name ?? `on floor ${floor + 1}`;
 }
 
+/* Some of them have something to add: "the Lunch Break got you on floor 2. you were delicious." */
+function whoGotYou({ killer }: Game, place: string): string {
+  const [name, ...remarks] = (killer ?? "").split(". ");
+  return [`${name} got you ${place}`, ...remarks].map((sentence) => `${sentence}.`).join(" ");
+}
+
 function describeEnding(game: Game): EndingText {
   /* The slideshow was skipped. */
   if (game.status === "won") return { title: game.ending === "stayed" ? STORY_TITLES.stayed : "home" };
   const place = placeOfDeath(game);
   if (game.wayUp) {
-    const description = `${game.killer} got you ${place}, on the way out. You were going home.`;
+    const description = `${whoGotYou(game, `${place}, on the way out`)} You were going home.`;
     return { title: "almost", description };
   }
   const again = game.day > 1 ? " It's 13:37 again." : "";
-  return { title: "lights out", description: `${game.killer} got you ${place}.${again}` };
+  return { title: "lights out", description: `${whoGotYou(game, place)}${again}` };
 }

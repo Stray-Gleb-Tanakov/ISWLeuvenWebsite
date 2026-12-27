@@ -1,7 +1,7 @@
 /* How far somebody can see in the snow. */
 
 import type { Game } from "./types";
-import { MORNING, PANELKI, SNOW_FLOOR } from "./specialConfig";
+import { BUS_RIDE, MORNING, PANELKI, SNOW_FLOOR } from "./specialConfig";
 import { blizzardStrength } from "./weather";
 import { WHITEOUT_SIGHT, whiteoutOf } from "./whiteout";
 
@@ -19,6 +19,9 @@ export function sightDistance(game: Game): number {
 function findSight(game: Game): number {
   const { special, time } = game;
   if (special === "morning") return MORNING.sight;
+  /* From high up, and through a warm window. */
+  const storm = game.snow?.storm;
+  if (storm !== undefined) return BUS_RIDE.sight + (WHITEOUT_SIGHT - BUS_RIDE.sight) * Math.sqrt(storm);
   const { clearSight, blizzardSight } = special === "panelki" ? PANELKI : SNOW_FLOOR;
   const sight = clearSight + (blizzardSight - clearSight) * blizzardStrength(time);
   /* Seeing less goes much faster at first, or nobody would notice the storm until they're in it. */

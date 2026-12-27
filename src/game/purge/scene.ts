@@ -1,5 +1,6 @@
 /* Draws what the player sees: the level, everything standing in it, and the weapon in their hand. */
 
+import { cameraOutsideBus, outsideOfBus } from "./busOutside";
 import { drawHyperBeam } from "./beamView";
 import { drawLooseCable } from "./cableView";
 import {
@@ -38,6 +39,7 @@ import { isPeaceful } from "./peace";
 import { robotCentre } from "./robotBody";
 import { CELL_HEIGHT, CELL_WIDTH, COLUMNS, ROWS, type Color, type Screen } from "./screen";
 import { closeEyes, rollScreen } from "./screenRoll";
+import { drawSwallowing } from "./swallowView";
 import { tiltScreen } from "./screenTilt";
 import { drawScreenTint } from "./screenTint";
 import { glareOf, type Glare } from "./dayShiftLook";
@@ -133,6 +135,7 @@ export function drawScene(screen: Screen, game: Game, effects: Effects) {
     vents,
     metalDoors,
     isCalm: effects.reducedMotion,
+    isHurried: effects.isHurried,
   };
   if (game.level.terrain) drawSnowfield({ ...view, footprints: effects.footprints });
   else if (isInHouse(game)) {
@@ -141,7 +144,7 @@ export function drawScene(screen: Screen, game: Game, effects: Effects) {
   } else {
     const window = new Glass();
     drawRooms({ ...view, window });
-    if (window.cells.length > 0) lookIntoYard(view, window);
+    if (window.cells.length > 0) lookThroughWindow(view, window);
   }
   effects.frost.draw(screen, camera, game);
   drawObjects(view);
@@ -152,7 +155,7 @@ export function drawScene(screen: Screen, game: Game, effects: Effects) {
     drawHyperBeam(screen, camera, end, timeLeft, effects.reducedMotion);
   }
   tiltScreen(screen, (leanSideways(game, effects) * CELL_WIDTH) / CELL_HEIGHT);
-  const dying = dyingView(game, effects.reducedMotion);
+  const dying = dyingView(game, effects.isDyingCalmly(game));
   const hasPutWeaponAway = (isPeaceful(game) || dying !== null) && effects.weaponRaised === 0;
   /* Pulling something out takes both hands. */
   const areHandsBusy = game.pulledFor > 0;
@@ -160,7 +163,8 @@ export function drawScene(screen: Screen, game: Game, effects: Effects) {
   if (isOnIce) drawOwnHands(view);
   else if (game.rope.hanging && !dying) drawRope(screen, camera, game.rope.hanging, brightnessOf(effects));
   else if (!hasPutWeaponAway && !areHandsBusy) drawHeldWeapon(screen, game, effects);
-  if (dying) rollScreen(screen, dying.roll);
+  if (effects.swallowed) drawSwallowing(screen, game, brightnessOf(effects));
+  else if (dying) rollScreen(screen, dying.roll);
   else if (!game.hiding && !game.stuckToIce) drawCrosshair(view);
   drawScreenTint(screen, game, effects);
   if (dying) closeEyes(screen, dying.eyelids);
@@ -202,20 +206,25 @@ function lookOutside(view: View, panes: Panes) {
   }
 }
 
-/* The same for the only window under the ground. */
-function lookIntoYard(view: View, { cells, distances }: Glass) {
-  const camera = cameraInYard(view.game, view.camera);
+/* Eyes get used to the dark, up there. */
+const CLEAR_NIGHT = 1.5;
+
+/* The same for the only window under the ground, and for the ones on the bus. */
+function lookThroughWindow(view: View, glass: Glass) {
+  const { cells, distances } = glass;
+  const isOnBus = view.game.busRide !== null;
+  const camera = isOnBus ? cameraOutsideBus(view.game, view.camera) : cameraInYard(view.game, view.camera);
   const outside: View = {
     ...view,
     camera,
-    game: yardBelow(view.game, camera),
+    game: isOnBus ? outsideOfBus(view.game, camera) : yardBelow(view.game, camera),
     screen: screenOutside(),
     light: MOONLIGHT,
     isThroughGlass: true,
   };
-  drawSnowfield({ ...outside, footprints: view.effects.footprints, glass: distances });
+  drawSnowfield({ ...outside, footprints: view.effects.footprints, glass: distances, glassRows: glass });
   drawObjects(outside);
-  copyThroughGlass(outside.screen, view.screen, { cells });
+  copyThroughGlass(outside.screen, view.screen, { cells }, isOnBus ? CLEAR_NIGHT : undefined);
 }
 
 /* True if nothing of the level is in front of something this far away. */
@@ -473,6 +482,8 @@ const CROSSHAIR_STILL: Color = [255, 236, 170];
 /* Only a dot, for finding things. With a gun up there are four marks, and they come closer together the longer
    it's held still: everything the gun can hit is between them. */
 function drawCrosshair({ game, screen, effects }: View) {
+  /* When everything is out, that's everything. */
+  if (game.story.isDark) return;
   const column = COLUMNS / 2;
   const row = ROWS / 2;
   if (effects.hitMarker > 0) {

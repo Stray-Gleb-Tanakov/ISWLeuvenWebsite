@@ -35,7 +35,9 @@ export default defineConfig(({ mode }) => ({
   },
   // the APIs have their own tests (node's runner: npm --prefix food-api test)
   test: {
+    setupFiles: ["src/game/testWorker.ts"],
     testTimeout: 20_000, // some tests play whole games; 5 s was too tight on a busy machine
-    exclude: [...configDefaults.exclude, "food-api/**", "members-api/**", "door-api/**"],
+    // .claude can hold whole copies of this project, with the same tests
+    exclude: [...configDefaults.exclude, ".claude/**", "food-api/**", "members-api/**", "door-api/**"],
   },
 }));

@@ -20,10 +20,11 @@ import { heardFrom, placeSeenFrom } from "./seam";
 import { isRoomLit, isTorchWorking } from "./torch";
 import { hearsWhileOnHold } from "./helpdesk";
 import { nexusHears } from "./nexus";
+import { hasStopped } from "./peace";
 import type { Game, Player, Point, Robot } from "./types";
 
 export function startHunting(game: Game, robot: Robot) {
-  if (robot.isAtWindow) return;
+  if (robot.isAtWindow || hasStopped(game, robot)) return;
   robot.awareness = "hunting";
   robot.suspicion = 1;
   robot.lostFor = 0;

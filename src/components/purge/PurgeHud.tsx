@@ -1,4 +1,6 @@
 import ChanReaction from "./ChanReaction";
+import BusAnswers from "./BusAnswers";
+import HelperBox from "./HelperBox";
 import NoSignal from "./NoSignal";
 import { formatTime } from "@/game/purge/formatTime";
 import Intercom from "./Intercom";
@@ -53,6 +55,13 @@ import { radiatorInReach } from "@/game/purge/radiators";
 import { canClockOutSelf, countOnDuty, nextCard, punchClockInReach } from "@/game/purge/timeCards";
 import { fuseBoxInReach, hasPower, leverInReach, nextWing, wingGoal } from "@/game/purge/wings";
 import { canInterruptStory } from "@/game/purge/quietFloor";
+import { canKeepWord } from "@/game/purge/busMemories";
+import { canGetOff, canGreetHim, canPressStop, isOnSeat, seatInReach } from "@/game/purge/busRide";
+import { canGetIn } from "@/game/purge/busStop";
+import { KEEPS_WORD } from "@/game/purge/busTexts";
+import { canPetCat, canSitDown, isSitting, secondsOnBeanbag } from "@/game/purge/herRoomRest";
+import { HER_ROOM } from "@/game/purge/specialConfig";
+import { canHoldPlug, isAtLiftBelow, isHoldingPlug, questionNow } from "@/game/purge/herRoom";
 import { isAtGenerator, isOutOfReach, snowObjective } from "@/game/purge/snowPlaces";
 import type { BasementThing, Game, Player, Point, Robot } from "@/game/purge/types";
 import { canGuessNumber, canPullSword } from "@/game/purge/vault";
@@ -147,6 +156,7 @@ const BesidesTheMap = ({ game, announcement, keyLabel }: Omit<PurgeHudProps, "li
       </div>
     )}
     <ActionHint game={game} keyLabel={keyLabel} />
+    <BusAnswers game={game} />
     <ChanBox game={game} />
     {!game.openTerminal && <Whiteboard game={game} />}
     {game.openTerminal && (
@@ -168,7 +178,9 @@ const ChanBox = ({ game }: { game: Game }) => {
   /* Somebody has to do up the buckles. */
   const isBusy = game.dressing !== null && game.dressing.time > SUIT.darkFrom;
   const isOverTheTop = game.ride !== null && game.ride.time > 1;
-  if (hasLeft || isBusy || isOverTheTop || isOutOfReach(game)) return <NoSignal />;
+  const isUnplugged = game.herRoom?.plug === "out";
+  if (hasLeft || isBusy || isOverTheTop || isUnplugged || isOutOfReach(game)) return <NoSignal />;
+  if (game.herRoom?.plug === "back") return <HelperBox game={game} />;
   return game.story.isDark ? null : <ChanReaction game={game} />;
 };
 
@@ -217,6 +229,9 @@ const Objective = ({ game }: { game: Game }) => {
         <p className="text-amber-300">
           {wayOnward(game)}
         </p>
+      )}
+      {hasArrow && game.wayUp?.below && !game.special && (
+        <p className="text-[0.8em] text-muted-foreground">lift, down {directionTo(game, game.wayUp.below)}</p>
       )}
     </div>
   );
@@ -308,6 +323,11 @@ function actionHint(game: Game, useKey: string): string | null {
   if (canGoHome(game)) return `[${useKey}] go home`;
   if (canGoBack(game)) return `[${useKey}] go back in`;
   if (canInterruptStory(game)) return `[${useKey}] interrupt her`;
+  if (isAtLiftBelow(game)) return `[${useKey}] the button without a number`;
+  if (canKeepWord(game)) return `[${useKey}] ${KEEPS_WORD.hint}`;
+  if (game.herRoom) return herRoomHint(game, useKey);
+  if (game.busRide) return busHint(game, useKey);
+  if (canGetIn(game)) return `[${useKey}] get in`;
   if (isAtGenerator(game)) return `[${useKey}] pull the cord`;
   if (game.panelki) return panelkiHint(game, useKey);
   if (canPutOnSuit(game)) return `[${useKey}] put it on`;
@@ -388,6 +408,26 @@ function heldHint({ grab, wrapped, stuckToIce }: Game, useKey: string): string |
   return wrapped ? holdHint(useKey, "tear it off", wrapped.tornFor / COPY.tearTime) : null;
 }
 
+function busHint(game: Game, useKey: string): string | null {
+  const ride = game.busRide!;
+  if (isOnSeat(game)) return ride.phase === "arrived" ? `[${useKey}] get up` : null;
+  if (canGetOff(game)) return `[${useKey}] get off`;
+  if (canPressStop(game)) return `[${useKey}] the red button: last stop, please`;
+  if (canGreetHim(game)) return `[${useKey}] say hi`;
+  return seatInReach(game) ? `[${useKey}] sit down` : null;
+}
+
+/* While somebody pulls there's nothing on the screen but her. */
+function herRoomHint(game: Game, useKey: string): string | null {
+  const question = questionNow(game);
+  if (question) return `[${useKey}] ${question}`;
+  if (isSitting(game)) return secondsOnBeanbag(game) < HER_ROOM.hintFor ? `[${useKey}] get up` : null;
+  if (canSitDown(game)) return `[${useKey}] sit down`;
+  if (canPetCat(game)) return `[${useKey}] pet the cat`;
+  if (isHoldingPlug(game) || !canHoldPlug(game)) return null;
+  return `hold [${useKey}]: ${game.herRoom!.plug === "in" ? "pull the plug" : "put it back"}`;
+}
+
 const THING_HINTS: Record<BasementThing, string> = {
   laundry: "fold a shirt",
   train: "stop the train",
@@ -420,7 +460,7 @@ function panelkiHint(game: Game, useKey: string): string | null {
 const Condition = ({ game, keyLabel }: GameAndKeys) => {
   const { player } = game;
   const isLow = player.health < LOW_HEALTH;
-  if (game.special === "morning") return null;
+  if (game.special === "morning" || game.herRoom || game.busRide) return null;
   if (game.special === "quiet") {
     return (
       <div className="absolute bottom-[3%] left-[2%]">

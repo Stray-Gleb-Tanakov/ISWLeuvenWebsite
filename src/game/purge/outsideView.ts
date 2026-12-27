@@ -167,10 +167,10 @@ export function screenOutside(): Screen {
 }
 
 /* The distance of the glass stays, so things in the room are still in front of it. */
-export function copyThroughGlass(from: Screen, to: Screen, { cells }: Pick<Pane, "cells">) {
+export function copyThroughGlass(from: Screen, to: Screen, { cells }: Pick<Pane, "cells">, share = GLASS_SHARE) {
   const behindGlass = (color: number) => {
     const [red, green, blue] = unpackColor(color);
-    return packColor(red * GLASS_SHARE + DIRT, green * GLASS_SHARE + DIRT, blue * GLASS_SHARE + DIRT);
+    return packColor(red * share + DIRT, green * share + DIRT, blue * share + DIRT);
   };
   for (const cell of cells) {
     to.glyphs[cell] = from.glyphs[cell];

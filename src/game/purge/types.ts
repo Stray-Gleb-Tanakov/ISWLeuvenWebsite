@@ -9,6 +9,7 @@ import type { Notes } from "./notes";
 import type { Story } from "./quietFloor";
 import type { Recording, Yesterday } from "./recording";
 import type { DiaryPage } from "./diary";
+import type { QuestionId } from "./busTexts";
 
 export interface Point {
   x: number;
@@ -121,6 +122,8 @@ export interface Robot extends Point3 {
   suspicion: number;
   /* Seconds since a hunting robot last saw the player. */
   lostFor: number;
+  /* The ICE, after it has let somebody go: when it isn't there any more. */
+  leavesAt?: number;
   /* Where a patrolling robot is walking to, and how long it still stands still. */
   patrolGoal: Point | null;
   restTime: number;
@@ -141,6 +144,8 @@ export interface Robot extends Point3 {
   aimSlope: number;
   /* It was a wreck before, and it's still getting up until this game time. */
   isBroken: boolean;
+  /* On the way back up, when nearly everybody else has stopped. */
+  stillFights?: boolean;
   risesUntil: number;
   /* When it can use what it learned about the player again. */
   dodgesAt: number;
@@ -439,6 +444,8 @@ export interface Intern extends Point3 {
   lostFor: number;
   speaksAt: number;
   isMoving: boolean;
+  /* In tiles. Older runs don't have this. */
+  walked?: number;
   isDucking: boolean;
   swingTime: number;
   fetching: { itemId: number; steps: Int16Array; until: number } | null;
@@ -517,6 +524,61 @@ export interface Bus extends Point {
   distanceLeft: number;
   comesAt: number;
   isNoticed: boolean;
+  /* What it does at the stop, see busStop.ts. Null while it only passes by. */
+  stop?: BusAtStop | null;
+  /* Seen by somebody who is sitting in it: only its legs. */
+  isAroundPlayer?: boolean;
+}
+
+export interface BusAtStop {
+  /* arriving: on its way to the stop. leaving: getting up and walking off. */
+  phase: "arriving" | "kneeling" | "waiting" | "leaving";
+  /* Seconds. */
+  time: number;
+  /* From 0, on its long legs, to 1, on the ground with the doors open. */
+  kneels: number;
+  /* The player was close enough to get in. */
+  wasSeen: boolean;
+}
+
+/* What the player has said on the bus: the number of the answer, or null for silence. */
+export interface BusAnswers {
+  waited: number | null;
+  somebody: number | null;
+  hasPromised: boolean;
+  hasTold: boolean;
+  /* On which floors ISW-Chan has already remembered something about it. */
+  remembered: number[];
+  /* The player is telling somebody what the last stop is called. */
+  telling: { told: number; nextAt: number } | null;
+}
+
+/* Line 2, from the inside. */
+export interface BusRide {
+  phase: "gettingUp" | "walking" | "kneeling" | "arrived";
+  /* Seconds since that began. */
+  time: number;
+  /* How many tiles it has walked. */
+  walked: number;
+  /* From 0, on the ground, to 1. */
+  height: number;
+  /* How far it leans, as a slope. */
+  leanX: number;
+  leanY: number;
+  /* What is going to be said next, and when. */
+  step: number;
+  nextAt: number;
+  /* Lines that still have to be said before the next step. */
+  replies: string[];
+  question: QuestionId | null;
+  askedAt: number;
+  /* The place where the player is sitting. */
+  seat: Point | null;
+  hasBeenAskedToSit: boolean;
+  hasGreeted: boolean;
+  hasSaidBye: boolean;
+  /* From 0 to 1: how white the windows are. */
+  storm: number;
 }
 
 /* Only in the snow. */
@@ -543,6 +605,10 @@ export interface Snow {
   shore: Point;
   snowman: Snowman;
   bus: Bus;
+  /* The one at the bus stop. */
+  sign?: { isRead: boolean };
+  /* Only for whoever looks at it from the bus: from 0 to 1, how much of the storm there is. */
+  storm?: number;
 }
 
 /* Who is behind a door. caretaker: has the key to the basement. home: the player's own flat. kitchen:
@@ -602,8 +668,10 @@ export interface Car extends Point {
 
 /* How the player's body falls when they die. */
 export interface BodyFall {
-  /* There is nothing left that could fall. */
-  isEaten?: boolean;
+  /* The robot that is eating them, see swallowing.ts. Then there is nothing left that could fall. */
+  eatenBy?: number;
+  /* How high their eyes were when it began. */
+  eyesWere?: number;
   /* Nothing moves any more. */
   isFrozen?: boolean;
   /* Seconds since then. */
@@ -708,8 +776,9 @@ export interface Vault {
 
 /* NEXUS, after he was spared. */
 export interface Dog extends Point3 {
-  /* The way he looks. Runs that were saved before he had a body don't have this. */
+  /* The way he looks, and how far he has walked. Runs from before he had a body don't have this. */
   facing?: number;
+  walked?: number;
   speedZ: number;
   isMoving: boolean;
   /* Seconds left with his mouth shut on something. */
@@ -725,8 +794,41 @@ export interface WayUp {
   dog: Dog | null;
   /* The Intern's. */
   hasBadge: boolean;
-  /* Wrecks that got up again on this floor. */
-  risen: number;
+  /* Where the player has walked on this floor, see lampsBehind.ts. Older runs don't have this. */
+  trail?: (Point & { isLit: boolean })[];
+  nextLampAt?: number;
+  /* The lift with one more button, once the stairs are open, and when ISW-Chan lets that slip. See herRoom.ts. */
+  below?: Point;
+  belowKnownAt?: number;
+  /* The player has pressed it. */
+  goesBelow?: boolean;
+}
+
+/* The room below the last floor, with the laptop that ISW-Chan runs on. */
+export interface HerRoom {
+  lines: string[];
+  told: number;
+  nextLineAt: number;
+  /* back: it has been out, and it isn't her any more. */
+  plug: "in" | "out" | "back";
+  /* When that last changed. */
+  changedAt: number;
+  /* After it came out, the player has to let go of the key first. */
+  hasOpenHands: boolean;
+  /* For how many seconds somebody has been pulling at the plug, or pushing it back in. */
+  heldFor: number;
+  /* How many lines there have been since then. */
+  warned: number;
+  timesLetGo: number;
+  /* Null for somebody who isn't on the beanbag. */
+  satDownAt: number | null;
+  saidSitting: number;
+  hasPetted: boolean;
+  /* Questions for the program of 2019. */
+  asked: number;
+  /* When the doors of the lift began to shut behind the player. */
+  leavesAt: number | null;
+  hasSaidLastWords: boolean;
 }
 
 /* What the player sees between two places. dark: a staircase. */
@@ -772,8 +874,8 @@ export interface FloorMemory {
 }
 
 /* home: with their own key. early: they rang the bell, and somebody was there. alone: with their own key,
-   but they left everybody behind. */
-export type Ending = "home" | "stayed" | "early" | "alone";
+   but they left everybody behind. unplugged: they took the lift down instead, and pulled her plug. */
+export type Ending = "home" | "stayed" | "early" | "alone" | "unplugged";
 
 /* What the browser remembers of it. */
 export interface LastEnding {
@@ -1032,6 +1134,8 @@ export interface Input extends HeldButtons {
   look: number;
   crouch: boolean;
   weapon?: WeaponId;
+  /* What to answer: the number key, counted from 0. */
+  choice?: number;
 }
 
 /* What happened in a step. The screen turns these into sound, sparks and voice lines. */
@@ -1112,6 +1216,17 @@ export type GameEvent =
   | { type: "placeFound"; id: SnowPlace["id"] }
   | { type: "snowmanSeen"; times: number }
   | { type: "busSeen" }
+  | { type: "busSignRead"; minutes: number; isFirstTime: boolean }
+  | { type: "busClockSet"; dueAt: number | null }
+  | { type: "busComes" }
+  | { type: "busWaits" }
+  | { type: "busAtHome" }
+  | { type: "busLeaves" }
+  | ({ type: "busKneels"; isGettingUp: boolean } & Point)
+  | { type: "busDoors"; isShutting: boolean }
+  | { type: "busWalks"; isLeft: boolean }
+  | { type: "busChimes" }
+  | { type: "busAsks" }
   | ({ type: "busSteps" } & Point)
   | { type: "cordPulled"; starts: boolean }
   | ({ type: "lampLights" } & Point)
@@ -1201,7 +1316,9 @@ export type GameEvent =
   | { type: "wrapTorn" }
   | ({ type: "serversHum"; isNextTo: boolean } & Point)
   /* The third floor. */
-  | ({ type: "iceArrives"; hasPlayerInside: boolean } & Point)
+  | ({ type: "iceShrugs" | "iceHurries" } & Point)
+  | { type: "iceLeaves" }
+  | ({ type: "iceArrives"; hasPlayerInside: boolean; isAgain: boolean } & Point)
   | ({ type: "iceCreaks" } & Point)
   | ({ type: "iceKnocks" } & Point)
   | { type: "iceBreathes" }
@@ -1283,6 +1400,13 @@ export type GameEvent =
   | ({ type: "bodyFalls" } & Point)
   | { type: "memory"; line: string }
   | { type: "figureLeaves" }
+  /* In her room. */
+  | ({ type: "catPurrs" } & Point)
+  | { type: "plugWiggles" }
+  | { type: "plugOut" }
+  | { type: "plugIn" }
+  | { type: "helperSpeaks" }
+  | { type: "counterJumps" }
   | { type: "yesterdayAppears"; line: string }
   | { type: "jump" }
   | { type: "landed"; impact: number }
@@ -1318,7 +1442,6 @@ export type GameEvent =
   | { type: "nexusDecided"; spared: boolean }
   | { type: "stairsOpen" }
   | { type: "climbs"; floor: number; line: string }
-  | ({ type: "wreckRises" } & Point)
   | { type: "badgeFound" }
   | ({ type: "dogBarks" } & Point)
   | { type: "bellRings" }
@@ -1347,6 +1470,8 @@ export type SpecialFloor =
   | "duel"
   | "archive"
   | "meeting"
+  | "herRoom"
+  | "bus"
   | "morning";
 
 export type ChanMood = "cold" | "curious" | "attached";
@@ -1469,6 +1594,10 @@ export interface Game {
   /* On the third floor: the player is stuck to the ICE, see iceWall.ts. */
   stuckToIce: { time: number; tornFor: number } | null;
   iceArrivesAt: number;
+  /* How many times it has come in on this floor. */
+  iceVisits: number;
+  /* What the player has found out about it the hard way. */
+  iceHints: { hits: number; hasHurried: boolean; hasLeft: boolean };
   /* The last player who touched it for too long was the one from the run before. */
   isInTheIce: boolean;
   /* On the fourth floor: in a cabin that is turning around, see paternoster.ts. */
@@ -1498,6 +1627,13 @@ export interface Game {
   heap: Heap | null;
   vault: Vault | null;
   morning: Morning | null;
+  herRoom: HerRoom | null;
+  busRide: BusRide | null;
+  /* When the bus really comes, like Date.now(). Null if nobody has read the sign yet. See busTimes.ts. */
+  busDueAt: number | null;
+  /* The player is on it. */
+  takesBus: boolean;
+  busAnswers: BusAnswers | null;
   /* Null on the way down. */
   wayUp: WayUp | null;
   /* The numbered floors, once the player has left them. */
@@ -1518,6 +1654,8 @@ export interface Game {
   killer: string | null;
   /* Null as long as the player is alive. */
   bodyFall: BodyFall | null;
+  /* Where the player got caught between two things, and for how long, see solidThings.ts. */
+  wedged: Point & { time: number };
   sparedNexus: boolean;
   ending: Ending | null;
   /* From an earlier run: the player has seen what ISW means. */

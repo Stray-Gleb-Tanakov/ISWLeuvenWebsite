@@ -82,9 +82,12 @@ export function houndModel(game: Game, robot: Robot): Model {
 }
 
 /* He walks along, and he sits down when nobody has to be bitten. */
-export function dogModel(game: Game, { isMoving, biteTime }: Dog): Model {
+/* In tiles, from one picture to the next. */
+const DOG_STEP = 0.5;
+
+export function dogModel(game: Game, { isMoving, biteTime, walked = 0 }: Dog): Model {
   const isResting = isPeaceful(game) && !isMoving;
-  const walk = WALK[Math.floor(game.time * 3.4) % WALK.length];
+  const walk = WALK[Math.floor(walked / DOG_STEP) % WALK.length];
   const waiting: HoundPoseId = isResting ? "lying" : "sitting";
   const pose = biteTime > 0 ? "stretched" : isMoving ? walk : waiting;
   /* Somebody has switched one of them back on. */

@@ -48,9 +48,8 @@ export function colorOf({ kind, isBroken, isOverclocked }: Robot): Color {
 /* A robot's lamps show its mood: off, dim, suspicious, hunting, or about to attack. Most of them stay dark until the
    moment before they attack. */
 export function lampOf(robot: Robot): number {
-  const { kind, action, awareness, suspicion, windup, stunTime } = robot;
+  const { kind, action, awareness, suspicion, windup } = robot;
   if (!ROBOTS[kind].glows && windup <= 0) return 0;
-  if (kind === "off") return stunTime > 0 ? 1.4 : 0.75;
   if (action === "down" || action === "sit") return 0.3;
   if (awareness === "asleep") return kind === "vending" ? 0.6 : 0.05;
   if (awareness === "patrol") return 0.3 + suspicion * 0.4;

@@ -18,6 +18,20 @@ const PAPER: Color = [224, 220, 204];
 const LAMP: Color = [246, 240, 214];
 const CARPET: Color = [96, 44, 48];
 
+/* From where to where everything is, above the floor. A tile is 2.7 metres. */
+const KICK_PLATE = 0.1;
+const HANDRAIL = { from: 0.355, to: 0.39 };
+const SEAM = 0.78;
+const MIRROR_AT = { from: 0.45, to: 0.94, frame: 0.02 };
+const CERTIFICATE = { from: 0.5, to: 0.7, left: 0.38, right: 0.62 };
+const BUTTONS = { from: 0.44, to: 0.74, left: 0.4, right: 0.64, rows: 6 };
+const DOORS = { top: 0.82, left: 0.15, right: 0.85 };
+const DISPLAY = { from: 0.89, to: 1.04, left: 0.36, right: 0.64 };
+
+const isWithin = (value: number, from: number, to: number): boolean => value > from && value < to;
+/* How far something is between two sides, from 0 to 1. */
+const shareOf = (value: number, from: number, to: number): number => (value - from) / (to - from);
+
 const plain = (color: Color, brightness: number): Paint => {
   return { glyph: "█", color, brightness, glows: false };
 };
@@ -63,38 +77,38 @@ function paintShaftAbove({ across, height }: LiftSpot): Paint {
 }
 
 function paintPanels({ tileX, tileY, across, height }: LiftSpot): Paint {
-  const isRail = height > 0.86 && height < 0.93;
-  if (isRail) return plain(RAIL, 0.95);
-  const isKickPlate = height < 0.22;
-  if (isKickPlate) return plain(STEEL, 0.34);
-  const isSeam = across < 0.03 || across > 0.97 || Math.abs(height - 1.5) < 0.012;
+  if (isWithin(height, HANDRAIL.from, HANDRAIL.to)) return plain(RAIL, 0.95);
+  if (height < KICK_PLATE) return plain(STEEL, 0.34);
+  const isSeam = across < 0.02 || across > 0.98 || Math.abs(height - SEAM) < 0.007;
   if (isSeam) return plain(STEEL, 0.25);
-  const hasCertificate = tileX === 2 && tileY === 0;
-  const isCertificate = across > 0.32 && across < 0.68 && height > 1.02 && height < 1.42;
-  if (hasCertificate && isCertificate) return paintCertificate(across, height);
+  const { left, right, from, to } = CERTIFICATE;
+  const isCertificate = isWithin(across, left, right) && isWithin(height, from, to);
+  if (tileX === 2 && tileY === 0 && isCertificate) return paintCertificate(across, height);
   /* Brushed steel: thin stripes, all a bit different. */
-  const stripe = (hashTile(Math.floor(across * 40), tileX * 7 + tileY) % 100) / 100;
+  const stripe = (hashTile(Math.floor(across * 60), tileX * 7 + tileY) % 100) / 100;
   return plain(STEEL, 0.5 + stripe * 0.12);
 }
 
 /* The last inspection was a while ago. */
 function paintCertificate(across: number, height: number): Paint {
-  const isText = across > 0.37 && across < 0.62 && (height * 13) % 1 < 0.35;
-  const isStamp = Math.hypot(across - 0.58, (height - 1.1) * 1.2) < 0.055;
+  const { left, right, from, to } = CERTIFICATE;
+  const column = shareOf(across, left, right);
+  const row = shareOf(height, from, to);
+  const isStamp = Math.hypot(column - 0.72, (row - 0.24) * 0.85) < 0.16;
   if (isStamp) return plain(RED, 0.8);
+  const isText = isWithin(column, 0.14, 0.84) && (row * 5.2) % 1 < 0.35;
   return plain(PAPER, isText ? 0.35 : 0.9);
 }
 
 function paintMirrorSide(spot: LiftSpot): Paint {
   const { across, height } = spot;
-  const isMirror = height > 0.98 && height < 1.86;
-  if (!isMirror) return paintPanels(spot);
-  const isFrame = height < 1.02 || height > 1.82;
-  if (isFrame) return plain(RAIL, 0.7);
+  const { from, to, frame } = MIRROR_AT;
+  if (!isWithin(height, from, to)) return paintPanels(spot);
+  if (!isWithin(height, from + frame, to - frame)) return plain(RAIL, 0.7);
   /* A slanted reflection, and a crack. */
   const along = across + spot.tileY;
-  const isShine = Math.abs((along + height * 0.5) % 1.3 - 0.4) < 0.07;
-  const isCrack = Math.abs(along - 2.2 - Math.sin(height * 11) * 0.05 - height * 0.2) < 0.012;
+  const isShine = Math.abs(((along + height * 0.9) % 1.3) - 0.4) < 0.07;
+  const isCrack = Math.abs(along - 2.2 - Math.sin(height * 20) * 0.03 - height * 0.34) < 0.009;
   if (isCrack) return plain(RAIL, 1);
   return plain(MIRROR, isShine ? 1.1 : 0.62);
 }
@@ -104,10 +118,12 @@ function paintDoorSide(spot: LiftSpot, lift: StuckLift): Paint {
   if (tileY !== LIFT_DOOR.y) {
     return tileY > LIFT_DOOR.y ? paintButtons(spot, lift) : paintPanels(spot);
   }
-  if (height > 1.72) return paintDisplay(across, height, lift);
-  if (Math.abs(across - 0.5) < 0.022) return paintGap(height, lift);
-  const isEdge = across < 0.05 || across > 0.95 || height > 1.68;
-  const isGroove = Math.abs(across - 0.27) < 0.015 || Math.abs(across - 0.73) < 0.015;
+  const { top, left, right } = DOORS;
+  if (height > top) return paintDisplay(across, height, lift);
+  if (!isWithin(across, left, right)) return plain(DOOR_STEEL, 0.42);
+  if (Math.abs(across - 0.5) < 0.016) return paintGap(height, lift);
+  const isEdge = !isWithin(across, left + 0.025, right - 0.025) || height > top - 0.02;
+  const isGroove = Math.abs(Math.abs(across - 0.5) - 0.175) < 0.01;
   return plain(DOOR_STEEL, isEdge || isGroove ? 0.3 : 0.6);
 }
 
@@ -121,18 +137,15 @@ function paintGap(height: number, lift: StuckLift): Paint {
   return glowing(AMBER, 0.06 + glow * 0.9);
 }
 
-const BUTTON_ROWS = 6;
-
 function paintButtons(spot: LiftSpot, lift: StuckLift): Paint {
-  const { across, height } = spot;
-  const isPanel = across > 0.34 && across < 0.72 && height > 0.98 && height < 1.62;
+  const { left, right, from, to, rows } = BUTTONS;
+  const isPanel = isWithin(spot.across, left, right) && isWithin(spot.height, from, to);
   if (!isPanel) return paintPanels(spot);
-  const column = Math.floor(((across - 0.34) / 0.38) * 2);
-  const row = Math.floor(((height - 0.98) / 0.64) * BUTTON_ROWS);
-  const insideX = (((across - 0.34) / 0.38) * 2) % 1;
-  const insideY = (((height - 0.98) / 0.64) * BUTTON_ROWS) % 1;
-  const isButton = Math.hypot(insideX - 0.5, (insideY - 0.5) * 0.7) < 0.3;
+  const across = shareOf(spot.across, left, right) * 2;
+  const up = shareOf(spot.height, from, to) * rows;
+  const isButton = Math.hypot((across % 1) - 0.5, ((up % 1) - 0.5) * 0.7) < 0.3;
   if (!isButton) return plain(DOOR_STEEL, 0.42);
+  const [column, row] = [Math.floor(across), Math.floor(up)];
   const isPressed = column === 0 && row === 3;
   if (isPressed && hasPower(lift)) return glowing(AMBER, 0.95);
   const isAlarm = column === 1 && row === 0;
@@ -154,12 +167,13 @@ function symbolsFor(lift: StuckLift): [string, string] {
 }
 
 function paintDisplay(across: number, height: number, lift: StuckLift): Paint {
-  const isScreen = across > 0.3 && across < 0.7 && height > 1.76 && height < 1.98;
+  const { left, right, from, to } = DISPLAY;
+  const isScreen = isWithin(across, left, right) && isWithin(height, from, to);
   if (!isScreen) return plain(DOOR_STEEL, 0.4);
-  const position = ((across - 0.3) / 0.4) * 2;
+  const position = shareOf(across, left, right) * 2;
   const symbol = symbolsFor(lift)[Math.min(1, Math.floor(position))];
   const column = Math.floor((position % 1) * 5) - 1;
-  const row = Math.floor((1 - (height - 1.76) / 0.22) * 7) - 1;
+  const row = Math.floor((1 - shareOf(height, from, to)) * 7) - 1;
   const isInside = column >= 0 && column < 3 && row >= 0 && row < 5;
   const isLit = isInside && symbol[row * 3 + column] === "1";
   return isLit ? glowing(RED, 1) : plain(DARK, 1);

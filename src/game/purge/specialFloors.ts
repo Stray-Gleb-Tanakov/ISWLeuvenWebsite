@@ -2,15 +2,18 @@
 
 import { setUpArchive, updateArchive } from "./archive";
 import { updateBus } from "./bus";
-import { SPECIAL_FLOORS } from "./config";
+import { getOffAtHome, updateBusStop, updateLeavingBus } from "./busStop";
+import { setUpBusRide, updateBusRide } from "./busRide";
 import { rememberFloor } from "./floorMemory";
 import { clearFloor, enterFloor, startFloor } from "./floors";
+import { setUpHerRoom, updateHerRoom } from "./herRoom";
 import { updateIce } from "./ice";
 import { setUpMeeting } from "./meetingRoom";
 import { setUpMorning } from "./morning";
 import { dropDuelSupplies, setUpDuel } from "./off";
 import { arriveBesidePipe, setUpPanelki, updatePanelki } from "./panelki";
 import { distanceToPipe } from "./pipes";
+import { nextPlaceDown } from "./nextPlace";
 import { arriveThrough } from "./passage";
 import { setUpQuietFloor, updateQuietFloor } from "./quietFloor";
 import { saveRun } from "./savedRun";
@@ -36,6 +39,8 @@ const SET_UP: Record<SpecialFloor, (game: Game) => void> = {
   duel: setUpDuel,
   archive: setUpArchive,
   meeting: setUpMeeting,
+  herRoom: setUpHerRoom,
+  bus: setUpBusRide,
   morning: setUpMorning,
 };
 
@@ -59,10 +64,11 @@ export function goDown(game: Game) {
 }
 
 export function goToNextPlace(game: Game) {
-  const specials = SPECIAL_FLOORS[game.floor] ?? [];
-  const next = specials[game.special ? specials.indexOf(game.special) + 1 : 0];
-  if (next) enterSpecialFloor(game, next);
-  else enterFloor(game, game.floor + 1);
+  const { floor, special } = nextPlaceDown(game);
+  const comesByBus = game.special === "bus";
+  if (special) enterSpecialFloor(game, special);
+  else enterFloor(game, floor);
+  if (comesByBus) getOffAtHome(game);
   const wayIn = findWayIn(game);
   if (wayIn) arriveThrough(game, wayIn);
 }
@@ -70,6 +76,7 @@ export function goToNextPlace(game: Game) {
 /* Null if there is no door: the player falls into the snow, and walks into the courtyard. */
 function findWayIn({ floor, special }: Game): PassageKind | null {
   if (special === "snow" || special === "panelki") return null;
+  if (special === "bus") return "dark";
   const isFromBasement = special === null && floor === 2;
   return special === "lift" || isFromBasement ? "dark" : "lift";
 }
@@ -77,10 +84,15 @@ function findWayIn({ floor, special }: Game): PassageKind | null {
 export function updateSpecialFloor(game: Game, seconds: number) {
   if (game.special === "lift") updateStuckLift(game, seconds);
   if (game.special === "quiet") updateQuietFloor(game, seconds);
+  if (game.special === "herRoom") updateHerRoom(game, seconds);
+  if (game.special === "bus") updateBusRide(game, seconds);
   if (game.special === "duel") dropDuelSupplies(game);
   if (game.special === "archive") updateArchive(game, seconds);
   if (game.special === "snow") updateSnow(game, seconds);
-  if (game.special === "panelki") updatePanelki(game, seconds);
+  if (game.special === "panelki") {
+    updatePanelki(game, seconds);
+    updateLeavingBus(game, seconds);
+  }
   if (game.special === "shaft") {
     const hasLanded = updateShaft(game, seconds);
     if (hasLanded) goDown(game);
@@ -93,6 +105,7 @@ function updateSnow(game: Game, seconds: number) {
   updatePlaces(game, seconds);
   updateSnowman(game);
   updateBus(game, seconds);
+  updateBusStop(game, seconds);
   if (hasWalkedThrough(game)) walkOn(game);
 }
 
