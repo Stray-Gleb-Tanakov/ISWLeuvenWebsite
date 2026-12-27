@@ -94,8 +94,6 @@ export const DAY_SHIFT = {
   /* What's left in the battery is good for the flashlight. */
   charge: 35,
   apart: 6,
-  /* Seconds after the first fuse. */
-  nightShiftAfter: 16,
 };
 
 /* The two halves of the first floor, see wings.ts. */
@@ -956,12 +954,14 @@ export const NIGHT_SHIFT = {
   watchRangeInLight: 12,
   watchRangeInDark: 3.5,
   touchRange: 0.75,
+  /* Of all four shakes together. */
   damage: 30,
-  damagePerFloor: 4,
+  /* It takes longer once it doesn't let go by itself any more. */
+  tearTime: 1.2,
+  tearTimeAgain: 1.9,
   /* Seconds before it comes back after touching the player, or after sudo. */
   backAfterTouch: 70,
   backAfterSudo: 60,
-  firstArrival: 30,
 };
 
 export const NEXUS = {

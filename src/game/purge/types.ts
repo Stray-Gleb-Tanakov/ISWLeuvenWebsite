@@ -174,6 +174,8 @@ export interface Robot extends Point3 {
   jamsAgainAt: number;
   /* NIGHT SHIFT only: the player is looking at it, so it stands still. */
   frozen: boolean;
+  /* The Night Shift: how far away the player was when it last moved. */
+  closeTo: number;
   /* NEXUS only. */
   action: NexusAction;
   actionTime: number;
@@ -222,14 +224,18 @@ export interface Fed {
   times: number;
 }
 
-/* It has the player, see lunch.ts. */
+/* It has the player, see lunch.ts and nightShiftGrab.ts. */
 export interface Grab {
+  by: "lunch" | "night";
   robotId: number;
   time: number;
   /* How long the player has been pulling. */
   tornFor: number;
   /* Too weak to get out. */
   isMeal: boolean;
+  /* The Night Shift: whether it has never done that before, and from when on it's over. */
+  isFirst: boolean;
+  letsGoAt: number | null;
 }
 
 /* A copy around the head of the player, see copies.ts. look says of whom. */
@@ -576,6 +582,7 @@ export interface BusRide {
   seat: Point | null;
   hasBeenAskedToSit: boolean;
   hasGreeted: boolean;
+  greetedAt?: number;
   hasSaidBye: boolean;
   /* From 0 to 1: how white the windows are. */
   storm: number;
@@ -1162,6 +1169,9 @@ export type GameEvent =
   | ({ type: "doorBroken" } & Point)
   | ({ type: "nightShiftArrives" } & Point)
   | ({ type: "nightShiftMoves" } & Point)
+  | ({ type: "nightShiftGrabs" } & Point)
+  | ({ type: "nightShiftShakes" } & Point)
+  /* It's gone again. */
   | ({ type: "nightShiftTouches" } & Point)
   | ({ type: "nightShiftLeaves" } & Point)
   | { type: "footstep"; loudness: number; isRunning: boolean }
@@ -1542,6 +1552,8 @@ export interface Game {
   seenTiles: Set<number>;
 
   nightShiftArrivesAt: number;
+  /* In this run. Older ones don't have this. */
+  timesShaken?: number;
   /* When the next vent may open. */
   nextAmbushAt: number;
   nextSupplyAt: number;

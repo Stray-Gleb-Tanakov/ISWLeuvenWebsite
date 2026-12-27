@@ -9,6 +9,12 @@ export type Distance = (x: number, y: number, z: number) => number;
 
 export const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
 
+/* From 0 to 1 between two values, slow at both ends. */
+export function shareBetween(value: number, from: number, to: number): number {
+  const share = clamp((value - from) / (to - from), 0, 1);
+  return share * share * (3 - 2 * share);
+}
+
 /* The smaller of two distances, with a soft corner this wide in between. */
 export function blendShapes(first: number, second: number, softness: number): number {
   const share = clamp(0.5 + (0.5 * (second - first)) / softness, 0, 1);

@@ -2,9 +2,11 @@
    and pushes them in, head first. In here is what happens when, and where the eyes are on the way. The pictures of it
    are in swallowFilm.ts. */
 
+import type { HeldView } from "./camera";
+import type { EyePlace } from "./closeCamera";
 import { angleTo, normalizeAngle } from "./geometry";
 import { headOfLunch } from "./lunchPoses";
-import { outOfPosture } from "./bodyShapes";
+import { outOfPosture, shareBetween } from "./bodyShapes";
 import type { Vector } from "./model";
 import type { Game, Robot } from "./types";
 
@@ -29,12 +31,6 @@ const BITTEN = 0.34;
 
 const mix = (from: number, to: number, share: number): number => from + (to - from) * share;
 
-/* From 0 to 1 between two moments, slow at both ends. */
-export function shareBetween(time: number, from: number, to: number): number {
-  const share = Math.max(0, Math.min(1, (time - from) / (to - from)));
-  return share * share * (3 - 2 * share);
-}
-
 /* 1 is as far as it goes. */
 export const jawAt = (time: number): number => mix(1, BITTEN, shareBetween(time, SWALLOW.jawShutsAt, SWALLOW.isInAt));
 
@@ -42,13 +38,6 @@ export const jawAt = (time: number): number => mix(1, BITTEN, shareBetween(time,
 export const bladesAt = (time: number): number => time * 0.5 + time * time * 0.42;
 
 /* ---------- the way in ---------- */
-
-/* Seen from the robot: in front of it, and above the ground. The tilt is in radians, down is negative. */
-export interface EyePlace {
-  ahead: number;
-  height: number;
-  tilt: number;
-}
 
 /* In the space of its head: in front of the hinge of the jaw, and above it. */
 const HANGING = { ahead: 0.4, up: -0.02 };
@@ -81,17 +70,8 @@ export function eaterOf({ bodyFall, robots }: Pick<Game, "bodyFall" | "robots">)
   return robots.find(({ id }) => id === bodyFall.eatenBy) ?? null;
 }
 
-export interface SwallowedView {
-  x: number;
-  y: number;
-  /* Of the eyes, as an absolute height. */
-  z: number;
-  angle: number;
-  pitch: number;
-}
-
 /* Null as long as nobody is being eaten. */
-export function swallowedView(game: Game): SwallowedView | null {
+export function swallowedView(game: Game): HeldView | null {
   const robot = eaterOf(game);
   if (!robot) return null;
   const { player, bodyFall } = game;

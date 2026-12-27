@@ -39,11 +39,17 @@ export interface Camera extends Point3 {
   columnsPerTile: number;
 }
 
+/* Where somebody looks from who doesn't decide that any more. z is the height of the eyes. */
+export interface HeldView extends Point3 {
+  angle: number;
+  pitch: number;
+}
+
 export function createCamera(game: Game, effects: Effects): Camera {
-  /* Whoever is being eaten doesn't decide any more where they look. */
-  const { swallowed } = effects;
-  const eyes = swallowed ?? { ...game.player, z: effects.eyeHeight };
-  const isHeld = swallowed !== null;
+  /* Eaten, or shaken. */
+  const held = effects.swallowed ?? effects.shaken;
+  const eyes = held ?? { ...game.player, z: effects.eyeHeight };
+  const isHeld = held !== null;
   const shake = effects.reducedMotion || isHeld ? 0 : effects.shake;
   const angle = eyes.angle + (Math.random() - 0.5) * shake * 0.018;
   const directionX = Math.cos(angle);

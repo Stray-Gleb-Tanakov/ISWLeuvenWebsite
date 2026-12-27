@@ -10,7 +10,7 @@ import { ceilingAt } from "./level";
 import { grabPlayer } from "./lunch";
 import { COLUMNS, ROWS, Screen } from "./screen";
 import { createRobot } from "./spawn";
-import { FILM_STARTS, FILM_TIMES, filmAt, keepFilmPicture } from "./swallowFilm";
+import { FILM_STARTS, FILM_TIMES, swallowFilm } from "./swallowFilm";
 import { eyesInFilm, jawAt, SWALLOW, swallowedView } from "./swallowing";
 import { closeUpOfLunch } from "./swallowShapes";
 import { drawSwallowing } from "./swallowView";
@@ -92,12 +92,12 @@ describe("being eaten", () => {
 
 describe("the film of it", () => {
   it("shows the last picture that is there", () => {
-    expect(filmAt(SWALLOW.isInAt)).toBeNull();
+    expect(swallowFilm.at(SWALLOW.isInAt)).toBeNull();
     const cells = new Uint32Array(COLUMNS * ROWS).fill(0x01203040);
-    keepFilmPicture(2, cells);
-    expect(filmAt(FILM_STARTS)).toBeNull();
-    expect(filmAt(FILM_TIMES[2])).toBe(cells);
-    expect(filmAt(SWALLOW.overAt)).toBe(cells);
+    swallowFilm.keep(2, cells);
+    expect(swallowFilm.at(FILM_STARTS)).toBeNull();
+    expect(swallowFilm.at(FILM_TIMES[2])).toBe(cells);
+    expect(swallowFilm.at(SWALLOW.overAt)).toBe(cells);
   });
 
   it("has a mouth in it that fills more and more of the picture", () => {

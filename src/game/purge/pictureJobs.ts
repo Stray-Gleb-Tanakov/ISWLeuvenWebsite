@@ -2,6 +2,7 @@
 
 import type { AlbumName } from "./bodyAlbums";
 import type { BodyPicture } from "./bodyPictures";
+import type { FilmName } from "./films";
 import type { IceMaps } from "./iceMaps";
 import type { Hands } from "./stuckHands";
 
@@ -12,9 +13,10 @@ export interface BodyJob {
   side: number;
 }
 
-/* Or one of the film in swallowFilm.ts. */
+/* Or one of a film. */
 export interface FilmJob {
-  film: number;
+  film: FilmName;
+  picture: number;
 }
 
 /* Or the people in the ICE, with or without whoever died in it last. The hands are the player's own, on the ice. */
@@ -24,7 +26,7 @@ export interface IceJob {
 
 export type Job = BodyJob | FilmJob | IceJob;
 export type FinishedJob =
-  | (BodyJob & { picture: BodyPicture })
+  | (BodyJob & { body: BodyPicture })
   | (FilmJob & { cells: Uint32Array })
   | (IceJob & { maps: IceMaps })
   | (IceJob & { hands: Hands });

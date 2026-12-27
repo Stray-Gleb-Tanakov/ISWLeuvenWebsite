@@ -405,7 +405,7 @@ describe("robots", () => {
     expect(nightShift.x).toBe(positionWhenSeen);
 
     game.player.angle = Math.PI;
-    hold(game, {}, 4);
+    hold(game, {}, 7);
     expect(game.player.health).toBeLessThan(100);
     expect(game.robots).toHaveLength(0);
     expect(game.nightShiftArrivesAt).toBeGreaterThan(game.time + 10);

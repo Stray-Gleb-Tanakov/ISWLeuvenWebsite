@@ -1,22 +1,37 @@
-/* Takes one picture for the film in swallowFilm.ts, a row at a time: soft shapes, seen from very close, with
-   the light of a dropped flashlight. */
+/* Takes one picture for a film (film.ts), a row at a time: soft shapes, seen from very close, with the light of a
+   flashlight that is held next to the eyes, or was. */
 
 import { UNDYED } from "./bodyPictureView";
 import type { BodyShape, Dye } from "./bodyPictures";
 import { HALF_VIEW } from "./camera";
 import type { Vector } from "./model";
 import { CELL_HEIGHT, CELL_WIDTH, COLUMNS, ROWS, type Color } from "./screen";
-import type { EyePlace } from "./swallowing";
-import { cloudAt, type CloseUp } from "./swallowShapes";
+import { cloudAt } from "./dirt";
 
 /* Nothing of it is there. Everything else has at least a bit of light from below. */
 export const NOTHING_THERE = 0;
+/* For a small lamp: glowAt says so, and then nothing else falls on it. */
+export const ONLY_ITS_OWN_LIGHT = -1;
 const LEAST_GLOW = 1;
-/* Its last meal, in the light of whatever is behind it. */
-const MEAL_GLOW = 120;
 
-/* The same dyes as in lunchModel.ts. */
-const DYED: Record<string, Color> = { lining: [150, 34, 26], hair: [168, 156, 128] };
+/* Where the eyes are, seen from whoever is in the picture: in front of them, and above the ground. The tilt is in
+   radians, down is negative. */
+export interface EyePlace {
+  ahead: number;
+  height: number;
+  tilt: number;
+}
+
+export interface CloseUp {
+  shapes: BodyShape[];
+  /* What the eyes look at. */
+  middle: Vector;
+  dyes: Partial<Record<Exclude<Dye, null>, Color>>;
+  /* From 0 to 255 for something that shines by itself, or null for what doesn't. */
+  glowAt: (shape: BodyShape, dye: Dye, own: Color, place: Vector) => number | null;
+  /* How deep down a throat a spot is, in tiles. 0 for everything that isn't in there. */
+  depthAt: (shape: BodyShape, x: number, y: number, z: number) => number;
+}
 
 const FURTHEST = 2;
 const MOST_STEPS = 90;
@@ -66,9 +81,9 @@ export class CloseCamera {
     this.closest = closeUp.shapes[0];
     this.sin = Math.sin(eyes.tilt);
     this.cos = Math.cos(eyes.tilt);
-    const mouth = closeUp.shapes[closeUp.shapes.length - 1].around.middle;
-    const toMouth = Math.hypot(eyes.ahead - mouth[1], eyes.height - mouth[2]);
-    const room = Math.max(0.12, Math.min(1, toMouth / ROOM_FOR_LAMP));
+    const [, middleY, middleZ] = closeUp.middle;
+    const toMiddle = Math.hypot(eyes.ahead - middleY, eyes.height - middleZ);
+    const room = Math.max(0.12, Math.min(1, toMiddle / ROOM_FOR_LAMP));
     this.lamp = [LAMP[0] * room, eyes.ahead + LAMP[1] * room, eyes.height + LAMP[2] * room];
   }
 
@@ -180,10 +195,13 @@ export class CloseCamera {
   }
 
   private develop(shape: BodyShape, look: Vector, far: number): number {
-    if (shape === this.closeUp.lamp) return packed(shape.color, LEAST_GLOW);
     const x = look[0] * far;
     const y = this.eyes.ahead + look[1] * far;
     const z = this.eyes.height + look[2] * far;
+    const dye = shape.dyeAt ? shape.dyeAt(x, y, z) : shape.dye;
+    const own = this.colorOf(shape, dye, x, y, z);
+    const glow = this.closeUp.glowAt(shape, dye, own, [x, y, z]);
+    if (glow === ONLY_ITS_OWN_LIGHT) return packed(own, LEAST_GLOW);
     /* Closer up there's more to be seen of them. */
     const pores = PORES.depth * Math.min(1, 0.16 / (far + 0.06));
     const feel = (atX: number, atY: number, atZ: number) => {
@@ -219,11 +237,16 @@ export class CloseCamera {
     const isWet = depth > 0;
     const shine = towards(back) ** 22 * (isWet ? 0.7 : shape.shine) * strength * open * (1 - down) * 190;
 
-    const dye = shape.dyeAt ? shape.dyeAt(x, y, z) : shape.dye;
-    const own = colorOf(shape, dye, x, y, z);
     const color: Color = [own[0] * light + shine, own[1] * light + shine, own[2] * light + shine];
     const fromBelow = LEAST_GLOW + Math.round(down * Math.max(0.12, facing) * 254);
-    return packed(color, dye === "hair" ? (MEAL_GLOW * own[0]) / 255 : fromBelow);
+    return packed(color, glow ?? fromBelow);
+  }
+
+  private colorOf(shape: BodyShape, dye: Dye, x: number, y: number, z: number): Color {
+    const own = shape.colorAt?.(x, y, z) ?? shape.color;
+    const dyed = dye && this.closeUp.dyes[dye];
+    if (!dyed) return own;
+    return [(own[0] * dyed[0]) / UNDYED, (own[1] * dyed[1]) / UNDYED, (own[2] * dyed[2]) / UNDYED];
   }
 }
 
@@ -231,11 +254,4 @@ export class CloseCamera {
 function packed([red, green, blue]: Color, glow: number): number {
   const whole = (value: number) => Math.max(0, Math.min(255, Math.round(value)));
   return ((whole(glow) << 24) | (whole(blue) << 16) | (whole(green) << 8) | whole(red)) >>> 0;
-}
-
-function colorOf(shape: BodyShape, dye: Dye, x: number, y: number, z: number): Color {
-  const own = shape.colorAt?.(x, y, z) ?? shape.color;
-  const dyed = dye && DYED[dye];
-  if (!dyed) return own;
-  return [(own[0] * dyed[0]) / UNDYED, (own[1] * dyed[1]) / UNDYED, (own[2] * dyed[2]) / UNDYED];
 }

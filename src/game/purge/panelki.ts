@@ -308,17 +308,12 @@ function buildStairs(game: Game, { flats }: Panelki, stairwell: number): PlaceMe
   const random = createRandom(game.levelSeed * 97 + stairwell * 13 + 1);
   const { level, props } = createStairwell(flats, stairwell, random);
   const isHome = stairwellOf(findFlat({ flats }, "home")) === stairwell;
-  if (isHome) props.push(...doorkeeper());
+  if (isHome) props.push(doorkeeper());
   return { level, exit: NO_EXIT, robots: [], items: [], wrecks: [], props, seenTiles: new Set() };
 }
 
-/* The man who sits in the player's doorway at night. He has a mug, and he never moves. */
-function doorkeeper(): Prop[] {
-  return [
-    { kind: "nightShift", ...HALL_CORNER },
-    { kind: "mug", x: HALL_CORNER.x - 0.4, y: HALL_CORNER.y + 0.25 },
-  ];
-}
+/* The man who stands in the player's doorway at night. He has a mug, and he never says anything. */
+const doorkeeper = (): Prop => ({ kind: "nightShift", ...HALL_CORNER });
 
 /* On the landings, from the third floor up. A radiator stands next to the window, where some of the others
    are real. */

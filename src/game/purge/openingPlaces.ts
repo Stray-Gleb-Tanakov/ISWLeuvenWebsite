@@ -135,10 +135,7 @@ function fourthFloor(): Stage {
   const door = { ...lift, angle: wayInto(game, lift) };
   /* He looks at whoever comes out. */
   Object.assign(game.player, { x: lift.x, y: lift.y });
-  game.props = [
-    { kind: "nightShift", ...ahead(door, 0.5, 0) },
-    { kind: "mug", ...ahead(door, 0.45, 0.19), above: 0.33 },
-  ];
+  game.props = [{ kind: "nightShift", ...ahead(door, 0.5, 0) }];
   return { game, door, number: 4, glow: 0.45 };
 }
 

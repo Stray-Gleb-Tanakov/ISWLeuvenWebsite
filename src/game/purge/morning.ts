@@ -86,7 +86,6 @@ function placeProps(): Prop[] {
     { kind: "busStop", ...BUS_STOP },
     /* Its shift is over. */
     { kind: "nightShift", x: BUS_STOP.x - 2.6, y: BUS_STOP.y + 0.9 },
-    { kind: "mug", x: BUS_STOP.x - 2.1, y: BUS_STOP.y + 1.2 },
     { kind: "doorbell", x: DOORBELL.x + 0.8, y: DOORBELL.y },
   ];
   for (let x = 20; x < 86; x += 13) props.push({ kind: "pole", x: x + 0.5, y: DOOR.y - 3 });

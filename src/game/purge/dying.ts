@@ -1,13 +1,14 @@
 /* What happens after the last hit. The player goes down on their knees, falls over to one side and closes
    their eyes. The robots keep going for a moment, because they don't know that it's over. */
 
+import { shareBetween } from "./bodyShapes";
 import { updateCars } from "./cars";
 import { angleTo, applyGravity, moveWithCollision, type BodySize } from "./geometry";
 import { updateRobot } from "./robots";
 import { isFreeFalling } from "./shaft";
 import type { BodyFall, Game } from "./types";
 import { updateShots } from "./shots";
-import { shareBetween, SWALLOW } from "./swallowing";
+import { SWALLOW } from "./swallowing";
 import { PLAYER } from "./config";
 
 const LYING_BODY: BodySize = { radius: 0.2, height: 0.2 };

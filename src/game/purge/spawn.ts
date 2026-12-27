@@ -44,6 +44,9 @@ function startingAwareness(game: Game, kind: RobotKind): Awareness {
   return game.random() < AWARENESS.asleepChance ? "asleep" : "patrol";
 }
 
+/* In tiles. Further than anybody can see. */
+const FAR_AWAY = 99;
+
 export function createRobot(
   game: Game,
   kind: RobotKind,
@@ -103,6 +106,7 @@ export function createRobot(
     mealTime: 0,
     jamsAgainAt: 0,
     frozen: false,
+    closeTo: FAR_AWAY,
     action: "prowl",
     actionTime: 0,
     chargeAngle: 0,

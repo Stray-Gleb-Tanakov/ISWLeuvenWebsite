@@ -257,6 +257,9 @@ const LINES = {
   ],
   nightShiftArrives: ["it's on this floor.", "do you hear that? no? good. ...now?"],
   nightShiftTouches: ["it let you go. it always lets you go. once."],
+  nightShiftAgain: ["i said once.", "what does it WANT from you."],
+  /* On the fourth floor. */
+  nightShiftDeeper: ["...that's not its floor. it has never left its floor."],
   nexusSits: ["he sat. he SAT. i've been trying that for years.", "good boy. ...not you."],
   nexusDown: ["he's done. leave him be, or don't. it's up to you."],
   spared: ["you patted him. he's wagging a cable. i'm not crying, it's coolant."],
@@ -493,8 +496,9 @@ export class Voice {
       case "torchReturns":
       case "nexusSits":
       case "nexusDown":
-      case "nightShiftTouches":
         return this.say(game, event.type);
+      case "nightShiftTouches":
+        return this.say(game, (game.timesShaken ?? 0) > 1 ? "nightShiftAgain" : "nightShiftTouches");
       case "phoneAnswered":
         this.quietUntil = game.time + PAUSE * 2;
         return `[phone] ${event.line}`;
@@ -692,6 +696,7 @@ export class Voice {
   }
 
   private announceNightShift(game: Game): string {
+    if (game.floor > 0) return this.say(game, "nightShiftDeeper");
     if (this.hasMetNightShift) return this.say(game, "nightShiftArrives");
     this.hasMetNightShift = true;
     return this.say(game, "nightShiftFirst");

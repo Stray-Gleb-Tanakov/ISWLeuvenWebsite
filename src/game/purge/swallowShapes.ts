@@ -7,6 +7,8 @@ import { carve, egg, inPosture, intoPosture, limb, together, type Distance, type
 import { shapesOfLunch } from "./lunchBody";
 import { onJaw, READY_LAMP, ROLLERS } from "./lunchHead";
 import { cookBonesOf, headOfLunch, lunchStance } from "./lunchPoses";
+import { ONLY_ITS_OWN_LIGHT, type CloseUp } from "./closeCamera";
+import { cloudAt, dirtAt, soft } from "./dirt";
 import type { Vector } from "./model";
 import type { Color } from "./screen";
 
@@ -19,47 +21,16 @@ const PALE_GUMS: Color = [150, 88, 78];
 const SPIT: Color = [112, 100, 82];
 const FLESH: Color = [146, 34, 27];
 const DEEP_FLESH: Color = [78, 14, 13];
+/* The same dyes as in lunchModel.ts. */
+const DYES: CloseUp["dyes"] = { lining: [150, 34, 26], hair: [168, 156, 128] };
+/* Its last meal, in the light of whatever is behind it. */
+const MEAL_GLOW = 120;
 
 const mix = (from: Color, to: Color, share: number): Color => [
   from[0] + (to[0] - from[0]) * share,
   from[1] + (to[1] - from[1]) * share,
   from[2] + (to[2] - from[2]) * share,
 ];
-
-/* ---------- dirt ---------- */
-
-function chanceAt(x: number, y: number, z: number): number {
-  let hash = Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 1274126177);
-  hash = Math.imul(hash ^ (hash >>> 13), 1103515245);
-  return ((hash ^ (hash >>> 16)) >>> 0) / 4294967296;
-}
-
-const soft = (share: number): number => share * share * (3 - 2 * share);
-
-/* Clouds without any pattern, from 0 to 1. One cloud is one long. */
-export function cloudAt(x: number, y: number, z: number): number {
-  const left = Math.floor(x);
-  const front = Math.floor(y);
-  const low = Math.floor(z);
-  const across = soft(x - left);
-  const deep = soft(y - front);
-  const below = levelAt(left, front, low, across, deep);
-  return below + (levelAt(left, front, low + 1, across, deep) - below) * soft(z - low);
-}
-
-/* In between four corners. */
-function levelAt(left: number, front: number, height: number, across: number, deep: number): number {
-  const nearLeft = chanceAt(left, front, height);
-  const near = nearLeft + (chanceAt(left + 1, front, height) - nearLeft) * across;
-  const farLeft = chanceAt(left, front + 1, height);
-  const far = farLeft + (chanceAt(left + 1, front + 1, height) - farLeft) * across;
-  return near + (far - near) * deep;
-}
-
-/* Big patches with small ones in them. */
-export const dirtAt = (x: number, y: number, z: number, size: number): number => {
-  return cloudAt(x * size, y * size, z * size) * 0.62 + cloudAt(x * size * 3.7, y * size * 3.7, z * size * 3.7) * 0.38;
-};
 
 /* From 0 to 1 between two values. */
 const between = (value: number, from: number, to: number): number => {
@@ -258,14 +229,6 @@ function throatOf(open: number) {
 
 /* ---------- all of it ---------- */
 
-export interface CloseUp {
-  shapes: BodyShape[];
-  /* Shines by itself. */
-  lamp: BodyShape;
-  /* How deep down its throat a spot is, in tiles. 0 for everything that isn't in there. */
-  depthAt: (shape: BodyShape, x: number, y: number, z: number) => number;
-}
-
 const ON_THE_WALL = 0.007;
 
 /* open is how far its jaw is open, turns is for the blades. */
@@ -293,9 +256,15 @@ export function closeUpOfLunch(open: number, turns: number): CloseUp {
   }));
   const hasThroat = new Set(body);
   const lamp = lampOf();
+  const spit = spitOf(open);
   return {
-    lamp,
-    shapes: [...body, ...bladesOf(open, turns), ...gumsOf(open), lamp, spitOf(open)],
+    shapes: [...body, ...bladesOf(open, turns), ...gumsOf(open), lamp, spit],
+    middle: spit.around.middle,
+    dyes: DYES,
+    glowAt: (shape, dye, [red]) => {
+      if (shape === lamp) return ONLY_ITS_OWN_LIGHT;
+      return dye === "hair" ? (MEAL_GLOW * red) / 255 : null;
+    },
     depthAt: (shape, x, y, z) => {
       return hasThroat.has(shape) && hole(x, y, z) < ON_THE_WALL ? depthOf(x, y, z) : 0;
     },

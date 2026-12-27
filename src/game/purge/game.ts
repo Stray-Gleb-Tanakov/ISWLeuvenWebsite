@@ -34,6 +34,7 @@ import { applyLessons } from "./lessons";
 import { breakerInReach, pullBreaker, tellNexusToSit } from "./nexus";
 import { canRingCounter, ringCounter, updatePickUp } from "./pickUp";
 import { spawnNightShift } from "./nightShift";
+import { updateShaking } from "./nightShiftGrab";
 import { createNotes, updateNotes, watchPlayer } from "./notes";
 import { canGoBack, canGoHome, canRing, goBack, goHome, ringBell, updateMorning } from "./morning";
 import {
@@ -345,6 +346,7 @@ export function updateGame(game: Game, playerInput: Input, seconds: number) {
   noticeStorey(game, storey);
   updateHiding(game, input, seconds);
   updateGrab(game, input, seconds);
+  updateShaking(game, input, seconds);
   updateWrapped(game, input, seconds);
   updateStuck(game, input, seconds);
   if (!isStillPlaying(game)) return;
@@ -433,6 +435,8 @@ function allowedInput(game: Game, input: Input): Input {
     return { ...NO_INPUT, turn, look, forward, use, torch };
   }
   if (game.ride) return { ...NO_INPUT, turn: input.turn, look: input.look, use: input.use, torch: input.torch };
+  /* It holds both arms. */
+  if (game.grab?.by === "night") return { ...NO_INPUT, use: input.use, sudo: input.sudo };
   if (game.grab) {
     const { use, attack, weapon, sudo } = input;
     return { ...NO_INPUT, use, attack, weapon, sudo };

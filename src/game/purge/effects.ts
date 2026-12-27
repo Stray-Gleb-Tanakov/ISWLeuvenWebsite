@@ -3,6 +3,7 @@
 import { BEAM_TIME } from "./beamView";
 import { PLAYER, TURN, WALK } from "./config";
 import { distanceBetween, stepsToSlope } from "./geometry";
+import type { HeldView } from "./camera";
 import { CreepingFrost } from "./creepingFrost";
 import { isBlowing } from "./hazards";
 import { ICE } from "./iceConfig";
@@ -21,11 +22,12 @@ import { randomBetween } from "./random";
 import { normalizeAngle } from "./geometry";
 import { isTorchWorking } from "./torch";
 import type { Color } from "./screen";
-import { isFilmReady } from "./swallowFilm";
-import { swallowedView, type SwallowedView } from "./swallowing";
+import { swallowFilm } from "./swallowFilm";
+import { eyelidsAfter, shakenView, type ShakenView } from "./shakingView";
+import { swallowedView } from "./swallowing";
 import { SHAFT, STUCK_LIFT } from "./specialConfig";
 import { ROBOT_COLORS } from "./robotLooks";
-import { prepareBodies } from "./bodiesReady";
+import { neededNow, prepareBodies } from "./bodiesReady";
 import { giveThemBodies } from "./realBodies";
 import type {
   Game,
@@ -91,9 +93,6 @@ const COLD_ENOUGH_FOR_BREATH = 0.3;
 const JAMS_AT = 0.75;
 
 /* Most values go from 1 (just happened) back to 0. */
-/* NEXUS walks along on the way up. */
-const WITH_THE_DOG = ["hound"] as const;
-
 export class Effects {
   particles: Particle[] = [];
   shake = 0;
@@ -125,7 +124,10 @@ export class Effects {
   /* False for a film, which has asked for its own before. */
   preparesPictures = true;
   /* Where the eyes are while something eats the player. */
-  swallowed: SwallowedView | null = null;
+  swallowed: HeldView | null = null;
+  shaken: ShakenView | null = null;
+  /* From 0, open, to 1, shut. Whoever dies has others, see dying.ts. */
+  eyelids = 0;
   landing = 0;
   rush = 0;
   /* The last hyper beam, for as long as it can be seen. */
@@ -228,6 +230,7 @@ export class Effects {
         break;
       case "nightShiftTouches":
         this.torch = 0;
+        this.weaponRaised = 0;
         break;
       case "cameraBroken": {
         const parts = { glyphs: "#%■xo", glows: false, duration: 1.2 };
@@ -538,7 +541,7 @@ export class Effects {
     if (game.draught > 0) this.addDraught(game, seconds);
     this.addBreath(game, seconds);
     this.frost.update(game, seconds);
-    if (this.preparesPictures) prepareBodies(game.floor, game.wayUp?.dog ? WITH_THE_DOG : [], game.isInTheIce);
+    if (this.preparesPictures) prepareBodies(game.floor, neededNow(game), game.isInTheIce);
     giveThemBodies(player, game.robots);
     const speed = player.isOnGround ? Math.hypot(player.speedX, player.speedY) : 0;
     /* Every step is one deep bob. */
@@ -548,6 +551,8 @@ export class Effects {
     this.updateShownWeapon(game, seconds);
     this.updateTorch(game, seconds);
     this.updateSwallowed(game);
+    this.shaken = shakenView(game, this.reducedMotion);
+    this.eyelids = eyelidsAfter(this.eyelids, game, seconds);
     this.updateEyeHeight(game, seconds);
     this.addAmbientSparks(game, seconds);
     this.addWind(game, seconds);
@@ -659,7 +664,7 @@ export class Effects {
 
   /* Without that film it just gets dark in there. */
   private updateSwallowed(game: Game) {
-    this.swallowed = this.reducedMotion || !isFilmReady() ? null : swallowedView(game);
+    this.swallowed = this.reducedMotion || !swallowFilm.isReady ? null : swallowedView(game);
   }
 
   isDyingCalmly({ bodyFall }: Game): boolean {

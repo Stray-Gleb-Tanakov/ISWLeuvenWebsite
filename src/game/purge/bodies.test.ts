@@ -7,8 +7,8 @@ import { pictureSize, SIDES, type BodyShape } from "./bodyPictures";
 import { balanced, bodyModel, type Balance } from "./bodyPictureView";
 import { limb } from "./bodyShapes";
 import { hasBody, jobsFor } from "./bodiesReady";
+import { FILMS } from "./films";
 import { isForFilm, isForIce, type Job } from "./pictureJobs";
-import { FILM_TIMES } from "./swallowFilm";
 import { createCamera } from "./camera";
 import { DIAL_UP } from "./config";
 import { dayShiftNow } from "./dayShiftLook";
@@ -83,7 +83,7 @@ describe("the pictures of a body", () => {
     const namesOn = (floor: number, alsoNeeded: AlbumName[] = [], isInTheIce = false) => {
       return [...new Set(jobsFor(floor, alsoNeeded, isInTheIce).map(nameOf))];
     };
-    expect(namesOn(0).sort()).toEqual(["dayShift", "film", "lunch", "rack"]);
+    expect(namesOn(0).sort()).toEqual(["dayShift", "film", "lunch", "nightShift", "offDuty", "rack"]);
     expect(namesOn(0)[0]).toBe("dayShift");
     expect(namesOn(0)).not.toContain("hound");
     expect(namesOn(1)).toEqual(expect.arrayContaining(["lunch", "film", "ice without", "ice hands", "dialUp"]));
@@ -100,7 +100,8 @@ describe("the pictures of a body", () => {
   it("are all taken by somebody before they are needed", () => {
     const planned = new Set([0, 1, 2, 3, 4, 5].flatMap((floor) => jobsFor(floor)).map((job) => JSON.stringify(job)));
     const wanted = Object.values(ALBUMS).reduce((sum, { poses }) => sum + poses * SIDES, 0);
-    expect(planned.size).toBe(wanted + FILM_TIMES.length + 2);
+    const pictures = Object.values(FILMS).reduce((sum, { times }) => sum + times.length, 0);
+    expect(planned.size).toBe(wanted + pictures + 2);
   });
 });
 

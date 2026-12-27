@@ -10,6 +10,7 @@ import type { Point, Robot, RobotKind } from "./types";
 const EARLY_ONES: { name: AlbumName; kind: RobotKind }[] = [
   { name: "dayShift", kind: "dayshift" },
   { name: "rack", kind: "walker" },
+  { name: "nightShift", kind: "night" },
 ];
 const SEEN_WITHIN = 10;
 const SEEN_BESIDE = 1.1;

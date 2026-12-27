@@ -135,7 +135,7 @@ export function canGreetHim({ busRide, player }: Game): boolean {
 }
 
 export function greetHim(game: Game) {
-  game.busRide!.hasGreeted = true;
+  Object.assign(game.busRide!, { hasGreeted: true, greetedAt: game.time });
   game.events.push({ type: "memory", line: HE_NODS });
 }
 

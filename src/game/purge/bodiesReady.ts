@@ -1,4 +1,4 @@
-/* The pictures of the monsters (bodyPictures.ts), of the people in the ICE and of the film in swallowFilm.ts take a
+/* The pictures of the monsters (bodyPictures.ts), of the people in the ICE and of the films (films.ts) take a
    while: about two minutes for all of them. So another thread takes them, from the title screen on, and only those that
    somebody can meet on this floor or on the next one. Where that isn't possible the game does it itself, a bit in every
    frame. */
@@ -9,16 +9,11 @@ import { NEXUS_FLOOR } from "./config";
 import { HELPDESK_FLOOR } from "./helpdeskConfig";
 import { ICE } from "./iceConfig";
 import { hasIceMaps, keepIceMaps, makeIceMaps } from "./iceMaps";
+import { FILMS, type FilmName } from "./films";
 import { isForFilm, isForIce, type FinishedJob, type IceJob, type Job } from "./pictureJobs";
 import { STOREY_FLOOR } from "./storeyConfig";
 import { hasHands, keepHands, makeHands } from "./stuckHands";
-import {
-  hasFilmPicture,
-  keepFilmPicture,
-  makeFilmPicture,
-  REST_OF_FILM,
-  ROUGH_FILM,
-} from "./swallowFilm";
+import type { Game } from "./types";
 
 /* The floors on which somebody can meet them. */
 const LIVES_ON: Record<AlbumName, number[]> = {
@@ -33,15 +28,22 @@ const LIVES_ON: Record<AlbumName, number[]> = {
   thinCaller: [HELPDESK_FLOOR],
   wideCaller: [HELPDESK_FLOOR],
   hound: [NEXUS_FLOOR],
+  nightShift: [0, STOREY_FLOOR],
+  /* The Night Shift with its mug: on the bus, in a doorway, and at the stop in the morning. */
+  offDuty: [0, 1, 2],
 };
 /* These are in the film at the beginning, see opening.ts. */
-export const IN_THE_OPENING: AlbumName[] = ["dayShift", "rack", "hound", "dialUp"];
+export const IN_THE_OPENING: AlbumName[] = ["dayShift", "rack", "hound", "dialUp", "offDuty"];
+/* The Night Shift is off duty there, and the player might see it as soon as they arrive. */
+const WITH_THE_MUG: (Game["special"] | null)[] = ["bus", "panelki", "morning"];
 /* Enough to begin with. The others are in between. */
 const FIRST_SIDES = [0, 8, 4, 12];
 const OTHER_SIDES = [2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15];
 
-/* What it looks like when the Lunch Break eats somebody. */
-const filmJobs = (pictures: number[]): Job[] => pictures.map((film) => ({ film }));
+/* The films are only for whoever meets the one in it. */
+const IN_FILM: Partial<Record<AlbumName, FilmName>> = { lunch: "swallowing", nightShift: "shaking" };
+const roughFilm = (film: FilmName): Job[] => FILMS[film].rough.map((picture) => ({ film, picture }));
+const restOfFilm = (film: FilmName): Job[] => FILMS[film].rest.map((picture) => ({ film, picture }));
 
 /* Milliseconds per frame, if there is no other thread. */
 const WORKS_FOR = 3;
@@ -51,6 +53,12 @@ const JOBS_PER_WORKER = 2;
 const CORES_FOR_TWO = 6;
 
 /* ---------- what comes first ---------- */
+
+/* Whoever is needed at once, wherever the player is. NEXUS walks along on the way up. */
+export function neededNow({ special, wayUp }: Pick<Game, "special" | "wayUp">): AlbumName[] {
+  if (WITH_THE_MUG.includes(special)) return wayUp?.dog ? ["offDuty", "hound"] : ["offDuty"];
+  return wayUp?.dog ? ["hound"] : [];
+}
 
 /* How long it takes until somebody gets there. Whatever is on the floors before is only needed on the way back. */
 function untilMet(name: AlbumName, floor: number): number {
@@ -76,11 +84,13 @@ export function jobsFor(floor: number, alsoNeeded: readonly AlbumName[] = [], is
   return [
     ...names.filter(isHere).flatMap((name) => allPoses(name, FIRST_SIDES)),
     ...ice,
-    ...(floor === CANTEEN_FLOOR ? filmJobs(ROUGH_FILM) : []),
+    ...filmsWith(names.filter(isHere)).flatMap(roughFilm),
     ...names.flatMap((name) => allPoses(name, [...FIRST_SIDES, ...OTHER_SIDES])),
-    ...(names.includes("lunch") ? [...filmJobs(ROUGH_FILM), ...filmJobs(REST_OF_FILM)] : []),
+    ...filmsWith(names).flatMap((film) => [...roughFilm(film), ...restOfFilm(film)]),
   ];
 }
+
+const filmsWith = (names: AlbumName[]): FilmName[] => names.flatMap((name) => IN_FILM[name] ?? []);
 
 const iceJobs = (isInTheIce: boolean): IceJob[] => [{ ice: isInTheIce ? "with" : "without" }, { ice: "hands" }];
 
@@ -88,7 +98,7 @@ const hasIce = ({ ice }: IceJob): boolean => (ice === "hands" ? hasHands() : has
 
 const isDone = (job: Job): boolean => {
   if (isForIce(job)) return hasIce(job);
-  return isForFilm(job) ? hasFilmPicture(job.film) : ALBUMS[job.name].has(job.pose, job.side);
+  return isForFilm(job) ? FILMS[job.film].has(job.picture) : ALBUMS[job.name].has(job.pose, job.side);
 };
 
 /* ---------- who does it ---------- */
@@ -103,7 +113,7 @@ let areWorkersFine = true;
 const underway = new Set<string>();
 const keyOf = (job: Job): string => {
   if (isForIce(job)) return `ice ${job.ice}`;
-  return isForFilm(job) ? `film ${job.film}` : `${job.name} ${job.pose} ${job.side}`;
+  return isForFilm(job) ? `${job.film} ${job.picture}` : `${job.name} ${job.pose} ${job.side}`;
 };
 
 function hireWorkers(): Worker[] {
@@ -133,10 +143,10 @@ function hireWorkers(): Worker[] {
 }
 
 function keep(data: FinishedJob) {
-  if ("cells" in data) keepFilmPicture(data.film, data.cells);
+  if ("cells" in data) FILMS[data.film].keep(data.picture, data.cells);
   else if ("maps" in data) keepIceMaps(data.ice === "with", data.maps);
   else if ("hands" in data) keepHands(data.hands);
-  else ALBUMS[data.name].keep(data.pose, data.side, data.picture);
+  else ALBUMS[data.name].keep(data.pose, data.side, data.body);
 }
 
 /* Everything is there, or something is wrong with them. Then the game does the rest itself. */
@@ -180,7 +190,7 @@ export function prepareBodies(floor: number, alsoNeeded: readonly AlbumName[] = 
 }
 
 function make(job: Job, until: number): boolean {
-  if (isForFilm(job)) return makeFilmPicture(job.film, until);
+  if (isForFilm(job)) return FILMS[job.film].make(job.picture, until);
   if (!isForIce(job)) return ALBUMS[job.name].make(job.pose, job.side, until);
   return job.ice === "hands" ? makeHands(until) : makeIceMaps(job.ice === "with", until);
 }

@@ -3,7 +3,6 @@
 import { footstepLoudness, makeNoise } from "./awareness";
 import {
   AMMO,
-  DAY_SHIFT,
   FLOORS,
   HEAL_AMOUNT,
   LOUDNESS,
@@ -24,6 +23,7 @@ import {
 } from "./geometry";
 import { createHands, loadNewWeapon, slowedByHands } from "./handling";
 import { meetIntern } from "./intern";
+import { callNightShift } from "./nightShiftVisits";
 import { isOnIce } from "./ice";
 import { isInHouse } from "./indoors";
 import { ceilingAt, floorAt, isSolid, surfaceAt } from "./level";
@@ -255,9 +255,7 @@ export function takeItem(game: Game, kind: ItemKind): boolean {
 function takeFuse(game: Game) {
   game.fusesFound++;
   game.events.push({ type: "pickup", kind: "fuse" });
-  const isFirstFloor = game.floor === 0;
-  const isFirstOne = game.fusesFound === 1 && isFirstFloor && !game.wayUp;
-  if (isFirstOne) game.nightShiftArrivesAt = game.time + DAY_SHIFT.nightShiftAfter;
+  callNightShift(game);
   if (game.fusesFound >= game.fusesNeeded && !game.liftPowered) {
     game.liftPowered = true;
     game.events.push({ type: "liftPowered" });

@@ -30,6 +30,7 @@ import { playClubSound } from "./clubSounds";
 import { playWeaponSound } from "./weaponSounds";
 import { playHelpdeskSound } from "./helpdeskSounds";
 import { playHerRoomSound } from "./herRoomSounds";
+import { playNightShiftSound } from "./nightShiftSounds";
 import { playRootSound } from "./rootSounds";
 import { playNexusSound } from "./nexusSounds";
 import { playWinterSound } from "./winterSounds";
@@ -49,6 +50,7 @@ export function playEventSounds(game: Game) {
     playIceSound(event, place);
     playClubSound(event, place);
     playHelpdeskSound(event, place);
+    playNightShiftSound(event, place);
     playRootSound(event, place);
     playNexusSound(event, place);
     if (game.herRoom) playHerRoomSound(event);
@@ -376,13 +378,6 @@ function playEventSound(game: Game, event: GameEvent) {
     case "liftPowered":
       playTone({ from: 784, duration: 0.35, volume: 0.2, wave: "sine" });
       return playTone({ from: 587, duration: 0.55, volume: 0.2, wave: "sine", delay: 0.24 });
-    case "nightShiftArrives":
-      return playNightShiftArrival();
-    case "nightShiftMoves":
-      return playScrape(position);
-    case "nightShiftTouches":
-      playTone({ from: 90, to: 30, duration: 1.2, volume: 0.6, wave: "sawtooth" });
-      return playNoise({ from: 1200, to: 80, duration: 0.8, volume: 0.6 });
     case "torchDies":
     case "nexusDown":
       return playTone({ from: 240, to: 40, duration: 0.6, volume: 0.35, wave: "sawtooth" });
@@ -621,15 +616,3 @@ function playPickup(isImportant: boolean) {
   playTone({ from: 392, duration: 0.22, volume: 0.22, delay: 0.16 });
 }
 
-/* Two low notes that don't fit together. */
-function playNightShiftArrival() {
-  playTone({ from: 58, to: 52, duration: 3, volume: 0.45, wave: "sine" });
-  playTone({ from: 61.5, to: 55.5, duration: 3, volume: 0.35, wave: "sine" });
-  playNoise({ from: 300, to: 90, duration: 1.4, volume: 0.2, delay: 0.4 });
-}
-
-/* Something heavy, dragged over the floor. */
-function playScrape(position: SoundPosition) {
-  const volume = softer(position, 0.5);
-  playNoise({ from: 380, to: 900, duration: 0.3, filter: "bandpass", sharpness: 5, ...volume });
-}

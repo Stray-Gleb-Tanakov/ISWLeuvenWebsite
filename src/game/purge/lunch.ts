@@ -167,7 +167,7 @@ export function grabPlayer(game: Game, robot: Robot) {
   const { player } = game;
   leaveLocker(game);
   const isMeal = player.health <= LUNCH.eatsBelow;
-  game.grab = { robotId: robot.id, time: 0, tornFor: 0, isMeal };
+  game.grab = { by: "lunch", robotId: robot.id, time: 0, tornFor: 0, isMeal, isFirst: false, letsGoAt: null };
   Object.assign(player, { speedX: 0, speedY: 0 });
   game.openTerminal = null;
   game.events.push({ type: "lunchGrabs", x: robot.x, y: robot.y });
@@ -187,7 +187,7 @@ function swallowPlayer(game: Game, robot: Robot) {
 /* Called every step. */
 export function updateGrab(game: Game, input: Input, seconds: number) {
   const { grab, player } = game;
-  if (!grab) return;
+  if (grab?.by !== "lunch") return;
   const robot = grabberOf(game);
   /* A staple in its teeth, or something worse. */
   if (!robot || robot.stunTime > 0) {

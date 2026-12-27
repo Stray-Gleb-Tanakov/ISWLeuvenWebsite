@@ -2,10 +2,10 @@
    them. */
 
 import { ALBUMS } from "./bodyAlbums";
+import { FILMS } from "./films";
 import { takeIceMaps } from "./iceMaps";
 import { isForFilm, isForIce, type FinishedJob, type Job } from "./pictureJobs";
 import { takeHands } from "./stuckHands";
-import { takeFilmPicture } from "./swallowFilm";
 
 /* The part of a worker that is needed here. The project has no types for the rest. */
 interface WorkerSelf {
@@ -16,8 +16,8 @@ interface WorkerSelf {
 const worker = self as unknown as WorkerSelf;
 
 function doJob(job: Job): FinishedJob {
-  if (isForFilm(job)) return { ...job, cells: takeFilmPicture(job.film) };
-  if (!isForIce(job)) return { ...job, picture: ALBUMS[job.name].take(job.pose, job.side) };
+  if (isForFilm(job)) return { ...job, cells: FILMS[job.film].take(job.picture) };
+  if (!isForIce(job)) return { ...job, body: ALBUMS[job.name].take(job.pose, job.side) };
   return job.ice === "hands" ? { ...job, hands: takeHands() } : { ...job, maps: takeIceMaps(job.ice === "with") };
 }
 

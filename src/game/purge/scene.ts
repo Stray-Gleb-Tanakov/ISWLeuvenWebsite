@@ -39,6 +39,7 @@ import { isPeaceful } from "./peace";
 import { robotCentre } from "./robotBody";
 import { CELL_HEIGHT, CELL_WIDTH, COLUMNS, ROWS, type Color, type Screen } from "./screen";
 import { closeEyes, rollScreen } from "./screenRoll";
+import { drawShaking } from "./shakingView";
 import { drawSwallowing } from "./swallowView";
 import { tiltScreen } from "./screenTilt";
 import { drawScreenTint } from "./screenTint";
@@ -156,7 +157,8 @@ export function drawScene(screen: Screen, game: Game, effects: Effects) {
   }
   tiltScreen(screen, (leanSideways(game, effects) * CELL_WIDTH) / CELL_HEIGHT);
   const dying = dyingView(game, effects.isDyingCalmly(game));
-  const hasPutWeaponAway = (isPeaceful(game) || dying !== null) && effects.weaponRaised === 0;
+  const isHeldTight = effects.shaken !== null;
+  const hasPutWeaponAway = isHeldTight || ((isPeaceful(game) || dying !== null) && effects.weaponRaised === 0);
   /* Pulling something out takes both hands. */
   const areHandsBusy = game.pulledFor > 0;
   const isOnIce = game.stuckToIce !== null && (!dying || game.bodyFall?.isFrozen === true);
@@ -164,10 +166,11 @@ export function drawScene(screen: Screen, game: Game, effects: Effects) {
   else if (game.rope.hanging && !dying) drawRope(screen, camera, game.rope.hanging, brightnessOf(effects));
   else if (!hasPutWeaponAway && !areHandsBusy) drawHeldWeapon(screen, game, effects);
   if (effects.swallowed) drawSwallowing(screen, game, brightnessOf(effects));
+  else if (effects.shaken) drawShaking(screen, effects.shaken, brightnessOf(effects));
   else if (dying) rollScreen(screen, dying.roll);
   else if (!game.hiding && !game.stuckToIce) drawCrosshair(view);
   drawScreenTint(screen, game, effects);
-  if (dying) closeEyes(screen, dying.eyelids);
+  closeEyes(screen, dying ? dying.eyelids : effects.eyelids);
   drawHiding(screen, game);
   drawWrap(screen, game, effects.reducedMotion);
   drawDressing(screen, game, effects.reducedMotion);

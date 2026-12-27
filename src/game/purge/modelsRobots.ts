@@ -269,8 +269,8 @@ export function projector({ color, lamp }: RobotLook): Model {
 
 /* ---------- on two legs ---------- */
 
-/* Far too tall, long arms, an old safety vest. With a mug in its hand when its shift is over. */
-export function nightShift(color: Color, age: number, isMoving: boolean, hasMug: boolean): Model {
+/* Far too tall, long arms, an old safety vest. Only until its real body is there, see nightShiftBody.ts. */
+export function nightShift(color: Color, age: number, isMoving: boolean): Model {
   const VEST: Color = [214, 112, 34];
   const dark: Color = [color[0] * 0.6, color[1] * 0.6, color[2] * 0.6];
   const stride = isMoving ? Math.sin(age * 5.7) * 0.1 : 0;
@@ -292,22 +292,17 @@ export function nightShift(color: Color, age: number, isMoving: boolean, hasMug:
     ];
   });
   const arms = [-1, 1].flatMap((side) => {
-    const isHolding = hasMug && side === 1;
-    const elbow: Vector = [side * 0.16, isHolding ? 0.02 : -0.02, 0.55];
-    const hand: Vector = isHolding ? [side * 0.1, 0.17, 0.62] : [side * 0.15, 0.02, 0.33];
+    const elbow: Vector = [side * 0.16, -0.02, 0.55];
+    const hand: Vector = [side * 0.15, 0.02, 0.33];
     const fingers = [-1, 0, 1].map((finger) => {
-      return tube(hand, plus(hand, [finger * 0.022, isHolding ? 0.03 : 0.012, isHolding ? 0 : -0.1]), 0.006, color);
+      return tube(hand, plus(hand, [finger * 0.022, 0.012, -0.1]), 0.006, color);
     });
     return [
       tube([side * 0.12, 0, 0.77], elbow, 0.026, dark),
       tube(elbow, hand, 0.02, color),
-      ...(isHolding ? [] : fingers),
+      ...fingers,
     ];
   });
-  const mug = [
-    tube([0.1, 0.19, 0.6], [0.1, 0.19, 0.67], 0.028, PAPER, { isOpen: true }),
-    tube([0.1, 0.19, 0.6], [0.1, 0.19, 0.655], 0.025, [66, 42, 28]),
-  ];
   const parts = [
     ...legs,
     box([0, 0, 0.44], [0.17, 0.1, 0.06], dark),
@@ -315,7 +310,6 @@ export function nightShift(color: Color, age: number, isMoving: boolean, hasMug:
     tube([0, 0, 0.79], [0, 0.015, 0.85], 0.018, dark),
     box([0, 0.02, 0.84], [0.125, 0.12, 0.15], color, { paint: face }),
     ...arms,
-    ...(hasMug ? mug : []),
   ];
   return { parts, shadow: 0.2 };
 }

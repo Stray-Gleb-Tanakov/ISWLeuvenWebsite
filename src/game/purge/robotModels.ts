@@ -5,6 +5,7 @@ import { copyModel, lunchModel } from "./canteenModels";
 import { INTERN } from "./config";
 import { dayShiftNow } from "./dayShiftLook";
 import { dialUpNow } from "./dialUpLook";
+import { nightShiftNow } from "./nightShiftModel";
 import { offNow } from "./offModel";
 import { rackNow } from "./rackModel";
 import { heapScale } from "./heap";
@@ -16,9 +17,10 @@ import * as bosses from "./modelsBosses";
 import { iceWall } from "./modelsIce";
 import * as robots from "./modelsRobots";
 import * as snow from "./modelsSnow";
+import { isInFilm } from "./shakingView";
 import { hasTakenOver } from "./swallowFilm";
 import type { Color } from "./screen";
-import { colorOf, lampOf, ROBOT_COLORS } from "./robotLooks";
+import { colorOf, lampOf } from "./robotLooks";
 import { isUnderSnow } from "./snowRobots";
 import { isLitByTorch } from "./torch";
 import type { Game, Heap, Intern, Robot } from "./types";
@@ -116,7 +118,7 @@ function standing(game: Game, robot: Robot): Model {
     case "projector":
       return robots.projector(look);
     case "night":
-      return robots.nightShift(look.color, age, !robot.frozen, false);
+      return nightShiftNow(game, robot);
     case "echo":
       return robots.echo(look, windup > 0);
     case "nexus":
@@ -147,9 +149,10 @@ export function isHidden(game: Game, robot: Robot): boolean {
   /* OFF isn't there when there is light on it. */
   if (robot.kind === "off") return isLitByTorch(game, robotCentre(robot));
   if (robot.kind === "roof") return robot.z > 0;
-  /* The player sees it from much closer now, see swallowView.ts. */
+  /* The player sees it from much closer now, see swallowView.ts and shakingView.ts. */
   const { bodyFall } = game;
   if (bodyFall?.eatenBy === robot.id && hasTakenOver(bodyFall.time)) return true;
+  if (isInFilm(game, robot)) return true;
   /* As long as it's asleep it hangs on the wall, see wallFurniture.ts. */
   return robot.kind === "radiator" && robot.awareness === "asleep" && isInHouse(game);
 }
@@ -167,11 +170,6 @@ const INTERN_COLOR: Color = [92, 186, 196];
 export function internModel(game: Game, { isMoving, swingTime, isDucking, walked = 0 }: Intern): Model {
   const look = { color: INTERN_COLOR, lamp: 1, step: walked * 2.6, isWalking: isMoving, age: game.time };
   return robots.intern(look, swingTime > 0, isDucking);
-}
-
-/* The one with the mug, when its shift is over. */
-export function offDutyModel({ time }: Pick<Game, "time">): Model {
-  return robots.nightShift(ROBOT_COLORS.night, time, false, true);
 }
 
 export const isInternHurt = (game: Game, { safeUntil, health }: Intern) => {

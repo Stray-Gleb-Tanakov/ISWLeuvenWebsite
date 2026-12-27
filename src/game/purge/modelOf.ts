@@ -12,6 +12,7 @@ import { howFarTurned } from "./copies";
 import { floorAt, isSolid, type SideFan } from "./level";
 import type { Model } from "./model";
 import * as canteen from "./modelsCanteen";
+import { offDutyNow } from "./nightShiftModel";
 import * as house from "./modelsHouse";
 import { PIECE_THICKNESS } from "./iceConfig";
 import { iceWall, valve } from "./modelsIce";
@@ -32,7 +33,6 @@ import {
   internModel,
   isHidden,
   isInternHurt,
-  offDutyModel,
   robotModel,
   technicianFace,
 } from "./robotModels";
@@ -392,7 +392,7 @@ function modelOfProp(game: Game, prop: Prop): Model {
     case "suitcase":
       return fixed(house.suitcase);
     case "nightShift":
-      return offDutyModel(game);
+      return offDutyNow(game, prop);
   }
 }
 
@@ -443,7 +443,7 @@ export function modelsIn(game: Game): PlacedModel[] {
     if (isInWall) continue;
     if (prop.kind === "nightShift") {
       /* It always looks at whoever is coming. */
-      models.push({ ...onFloor(prop), model: () => offDutyModel(game), angle: angleTo(prop, game.player) });
+      models.push({ ...onFloor(prop), model: () => offDutyNow(game, prop), angle: angleTo(prop, game.player) });
       continue;
     }
     const bottom = floorAt(game.level, prop.x, prop.y) + (prop.above ?? 0);

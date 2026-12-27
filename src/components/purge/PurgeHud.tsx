@@ -48,6 +48,7 @@ import { copierInReach } from "@/game/purge/copiers";
 import { fallenInReach } from "@/game/purge/dayShift";
 import { ICE } from "@/game/purge/iceConfig";
 import { lunchInReach } from "@/game/purge/lunch";
+import { tearTimeOf } from "@/game/purge/nightShiftGrab";
 import { pressureOf, valveInReach } from "@/game/purge/valves";
 import { colleagueOf } from "@/game/purge/colleagues";
 import { hidingPlaceInReach } from "@/game/purge/hiding";
@@ -400,11 +401,15 @@ function holdHint(useKey: string, action: string, share: number): string {
   return `${"■".repeat(blocks)}${"□".repeat(PULL_BLOCKS - blocks)}`;
 }
 
+const TEAR_LOOSE = "tear yourself loose";
+
 /* Something has the player. */
 function heldHint({ grab, wrapped, stuckToIce }: Game, useKey: string): string | null {
   if (stuckToIce) return holdHint(useKey, "pull yourself off", stuckToIce.tornFor / ICE.tearTime);
   if (grab?.isMeal) return "you're too weak";
-  if (grab) return holdHint(useKey, "tear yourself loose", grab.tornFor / LUNCH.tearTime);
+  if (grab && grab.letsGoAt === null) {
+    return holdHint(useKey, TEAR_LOOSE, grab.tornFor / (grab.by === "night" ? tearTimeOf(grab) : LUNCH.tearTime));
+  }
   return wrapped ? holdHint(useKey, "tear it off", wrapped.tornFor / COPY.tearTime) : null;
 }
 

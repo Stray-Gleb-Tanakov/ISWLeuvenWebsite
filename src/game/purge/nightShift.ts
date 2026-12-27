@@ -2,7 +2,7 @@
    being looked at. It can't be destroyed. After touching the player it disappears for a while. */
 
 import { HIDING, NIGHT_SHIFT, ROBOTS } from "./config";
-import { damagePlayer, removeNightShift } from "./damage";
+import { removeNightShift } from "./damage";
 import {
   angleDifference,
   angleTo,
@@ -10,6 +10,7 @@ import {
   followSteps,
   hasLineOfSight,
 } from "./geometry";
+import { nightShiftGrabs } from "./nightShiftGrab";
 import { eyesOf } from "./player";
 import { moveRobot, robotCentre, updateRobotHeight } from "./robotBody";
 import { createRobot } from "./spawn";
@@ -20,6 +21,8 @@ import type { Game, Robot } from "./types";
 /* It scrapes over the floor this often while it moves, in seconds. */
 const SCRAPE_INTERVAL = 0.55;
 const RETRY_DELAY = 10;
+const LOST_AFTER = 5;
+const FINDS_ANOTHER_WAY = 9;
 
 export function isBeingWatched(game: Game, target: Robot): boolean {
   const { player } = game;
@@ -45,6 +48,8 @@ export function spawnNightShift(game: Game) {
 }
 
 export function updateNightShift(game: Game, robot: Robot, seconds: number) {
+  /* It has its hands full, see nightShiftGrab.ts. */
+  if (game.grab?.robotId === robot.id) return;
   robot.stunTime = Math.max(0, robot.stunTime - seconds);
   updateRobotHeight(game, robot, seconds);
   if (hasOtherWork(game, robot)) {
@@ -66,8 +71,8 @@ export function updateNightShift(game: Game, robot: Robot, seconds: number) {
   approachPlayer(game, robot, seconds);
   const isSameHeight = Math.abs(robot.z - game.player.z) < 0.9;
   const isClose = distanceBetween(robot, game.player) < NIGHT_SHIFT.touchRange;
-  const canTouch = isClose && isSameHeight;
-  if (canTouch) touchPlayer(game, robot);
+  const canTouch = isClose && isSameHeight && !game.grab;
+  if (canTouch) nightShiftGrabs(game, robot);
 }
 
 /* It can't open a locker. It stands in front of it for a while, as close as it can, and then it has other work to
@@ -77,15 +82,27 @@ function hasOtherWork({ hiding, time }: Game, robot: Robot): boolean {
   return distanceBetween(robot, hiding.locker) < HIDING.nightShiftIsNear;
 }
 
+/* The player has gone up, and it can't follow. So it takes another way. */
+function lookSomewhereElse(game: Game, robot: Robot, seconds: number) {
+  robot.stuckTime += seconds;
+  const isOnAnotherStorey = game.level.storeys !== null && robot.stuckTime > LOST_AFTER;
+  if (isOnAnotherStorey) removeNightShift(game, robot, FINDS_ANOTHER_WAY);
+}
+
 function approachPlayer(game: Game, robot: Robot, seconds: number) {
   const straight = angleTo(robot, game.player);
   const isClose = distanceBetween(robot, game.player) < 1.5;
   const route = followSteps(game.level, game.stepsToPlayer, robot, "closer");
   const angle = isClose ? straight : route;
   robot.facing = straight;
-  if (angle === null) return;
+  if (angle === null) {
+    lookSomewhereElse(game, robot, seconds);
+    return;
+  }
+  robot.stuckTime = 0;
 
   moveRobot(game, robot, angle, ROBOTS.night.speed * seconds);
+  robot.closeTo = distanceBetween(robot, game.player);
   const scrapes = Math.floor(robot.age / SCRAPE_INTERVAL);
   const scrapesBefore = Math.floor((robot.age - seconds) / SCRAPE_INTERVAL);
   if (scrapes !== scrapesBefore) {
@@ -93,9 +110,3 @@ function approachPlayer(game: Game, robot: Robot, seconds: number) {
   }
 }
 
-function touchPlayer(game: Game, robot: Robot) {
-  const damage = NIGHT_SHIFT.damage + game.floor * NIGHT_SHIFT.damagePerFloor;
-  damagePlayer(game, damage, robot, ROBOTS.night.name);
-  removeNightShift(game, robot, NIGHT_SHIFT.backAfterTouch);
-  game.events.push({ type: "nightShiftTouches", x: robot.x, y: robot.y });
-}

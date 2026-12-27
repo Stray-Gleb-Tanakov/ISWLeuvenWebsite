@@ -50,7 +50,7 @@ export function fightLunch(game: Game, input: Input, enemy: Robot): number | nul
 export function struggle(game: Game, input: Input) {
   const { grab, heldButtons } = game;
   input.use = true;
-  if (!grab || !hasShots(game, "stapler")) return;
+  if (grab?.by !== "lunch" || !hasShots(game, "stapler")) return;
   input.weapon = "stapler";
   input.attack = !heldButtons.attack;
 }

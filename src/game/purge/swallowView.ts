@@ -1,15 +1,16 @@
 /* What somebody sees while the Lunch Break eats them: the film from swallowFilm.ts, and then the picture itself goes
    through the shredder. */
 
-import { COLUMNS, packColor, ROWS, type Screen } from "./screen";
-import { NOTHING_THERE } from "./closeCamera";
-import { filmAt, shareOfFilm } from "./swallowFilm";
-import { eaterOf, shareBetween, SWALLOW } from "./swallowing";
+import { shareBetween } from "./bodyShapes";
+import { playFilm, type FilmLight } from "./filmView";
+import { COLUMNS, packColor, ROWS, type Color, type Screen } from "./screen";
+import { shareOfFilm, swallowFilm } from "./swallowFilm";
+import { eaterOf, SWALLOW } from "./swallowing";
 import type { Game } from "./types";
 
 /* What the light of the belly does down there. The one with the fuse has a lot more of it. */
-const FUSE_LIGHT = [205, 92, 24];
-const EMBERS = [46, 7, 5];
+const FUSE_LIGHT: Color = [205, 92, 24];
+const EMBERS: Color = [46, 7, 5];
 /* Nobody holds the flashlight any more, but it still lies somewhere. */
 const LEAST_LIGHT = 0.8;
 const MOST_LIGHT = 1.25;
@@ -23,30 +24,19 @@ const chance = (seed: number): number => Math.abs(Math.sin(seed * 12.9898) * 437
 
 export function drawSwallowing(screen: Screen, game: Game, light: number) {
   const time = game.bodyFall!.time;
-  const cells = filmAt(time);
-  if (cells) playFilm(screen, cells, game, light);
+  const cells = swallowFilm.at(time);
+  if (cells) playFilm(screen, cells, lightInThere(game, light));
   shredPicture(screen, time);
 }
 
-function playFilm(screen: Screen, cells: Uint32Array, game: Game, light: number) {
+function lightInThere(game: Game, light: number): FilmLight {
   const { time } = game.bodyFall!;
-  const [red, green, blue] = eaterOf(game)?.belly === "fuse" ? FUSE_LIGHT : EMBERS;
   const isShut = shareBetween(time, SWALLOW.jawShutsAt, SWALLOW.isInAt);
-  const bright = Math.max(LEAST_LIGHT, Math.min(MOST_LIGHT, light)) * (1 - isShut * SHUT_IN);
-  const isThere = shareOfFilm(time);
-  for (let cell = 0; cell < cells.length; cell++) {
-    const packed = cells[cell];
-    if (packed === NOTHING_THERE || chance(cell) >= isThere) continue;
-    const glow = (packed >>> 24) / 255;
-    const color = packColor(
-      (packed & 255) * bright + red * glow,
-      ((packed >> 8) & 255) * bright + green * glow,
-      ((packed >> 16) & 255) * bright + blue * glow,
-    );
-    screen.glyphs[cell] = 0;
-    screen.ink[cell] = color;
-    screen.paper[cell] = color;
-  }
+  return {
+    bright: Math.max(LEAST_LIGHT, Math.min(MOST_LIGHT, light)) * (1 - isShut * SHUT_IN),
+    glow: eaterOf(game)?.belly === "fuse" ? FUSE_LIGHT : EMBERS,
+    isThere: shareOfFilm(time),
+  };
 }
 
 /* ---------- through the shredder ---------- */
